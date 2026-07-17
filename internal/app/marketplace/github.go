@@ -326,42 +326,7 @@ func (r *GitHubResolver) resolveArchive(repository, revision, skillID string, me
 }
 
 func hashStagedMarketplaceSkill(root string) (string, error) {
-	files := make([]string, 0)
-	err := filepath.WalkDir(root, func(filePath string, entry os.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
-		}
-		if entry.IsDir() {
-			return nil
-		}
-		info, err := entry.Info()
-		if err != nil {
-			return err
-		}
-		if !info.Mode().IsRegular() {
-			return fmt.Errorf("unsupported staged file type: %s", filePath)
-		}
-		files = append(files, filePath)
-		return nil
-	})
-	if err != nil {
-		return "", err
-	}
-	sort.Strings(files)
-	hash := sha256.New()
-	for _, filePath := range files {
-		relative, err := filepath.Rel(root, filePath)
-		if err != nil {
-			return "", err
-		}
-		content, err := os.ReadFile(filePath)
-		if err != nil {
-			return "", err
-		}
-		writeMarketplaceHashField(hash, filepath.ToSlash(relative))
-		writeMarketplaceHashField(hash, string(content))
-	}
-	return "sha256:" + hex.EncodeToString(hash.Sum(nil)), nil
+	return store.HashMarketplaceSkillDirectory(root)
 }
 
 func parseMarketplaceFrontmatter(document string) (skillFrontmatter, error) {
