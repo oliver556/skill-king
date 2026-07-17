@@ -197,7 +197,7 @@ Extend GitHub fixtures to call:
 resolved, stagedPath, err := resolver.Stage(ctx, item, t.TempDir())
 ```
 
-Assert staging contains only selected Skill files, preserves bytes, rejects symlink/special/path-escape members, and `skills.ParseSkillDirectory(stagedPath).ContentHash == resolved.ContentHash`. Do not write any unselected repository file.
+Assert staging contains only selected Skill files, preserves bytes, rejects symlink/special/path-escape members, and `hashStagedMarketplaceSkill(stagedPath) == resolved.ContentHash`. Do not write any unselected repository file. Marketplace identity keeps the `sha256:` catalog artifact hash; the existing Skill parser separately computes canonical inventory hash for `Plan.ExpectedContentHash`.
 
 - [ ] **Step 3: Verify RED**
 
@@ -324,7 +324,7 @@ type MarketplaceInstalledError struct { SkillID string }
 func (service *Service) CreateMarketplaceInstallPlan(request MarketplaceInstallPlanRequest) (domain.Plan, error)
 ```
 
-The service method locks once, loads manifest, and calls the pure planner. The planner parses staged content, compares hash/name/source identity, creates a random local Skill ID, derives only direct writable Harness roots, creates ordered `copy_directory` then `create_symlink`/`ensure_symlink` actions, and saves through the existing `PlanStore`. Set Plan `ExpiresAt` to the earlier of the normal Plan expiry and `IntentExpiresAt`; therefore a valid Plan can never outlive its authorizing Intent.
+The service method locks once, loads manifest, and calls the pure planner. The planner parses staged content, checks its canonical parser hash and name, independently verifies the staged marketplace hash against source identity, creates a random local Skill ID, derives only direct writable Harness roots, creates ordered `copy_directory` then `create_symlink`/`ensure_symlink` actions, and saves through the existing `PlanStore`. `Plan.ExpectedContentHash` uses canonical parser hash; `Plan.Marketplace.ContentHash` retains verified marketplace artifact hash. Set Plan `ExpiresAt` to the earlier of the normal Plan expiry and `IntentExpiresAt`; therefore a valid Plan can never outlive its authorizing Intent.
 
 Do not route this request through `CreatePlan`, because no inventory candidate exists before installation.
 
