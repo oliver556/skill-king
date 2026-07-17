@@ -10,4 +10,3 @@
 | Claude Code CLI | Homebrew cask | `claude-code` | `brew list --cask --versions claude-code` | `brew info --cask --json=v2 claude-code` | `brew install --cask claude-code` | `brew upgrade --cask claude-code` | `brew reinstall --cask claude-code` | `brew uninstall --cask claude-code` | Homebrew 正常配置下不需要 | [Homebrew Claude Code cask](https://formulae.brew.sh/cask/claude-code) |
 
 只有表中完整、官方、可拆分为 executable + argv 的渠道可以进入 `supportedChannels`。官方安装脚本需要 shell 管道，不进入首批自动执行范围。
-

@@ -1,6 +1,6 @@
 # 前端组件基础设施迁移方案
 
-> 状态：已完成  
+> 状态：已完成
 > 完成日期：2026-07-14
 > 通用规范：[`frontend-component-development-standard.md`](../standards/frontend-component-development-standard.md)
 
