@@ -1,0 +1,376 @@
+package cli
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"time"
+
+	"github.com/oliver556/skill-king/internal/aitool"
+	appmarketplace "github.com/oliver556/skill-king/internal/app/marketplace"
+	appskills "github.com/oliver556/skill-king/internal/app/skills"
+	apptools "github.com/oliver556/skill-king/internal/app/tools"
+	"github.com/oliver556/skill-king/internal/applog"
+	"github.com/oliver556/skill-king/internal/clientinventory"
+	"github.com/oliver556/skill-king/internal/domain"
+	"github.com/oliver556/skill-king/internal/harness"
+	"github.com/oliver556/skill-king/internal/httpserver"
+	"github.com/oliver556/skill-king/internal/platform"
+	appruntime "github.com/oliver556/skill-king/internal/runtime"
+	"github.com/oliver556/skill-king/internal/store"
+	"github.com/oliver556/skill-king/internal/version"
+	"github.com/spf13/cobra"
+)
+
+type options struct {
+	host           string
+	port           int
+	frontendDist   string
+	openBrowser    bool
+	listenAndServe func(context.Context, httpserver.Config) error
+}
+
+func Execute() error {
+	opts := defaultOptions()
+	root := &cobra.Command{
+		Use:           "skill-king",
+		Short:         "Launch and manage the local skill-king app.",
+		SilenceUsage:  true,
+		SilenceErrors: true,
+	}
+	root.Version = version.Version
+	root.PersistentFlags().StringVar(&opts.host, "host", opts.host, "server host")
+	root.PersistentFlags().IntVar(&opts.port, "port", opts.port, "server port")
+	root.PersistentFlags().StringVar(&opts.frontendDist, "frontend-dist", "", "frontend dist directory")
+	root.PersistentFlags().BoolVar(&opts.openBrowser, "open-browser", opts.openBrowser, "open browser after start")
+	root.AddCommand(serveCommand(&opts), startCommand(&opts), stopCommand(&opts), statusCommand(&opts), doctorCommand(&opts))
+	return root.Execute()
+}
+
+func defaultOptions() options {
+	return options{host: "127.0.0.1", port: 8001, openBrowser: true}
+}
+
+func serveCommand(opts *options) *cobra.Command {
+	return &cobra.Command{
+		Use:   "serve",
+		Short: "Run the app server in the foreground.",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			paths, err := platform.ResolvePaths(opts.frontendDist)
+			if err != nil {
+				return err
+			}
+			applicationLogs, err := applog.NewStore(paths.LogFile)
+			if err != nil {
+				return err
+			}
+			applicationLogs.Log("info", "startup", "Skill King server is starting")
+			marketplaceClient := &http.Client{Timeout: 20 * time.Second}
+			marketplaceCatalog := appmarketplace.NewSkillsShAdapter(marketplaceClient, os.Getenv("SKILL_KING_SKILLS_SH_BASE_URL"))
+			marketplaceResolver := appmarketplace.NewGitHubResolver(marketplaceClient, appmarketplace.GitHubResolverOptions{
+				APIBaseURL: os.Getenv("SKILL_KING_GITHUB_API_BASE_URL"),
+			})
+			marketplaceValidator := appmarketplace.NewInstallValidator(marketplaceCatalog, marketplaceResolver)
+			skillService, closeService, err := newSkillServiceWithMarketplaceValidator(paths, marketplaceValidator)
+			if err != nil {
+				return err
+			}
+			defer closeService()
+			toolRunner := appruntime.CommandRunner{}
+			toolDB, err := store.OpenSQLite(paths.DatabaseFile)
+			if err != nil {
+				return err
+			}
+			defer toolDB.Close()
+			toolStore, err := store.NewToolStore(toolDB)
+			if err != nil {
+				return err
+			}
+			toolService, err := apptools.NewServiceWithStore(aitool.NewRegistry(aitool.Dependencies{Runner: toolRunner}), toolRunner, toolStore)
+			if err != nil {
+				return err
+			}
+			toolService.SetAssetCountsProvider(apptools.NewSkillAssetCountsProvider(skillService))
+			clientService := clientinventory.NewService(clientinventory.Dependencies{})
+			marketplaceService := appmarketplace.NewServiceWithInstall(
+				marketplaceCatalog,
+				marketplaceResolver,
+				appmarketplace.NewCache(paths.MarketplaceCacheDir),
+				appmarketplace.InstallServiceOptions{
+					Paths: paths, Planner: skillService, Registry: harness.NewRegistry(),
+				},
+			)
+			listenAndServe := opts.listenAndServe
+			if listenAndServe == nil {
+				listenAndServe = httpserver.ListenAndServe
+			}
+			return listenAndServe(cmd.Context(), httpserver.Config{
+				Host:               opts.host,
+				Port:               opts.port,
+				FrontendDist:       paths.FrontendDist,
+				SkillService:       skillService,
+				ToolService:        toolService,
+				ClientService:      clientService,
+				ApplicationLogs:    applicationLogs,
+				MarketplaceService: marketplaceService,
+			})
+		},
+	}
+}
+
+type planExecutorFunc func(context.Context, string) (appskills.PlanApplyResult, error)
+
+func (apply planExecutorFunc) Apply(ctx context.Context, planID string) (appskills.PlanApplyResult, error) {
+	return apply(ctx, planID)
+}
+
+func newSkillService(paths platform.Paths) (*appskills.Service, func() error, error) {
+	return newSkillServiceWithMarketplaceValidator(paths, nil)
+}
+
+func newSkillServiceWithMarketplaceValidator(
+	paths platform.Paths,
+	marketplaceValidator appskills.MarketplacePlanValidator,
+) (*appskills.Service, func() error, error) {
+	if err := os.MkdirAll(filepath.Dir(paths.DatabaseFile), 0o700); err != nil {
+		return nil, nil, fmt.Errorf("create data directory: %w", err)
+	}
+	db, err := store.OpenSQLite(paths.DatabaseFile)
+	if err != nil {
+		return nil, nil, err
+	}
+	auditStore, err := store.NewAuditStore(db)
+	if err != nil {
+		_ = db.Close()
+		return nil, nil, err
+	}
+
+	planStore := store.NewPlanStore(paths.PlanDir)
+	var service *appskills.Service
+	executor := planExecutorFunc(func(ctx context.Context, planID string) (appskills.PlanApplyResult, error) {
+		plan, err := planStore.Load(planID)
+		if err != nil {
+			return appskills.PlanApplyResult{}, err
+		}
+		project, err := planProjectContext(plan)
+		if err != nil {
+			return appskills.PlanApplyResult{}, err
+		}
+		registry := harness.NewRegistry()
+		apply := appskills.NewApplyExecutor(appskills.ApplyOptions{
+			Paths:       paths,
+			Project:     project,
+			Registry:    registry,
+			PlanStore:   planStore,
+			BackupStore: store.NewBackupStore(paths.BackupDir, applyAllowedRoots(paths, project, registry)),
+			AuditStore:  auditStore,
+			Lock:        store.NewApplyLock(filepath.Join(paths.DataDir, "runtime", "apply.lock")),
+			Rescan: func(context.Context) (appskills.ScanSnapshot, error) {
+				return service.Scan(project)
+			},
+			MarketplaceValidator: marketplaceValidator,
+		})
+		return apply.Apply(ctx, planID)
+	})
+	service = appskills.NewServiceWithOptions(paths, appskills.ServiceOptions{
+		PlanStore:  planStore,
+		AuditStore: auditStore,
+		Executor:   executor,
+	})
+	return service, db.Close, nil
+}
+
+func planProjectContext(plan domain.Plan) (*platform.ProjectContext, error) {
+	if plan.ProjectContext == nil {
+		return nil, nil
+	}
+	project, err := platform.NewProjectContext(
+		plan.ProjectContext.RepoRoot,
+		plan.ProjectContext.CWD,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("invalid Plan project context: %w", err)
+	}
+	return &project, nil
+}
+
+func applyAllowedRoots(
+	paths platform.Paths,
+	project *platform.ProjectContext,
+	registry harness.Registry,
+) []string {
+	roots := []string{paths.SharedSkillsDir, paths.ManifestDir}
+	seen := map[string]struct{}{
+		filepath.Clean(paths.SharedSkillsDir): {},
+		filepath.Clean(paths.ManifestDir):     {},
+	}
+	for _, harnessKind := range registry.Harnesses() {
+		declared, capability, ok := registry.SkillRoots(harnessKind, paths, project)
+		if !ok || capability != harness.CapabilityAvailable {
+			continue
+		}
+		for _, root := range declared {
+			if root.Relation != domain.LocationRelationDirect ||
+				(root.Scope != domain.ScopeUser && (project == nil || root.Scope != domain.ScopeRepo)) {
+				continue
+			}
+			cleaned := filepath.Clean(root.Path)
+			if _, exists := seen[cleaned]; exists {
+				continue
+			}
+			seen[cleaned] = struct{}{}
+			roots = append(roots, cleaned)
+		}
+	}
+	return roots
+}
+
+func startCommand(opts *options) *cobra.Command {
+	return &cobra.Command{
+		Use:   "start",
+		Short: "Launch one managed background app instance.",
+		RunE: func(_ *cobra.Command, _ []string) error {
+			paths, err := platform.ResolvePaths(opts.frontendDist)
+			if err != nil {
+				return err
+			}
+			if state, ok, err := appruntime.LoadState(paths.RuntimeFile); err != nil {
+				return err
+			} else if ok && appruntime.IsProcessRunning(state.PID) {
+				fmt.Printf("skill-king is already running at %s (pid %d)\n", state.BaseURL, state.PID)
+				if opts.openBrowser {
+					appruntime.OpenBrowser(state.BaseURL)
+				}
+				return nil
+			}
+			port, err := appruntime.ChoosePort(opts.host, opts.port)
+			if err != nil {
+				return err
+			}
+			if err := os.MkdirAll(filepath.Dir(paths.LogFile), 0o755); err != nil {
+				return err
+			}
+			logFile, err := os.OpenFile(paths.LogFile, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+			if err != nil {
+				return err
+			}
+			defer logFile.Close()
+			exe, err := os.Executable()
+			if err != nil {
+				return err
+			}
+			args := []string{"serve", "--host", opts.host, "--port", fmt.Sprint(port), "--frontend-dist", paths.FrontendDist, "--open-browser=false"}
+			process := exec.Command(exe, args...)
+			process.Stdout = logFile
+			process.Stderr = logFile
+			if err := process.Start(); err != nil {
+				return err
+			}
+			baseURL := fmt.Sprintf("http://%s:%d", opts.host, port)
+			if !appruntime.WaitForHealth(baseURL, 6*time.Second) {
+				_ = process.Process.Kill()
+				return fmt.Errorf("skill-king failed to start; see log: %s", paths.LogFile)
+			}
+			if err := appruntime.WriteState(paths.RuntimeFile, appruntime.State{
+				PID:       process.Process.Pid,
+				Host:      opts.host,
+				Port:      port,
+				BaseURL:   baseURL,
+				Version:   version.Version,
+				StartedAt: time.Now(),
+			}); err != nil {
+				return err
+			}
+			fmt.Printf("skill-king started at %s (pid %d)\n", baseURL, process.Process.Pid)
+			if opts.openBrowser {
+				appruntime.OpenBrowser(baseURL)
+			}
+			return nil
+		},
+	}
+}
+
+func stopCommand(opts *options) *cobra.Command {
+	return &cobra.Command{
+		Use:   "stop",
+		Short: "Stop the managed background app instance.",
+		RunE: func(_ *cobra.Command, _ []string) error {
+			paths, err := platform.ResolvePaths(opts.frontendDist)
+			if err != nil {
+				return err
+			}
+			state, ok, err := appruntime.LoadState(paths.RuntimeFile)
+			if err != nil {
+				return err
+			}
+			if !ok || !appruntime.IsProcessRunning(state.PID) {
+				_ = appruntime.ClearState(paths.RuntimeFile)
+				fmt.Println("skill-king is not running.")
+				return nil
+			}
+			if err := appruntime.StopProcess(state.PID); err != nil {
+				return err
+			}
+			_ = appruntime.ClearState(paths.RuntimeFile)
+			fmt.Printf("Stopped skill-king at %s (pid %d)\n", state.BaseURL, state.PID)
+			return nil
+		},
+	}
+}
+
+func statusCommand(opts *options) *cobra.Command {
+	return &cobra.Command{
+		Use:   "status",
+		Short: "Show status for the managed background instance.",
+		RunE: func(_ *cobra.Command, _ []string) error {
+			paths, err := platform.ResolvePaths(opts.frontendDist)
+			if err != nil {
+				return err
+			}
+			state, ok, err := appruntime.LoadState(paths.RuntimeFile)
+			if err != nil {
+				return err
+			}
+			if !ok || !appruntime.IsProcessRunning(state.PID) {
+				_ = appruntime.ClearState(paths.RuntimeFile)
+				fmt.Println("skill-king is not running.")
+				return nil
+			}
+			resp, err := http.Get(state.BaseURL + "/api/health")
+			if err == nil {
+				_ = resp.Body.Close()
+			}
+			fmt.Printf("skill-king is running at %s (pid %d)\n", state.BaseURL, state.PID)
+			return nil
+		},
+	}
+}
+
+func doctorCommand(opts *options) *cobra.Command {
+	return &cobra.Command{
+		Use:   "doctor",
+		Short: "Check local paths and runtime readiness.",
+		RunE: func(_ *cobra.Command, _ []string) error {
+			paths, err := platform.ResolvePaths(opts.frontendDist)
+			if err != nil {
+				return err
+			}
+			fmt.Println("skill-king doctor")
+			fmt.Printf("version: %s\n", version.Version)
+			fmt.Printf("data dir: %s\n", paths.DataDir)
+			fmt.Printf("runtime state: %s\n", paths.RuntimeFile)
+			fmt.Printf("server log: %s\n", paths.LogFile)
+			fmt.Printf("frontend dist: %s\n", paths.FrontendDist)
+			fmt.Println("update: check GitHub Release, npm wrapper, or Homebrew tap manually")
+			return nil
+		},
+	}
+}
+
+func init() {
+	cobra.EnableCommandSorting = false
+	context.Background()
+}

@@ -30,6 +30,41 @@ type MarketplaceInstallPlanRequest struct {
 	IntentExpiresAt time.Time
 }
 
+type MarketplaceInstallLookup struct {
+	CatalogSource string
+	CatalogItemID string
+	Repository    string
+	SourcePath    string
+}
+
+func (service *Service) FindMarketplaceInstallation(lookup MarketplaceInstallLookup) (string, bool, error) {
+	service.mu.Lock()
+	defer service.mu.Unlock()
+	manifest, err := store.LoadAssetManifest(filepath.Join(service.paths.ManifestDir, "assets.json"))
+	if err != nil {
+		return "", false, err
+	}
+	for _, managed := range manifest.Skills {
+		if managed.Marketplace != nil && lookup.CatalogSource != "" && lookup.CatalogItemID != "" &&
+			managed.Marketplace.CatalogSource == lookup.CatalogSource && managed.Marketplace.CatalogItemID == lookup.CatalogItemID {
+			return managed.ID, true, nil
+		}
+	}
+	if lookup.Repository == "" || lookup.SourcePath == "" {
+		return "", false, nil
+	}
+	for _, managed := range manifest.Skills {
+		if managed.Marketplace != nil || managed.Provenance == nil {
+			continue
+		}
+		if canonicalRepositoryID(managed.Provenance.RepositoryID) == canonicalRepositoryID("github:"+lookup.Repository) &&
+			canonicalProvenanceSourcePath(managed.Provenance.SourcePath) == canonicalProvenanceSourcePath(lookup.SourcePath) {
+			return managed.ID, true, nil
+		}
+	}
+	return "", false, nil
+}
+
 func CreateMarketplaceInstallPlan(options PlanOptions, request MarketplaceInstallPlanRequest) (domain.Plan, error) {
 	if !request.Identity.Valid() || !filepath.IsAbs(request.StagedPath) ||
 		!pathIsWithin(options.Paths.PlanDir, request.StagedPath) {

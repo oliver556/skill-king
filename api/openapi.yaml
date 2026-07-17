@@ -1,0 +1,2030 @@
+openapi: 3.1.0
+info:
+  title: skill-king local API
+  version: 0.1.0
+  description: Local-first API served by the skill-king CLI.
+servers:
+  - url: /api
+paths:
+  /health:
+    get:
+      operationId: getHealth
+      summary: Check local server health.
+      responses:
+        "200":
+          description: Server health.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+  /overview:
+    get:
+      operationId: getOverview
+      summary: Load dashboard summary.
+      responses:
+        "200":
+          description: Dashboard summary.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OverviewResponse"
+  /tools:
+    get:
+      operationId: listTools
+      summary: List detected local AI tools.
+      responses:
+        "200":
+          description: Current tool snapshots.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ToolListResponse"
+  /clients:
+    get:
+      operationId: listClients
+      summary: List installed AI client products and their installation forms.
+      responses:
+        "200":
+          description: Current client inventory.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClientListResponse"
+  /clients/scan:
+    post:
+      operationId: scanClients
+      summary: Refresh installed AI client products.
+      responses:
+        "200":
+          description: Fresh client inventory.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClientListResponse"
+  /tools/{toolId}:
+    get:
+      operationId: getTool
+      parameters:
+        - $ref: "#/components/parameters/ToolId"
+      responses:
+        "200":
+          description: Tool snapshot.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ToolSnapshot"
+  /tools/scan:
+    post:
+      operationId: scanTools
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ToolScanRequest"
+      responses:
+        "200":
+          description: Fresh tool snapshots.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ToolListResponse"
+  /tools/{toolId}/actions/{action}:
+    post:
+      operationId: startToolAction
+      parameters:
+        - $ref: "#/components/parameters/ToolId"
+        - name: action
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/ToolAction"
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ToolActionRequest"
+      responses:
+        "202":
+          description: Tool operation accepted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ToolActionAccepted"
+  /tool-operations:
+    get:
+      operationId: listToolOperations
+      responses:
+        "200":
+          description: Tool operation history.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [operations]
+                properties:
+                  operations:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ToolOperation"
+  /tool-operations/{operationId}:
+    get:
+      operationId: getToolOperation
+      parameters:
+        - name: operationId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Tool operation.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ToolOperation"
+  /tool-operations/{operationId}/stream:
+    get:
+      operationId: streamToolOperation
+      parameters:
+        - name: operationId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Ephemeral live operation output. Events are not replayed.
+          content:
+            text/event-stream:
+              schema:
+                type: string
+  /logs/application:
+    get:
+      operationId: listApplicationLogs
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
+            default: 200
+      responses:
+        "200":
+          description: Recent persistent Skill King application logs.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApplicationLogListResponse"
+  /logs/application/stream:
+    get:
+      operationId: streamApplicationLogs
+      responses:
+        "200":
+          description: New application log entries appended after connection.
+          content:
+            text/event-stream:
+              schema:
+                type: string
+  /marketplace/skills/popular:
+    get:
+      operationId: listPopularMarketplaceSkills
+      summary: Browse the cached or current skills.sh popular catalog.
+      parameters:
+        - $ref: "#/components/parameters/MarketplaceLimit"
+        - $ref: "#/components/parameters/MarketplaceOffset"
+      responses:
+        "200":
+          description: Marketplace Skill page.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MarketplaceSkillPage" }
+        "503":
+          description: Marketplace upstream unavailable and no cache exists.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+  /marketplace/skills/search:
+    get:
+      operationId: searchMarketplaceSkills
+      summary: Search skills.sh by name or topic.
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema: { type: string, minLength: 2 }
+        - $ref: "#/components/parameters/MarketplaceLimit"
+        - $ref: "#/components/parameters/MarketplaceOffset"
+      responses:
+        "200":
+          description: Marketplace Skill search page.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MarketplaceSkillPage" }
+        "400":
+          description: Invalid search query.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "503":
+          description: Marketplace upstream unavailable and no cache exists.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+  /marketplace/skills/items/{itemId}:
+    get:
+      operationId: getMarketplaceSkill
+      summary: Resolve and preview one marketplace Skill at an immutable GitHub revision.
+      parameters:
+        - name: itemId
+          in: path
+          required: true
+          schema: { type: string, minLength: 1 }
+      responses:
+        "200":
+          description: Resolved Marketplace Skill detail.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MarketplaceSkillDetail" }
+        "404":
+          description: Marketplace item not found.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "422":
+          description: GitHub source is invalid or ambiguous.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "503":
+          description: Marketplace or GitHub upstream unavailable and no cache exists.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+  /marketplace/skills/items/{itemId}/install-intents:
+    post:
+      operationId: createMarketplaceSkillInstallIntent
+      summary: Create a short-lived server-side intent for one freshly resolved marketplace Skill.
+      parameters:
+        - name: itemId
+          in: path
+          required: true
+          schema: { type: string, minLength: 1 }
+      responses:
+        "201":
+          description: Install intent and eligible Harness targets.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MarketplaceInstallIntentResponse" }
+        "404":
+          description: Marketplace item not found.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "422":
+          description: Marketplace source is invalid.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "503":
+          description: Marketplace installation or upstream is unavailable.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+  /marketplace/skill-install-intents/{intentId}/plans:
+    post:
+      operationId: createMarketplaceSkillInstallPlan
+      summary: Revalidate an install intent and create a reviewable Skill installation Plan.
+      parameters:
+        - name: intentId
+          in: path
+          required: true
+          schema: { type: string, minLength: 1 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/MarketplaceInstallPlanRequest" }
+      responses:
+        "201":
+          description: Reviewable marketplace installation Plan.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SkillPlan" }
+        "400":
+          description: Invalid JSON or Harness targets.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "404":
+          description: Install intent not found.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "409":
+          description: Catalog mapping, revision, path, or hash changed.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "410":
+          description: Install intent expired.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "422":
+          description: Installation Plan cannot be created.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+  /skills:
+    get:
+      operationId: listSkills
+      summary: List discovered Skills grouped by source.
+      parameters:
+        - name: view
+          in: query
+          required: false
+          description: Select managed assets or candidates needing review.
+          schema:
+            type: string
+            enum: [managed, review]
+            default: managed
+      responses:
+        "200":
+          description: Current Skill scan snapshot filtered for the requested view.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SkillScanResponse"
+        "400":
+          description: Invalid query parameters.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Skill inventory could not be loaded.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /skills/{skillId}:
+    get:
+      operationId: getSkill
+      summary: Load complete Skill details and effective bindings.
+      parameters:
+        - name: skillId
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+      responses:
+        "200":
+          description: Complete Skill details.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SkillDetail"
+        "404":
+          description: Skill was not found in the current snapshot.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Skill details could not be loaded.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /skills/scan:
+    post:
+      operationId: scanSkills
+      summary: Run a read-only Skill scan.
+      description: Omitting projectContext scans USER scope only; server process CWD is never inferred.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SkillScanRequest"
+      responses:
+        "200":
+          description: Fresh Skill scan snapshot.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SkillScanResponse"
+        "400":
+          description: Malformed scan request or relative project context path.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: Project context paths are absolute, but CWD is outside the repository root.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Scan could not be completed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /skills/{skillId}/plans/adopt:
+    post:
+      operationId: createSkillAdoptPlan
+      summary: Create a reviewable Plan for adopting a candidate Skill.
+      parameters:
+        - name: skillId
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SkillAdoptPlanRequest"
+      responses:
+        "201":
+          description: Adoption Plan created without changing the filesystem; conflicts are returned with canApply false.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SkillPlan"
+        "400":
+          description: Malformed Plan request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Candidate Skill was not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Current Skill state does not allow adoption.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: Candidate hash no longer matches the scan snapshot.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Adoption Plan could not be created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /skills/{skillId}/plans/edit:
+    post:
+      operationId: createSkillEditPlan
+      summary: Create a reviewable Plan for editing a managed Skill document.
+      parameters:
+        - name: skillId
+          in: path
+          required: true
+          schema: { type: string, minLength: 1 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SkillEditPlanRequest"
+      responses:
+        "201":
+          description: Edit Plan created without changing the canonical Skill.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SkillPlan"
+        "400":
+          description: Malformed edit request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Skill is not independently managed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: Expected hash is stale or edited document is invalid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /skills/{skillId}/plans/copy:
+    post:
+      operationId: createSkillCopyPlan
+      summary: Create a Plan that copies a Plugin Component as an independent managed Skill.
+      parameters:
+        - name: skillId
+          in: path
+          required: true
+          schema: { type: string, minLength: 1 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SkillAdoptPlanRequest"
+      responses:
+        "201":
+          description: Independent-copy Plan created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SkillPlan"
+        "400":
+          description: Malformed copy request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Source is not a Plugin Component or target exists.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /skills/{skillId}/plans/update:
+    post:
+      operationId: createSkillUpdatePlan
+      summary: Fetch upstream and create a Base/Local/Incoming update Plan.
+      parameters:
+        - name: skillId
+          in: path
+          required: true
+          schema: { type: string, minLength: 1 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SkillUpdatePlanRequest"
+      responses:
+        "201":
+          description: Update Plan created; conflicts are returned with canApply false.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SkillPlan"
+        "400":
+          description: Malformed update request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Skill is not managed or has no tracked upstream.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: Expected hash is stale or upstream content is invalid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /skills/{skillId}/plans/delete:
+    post:
+      operationId: createSkillDeletePlan
+      summary: Create a Plan that deletes a managed Skill and its owned Harness bindings.
+      parameters:
+        - name: skillId
+          in: path
+          required: true
+          schema: { type: string, minLength: 1 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SkillDeletePlanRequest"
+      responses:
+        "201":
+          description: Delete Plan created without changing the managed Skill.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SkillPlan"
+        "400":
+          description: Malformed delete request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Skill is not independently managed or an owned binding has drifted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: Expected hash is stale.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /skills/{skillId}/plans/bind:
+    post:
+      operationId: createSkillBindPlan
+      summary: Create a reviewable Plan for binding a managed Skill.
+      parameters:
+        - name: skillId
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SkillBindingPlanRequest"
+      responses:
+        "201":
+          description: Binding Plan created without changing the filesystem; conflicts are returned with canApply false.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SkillPlan"
+        "400":
+          description: Malformed Plan request, unsupported writable scope, or relative project context path.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Managed Skill was not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Current Skill state does not allow binding.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: Expected hash is stale, absolute CWD is outside the repository root, or the Plan target path is invalid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Binding Plan could not be created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /skills/{skillId}/plans/unbind:
+    post:
+      operationId: createSkillUnbindPlan
+      summary: Create a reviewable Plan for removing an owned Skill binding.
+      parameters:
+        - name: skillId
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SkillBindingPlanRequest"
+      responses:
+        "201":
+          description: Unbinding Plan created without changing the filesystem; ownership conflicts are returned with canApply false.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SkillPlan"
+        "400":
+          description: Malformed Plan request, unsupported writable scope, or relative project context path.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Managed Skill or owned binding was not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Current Skill state does not allow unbinding.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: Expected hash is stale, absolute CWD is outside the repository root, or the Plan target path is invalid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Unbinding Plan could not be created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /plans/{planId}:
+    get:
+      operationId: getSkillPlan
+      summary: Load a persisted Skill Plan for review.
+      parameters:
+        - name: planId
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+      responses:
+        "200":
+          description: Persisted Skill Plan.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SkillPlan"
+        "404":
+          description: Plan was not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Plan could not be loaded.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /plans/{planId}/apply:
+    post:
+      operationId: applySkillPlan
+      summary: Apply a persisted Skill Plan through backup, mutation, rescan, and audit.
+      parameters:
+        - name: planId
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+      responses:
+        "200":
+          description: Plan application result after the verification scan.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SkillPlanApplyResponse"
+        "404":
+          description: Plan was not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SkillPlanApplyErrorResponse"
+        "409":
+          description: Plan cannot be applied because it is stale, expired, already applied, or conflicted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SkillPlanApplyErrorResponse"
+        "422":
+          description: Filesystem state no longer matches the Plan preconditions.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SkillPlanApplyErrorResponse"
+        "423":
+          description: Another filesystem operation currently holds the operation lock.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SkillPlanApplyErrorResponse"
+        "500":
+          description: Plan application failed and rollback was attempted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SkillPlanApplyErrorResponse"
+  /operations:
+    get:
+      operationId: listOperations
+      summary: Query persisted operation audit records.
+      parameters:
+        - name: planId
+          in: query
+          required: false
+          schema:
+            type: string
+            minLength: 1
+        - name: skillId
+          in: query
+          required: false
+          schema:
+            type: string
+            minLength: 1
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/OperationStatus"
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+            minLength: 1
+      responses:
+        "200":
+          description: Operation audit records ordered newest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OperationListResponse"
+        "400":
+          description: Invalid audit query parameters.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Operation audit records could not be loaded.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /operations/{operationId}:
+    get:
+      operationId: getOperation
+      summary: Load one operation and its audit event sequence.
+      parameters:
+        - name: operationId
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+      responses:
+        "200":
+          description: Operation audit record.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Operation"
+        "404":
+          description: Operation was not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Operation audit record could not be loaded.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+components:
+  parameters:
+    MarketplaceLimit:
+      name: limit
+      in: query
+      required: false
+      schema: { type: integer, minimum: 1, maximum: 60, default: 20 }
+    MarketplaceOffset:
+      name: offset
+      in: query
+      required: false
+      schema: { type: integer, minimum: 0, default: 0 }
+    ToolId:
+      name: toolId
+      in: path
+      required: true
+      schema:
+        $ref: "#/components/schemas/ToolId"
+  schemas:
+    MarketplaceCacheStatus:
+      type: string
+      enum: [fresh, stale]
+    MarketplaceTrustLevel:
+      type: string
+      enum: [indexed, source_verified, official_publisher]
+    MarketplaceResolutionStatus:
+      type: string
+      enum: [unresolved, resolved, unavailable, invalid]
+    MarketplaceScanStatus:
+      type: string
+      enum: [not_scanned, checking, passed, warning, high_risk, unavailable]
+    MarketplaceInstallationStatus:
+      type: string
+      enum: [installable, installed]
+    MarketplaceSkillSummary:
+      type: object
+      required: [id, name, description, repository, repositoryUrl, skillId, catalogUrl, catalogSource, installs, trustLevel, resolutionStatus, scanStatus, installationStatus]
+      properties:
+        id: { type: string, minLength: 1 }
+        name: { type: string, minLength: 1 }
+        description: { type: string }
+        repository: { type: string, minLength: 3 }
+        repositoryUrl: { type: string, format: uri }
+        skillId: { type: string, minLength: 1 }
+        catalogUrl: { type: string, format: uri }
+        catalogSource: { type: string, enum: [skills.sh] }
+        installs: { type: integer, format: int64, minimum: 0 }
+        trustLevel: { $ref: "#/components/schemas/MarketplaceTrustLevel" }
+        resolutionStatus: { $ref: "#/components/schemas/MarketplaceResolutionStatus" }
+        scanStatus: { $ref: "#/components/schemas/MarketplaceScanStatus" }
+        installationStatus: { $ref: "#/components/schemas/MarketplaceInstallationStatus" }
+        localSkillId: { type: string, minLength: 1 }
+    MarketplaceSkillPage:
+      type: object
+      required: [items, hasMore, fetchedAt, cacheStatus]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/MarketplaceSkillSummary" }
+        nextOffset: { type: integer, minimum: 0 }
+        hasMore: { type: boolean }
+        fetchedAt: { type: string, format: date-time }
+        cacheStatus: { $ref: "#/components/schemas/MarketplaceCacheStatus" }
+    MarketplaceSkillFile:
+      type: object
+      required: [path, size]
+      properties:
+        path: { type: string, minLength: 1 }
+        size: { type: integer, format: int64, minimum: 0 }
+    MarketplaceResolvedSkill:
+      type: object
+      required: [repository, repositoryUrl, revision, sourcePath, sourceUrl, contentHash, name, description, document, files, totalBytes, trustLevel, resolutionStatus]
+      properties:
+        repository: { type: string, minLength: 3 }
+        repositoryUrl: { type: string, format: uri }
+        revision: { type: string, minLength: 7 }
+        sourcePath: { type: string, minLength: 1 }
+        sourceUrl: { type: string, format: uri }
+        contentHash: { type: string, pattern: '^sha256:[0-9a-f]{64}$' }
+        name: { type: string, minLength: 1 }
+        description: { type: string }
+        document: { type: string }
+        files:
+          type: array
+          items: { $ref: "#/components/schemas/MarketplaceSkillFile" }
+        totalBytes: { type: integer, format: int64, minimum: 0 }
+        trustLevel: { $ref: "#/components/schemas/MarketplaceTrustLevel" }
+        resolutionStatus: { $ref: "#/components/schemas/MarketplaceResolutionStatus" }
+    MarketplaceSkillDetail:
+      type: object
+      required: [item, resolved, fetchedAt, cacheStatus]
+      properties:
+        item: { $ref: "#/components/schemas/MarketplaceSkillSummary" }
+        resolved: { $ref: "#/components/schemas/MarketplaceResolvedSkill" }
+        fetchedAt: { type: string, format: date-time }
+        cacheStatus: { $ref: "#/components/schemas/MarketplaceCacheStatus" }
+    MarketplaceIdentity:
+      type: object
+      required: [catalogSource, catalogItemId, repository, revision, sourcePath, contentHash]
+      properties:
+        catalogSource: { type: string, enum: [skills.sh] }
+        catalogItemId: { type: string, minLength: 1 }
+        repository: { type: string, minLength: 3 }
+        revision: { type: string, pattern: '^[0-9a-f]{40}([0-9a-f]{24})?$' }
+        sourcePath: { type: string, minLength: 1 }
+        contentHash: { type: string, pattern: '^sha256:[0-9a-f]{64}$' }
+    MarketplaceInstallIntent:
+      allOf:
+        - $ref: "#/components/schemas/MarketplaceIdentity"
+        - type: object
+          required: [id, expiresAt]
+          properties:
+            id: { type: string, minLength: 32 }
+            expiresAt: { type: string, format: date-time }
+    SkillBindingTarget:
+      type: object
+      required: [harness, scope]
+      properties:
+        harness: { $ref: "#/components/schemas/HarnessKind" }
+        scope: { $ref: "#/components/schemas/WritableSkillScope" }
+    MarketplaceInstallTarget:
+      allOf:
+        - $ref: "#/components/schemas/SkillBindingTarget"
+        - type: object
+          required: [default]
+          properties:
+            default: { type: boolean }
+    MarketplaceInstallIntentResponse:
+      type: object
+      required: [intent, targets]
+      properties:
+        intent: { $ref: "#/components/schemas/MarketplaceInstallIntent" }
+        targets:
+          type: array
+          items: { $ref: "#/components/schemas/MarketplaceInstallTarget" }
+        localSkillId: { type: string, minLength: 1 }
+    MarketplaceInstallPlanRequest:
+      type: object
+      required: [targets]
+      properties:
+        targets:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items: { $ref: "#/components/schemas/SkillBindingTarget" }
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+            detail:
+              type: string
+    SkillPlanApplyErrorResponse:
+      allOf:
+        - $ref: "#/components/schemas/ErrorResponse"
+        - type: object
+          properties:
+            operationId:
+              type: string
+              minLength: 1
+              description: Persisted operation audit ID when apply started before failing.
+    HealthResponse:
+      type: object
+      required: [ok, version, apiRevision]
+      properties:
+        ok:
+          type: boolean
+        version:
+          type: string
+        service:
+          type: string
+          default: skill-king
+        apiRevision:
+          type: integer
+          minimum: 1
+          description: Local API contract revision used by the development launcher to reject stale backends.
+    OverviewResponse:
+      type: object
+      required: [summary, queues, harnesses]
+      properties:
+        summary:
+          type: object
+          required: [skills, slashCommands, mcpServers, harnessRoots]
+          properties:
+            skills:
+              $ref: "#/components/schemas/AssetSummary"
+            slashCommands:
+              $ref: "#/components/schemas/AssetSummary"
+            mcpServers:
+              $ref: "#/components/schemas/AssetSummary"
+            harnessRoots:
+              type: integer
+        queues:
+          type: array
+          items:
+            $ref: "#/components/schemas/QueueSummary"
+        harnesses:
+          type: array
+          items:
+            $ref: "#/components/schemas/HarnessStatus"
+    AssetSummary:
+      type: object
+      required: [total, inUse, needsReview]
+      properties:
+        total:
+          type: integer
+        inUse:
+          type: integer
+        needsReview:
+          type: integer
+    QueueSummary:
+      type: object
+      required: [kind, label, count, route]
+      properties:
+        kind:
+          type: string
+          enum: [skill, slash_command, mcp]
+        label:
+          type: string
+        count:
+          type: integer
+        route:
+          type: string
+        description:
+          type: string
+    HarnessStatus:
+      type: object
+      required: [id, label, enabled, detected]
+      properties:
+        id:
+          type: string
+        label:
+          type: string
+        enabled:
+          type: boolean
+        detected:
+          type: boolean
+    AbsolutePath:
+      type: string
+      minLength: 1
+      pattern: ^/
+      description: Absolute filesystem path resolved and returned by the backend.
+    ProjectContext:
+      type: object
+      description: Explicit project scan context. Relative paths are rejected with 400; absolute CWD outside repoRoot is rejected with 422.
+      required: [repoRoot, cwd]
+      properties:
+        repoRoot:
+          $ref: "#/components/schemas/AbsolutePath"
+        cwd:
+          $ref: "#/components/schemas/AbsolutePath"
+    HarnessKind:
+      type: string
+      enum: [codex, claude_code, cursor, opencode, openclaw]
+    SkillScope:
+      type: string
+      enum: [user, repo, admin, system]
+    WritableSkillScope:
+      type: string
+      description: Scopes writable during this vertical slice.
+      enum: [user, repo]
+    SkillWorkflowState:
+      type: string
+      enum: [in_use, needs_review, ignored]
+    SkillManagementState:
+      type: string
+      enum: [managed, candidate, plugin_component]
+    SkillUpstreamState:
+      type: string
+      enum: [tracked, detached, native]
+    SkillCustomizationState:
+      type: string
+      enum: [clean, modified, conflicted]
+    SkillAvailabilityState:
+      type: string
+      enum: [direct, indirect, none]
+    SkillBindingState:
+      type: string
+      enum:
+        - direct_enabled
+        - disabled
+        - drifted
+        - conflict
+        - plugin_provided
+        - deferred
+    SkillLocationRelation:
+      type: string
+      enum: [direct, compatible, canonical, plugin_owned]
+    SkillEntryType:
+      type: string
+      enum: [directory, symlink, broken_symlink]
+    SkillSourceKind:
+      type: string
+      enum: [canonical, external, plugin]
+    SkillSource:
+      type: object
+      required: [id, kind, name]
+      properties:
+        id:
+          type: string
+          minLength: 1
+        kind:
+          $ref: "#/components/schemas/SkillSourceKind"
+        name:
+          type: string
+          minLength: 1
+        pluginId:
+          type: string
+          minLength: 1
+          description: Owning Plugin ID when kind is plugin.
+        repositoryId:
+          type: string
+          minLength: 1
+          description: Stable repository grouping ID when repository provenance is known.
+        repositoryLabel:
+          type: string
+          minLength: 1
+          description: Human-readable repository label.
+        repositoryUrl:
+          type: string
+          format: uri
+          description: Repository homepage URL.
+    SkillProvenanceKind:
+      type: string
+      enum: [github, git, plugin, local_unknown]
+    SkillEvidenceKind:
+      type: string
+      enum: [skill_metadata, git_remote, plugin_manifest, manager_metadata, skill_king_manifest]
+    SkillProvenance:
+      type: object
+      required: [kind]
+      properties:
+        kind:
+          $ref: "#/components/schemas/SkillProvenanceKind"
+        repositoryId:
+          type: string
+          minLength: 1
+        repositoryLabel:
+          type: string
+          minLength: 1
+        repositoryUrl:
+          type: string
+          format: uri
+        revision:
+          type: string
+          minLength: 1
+        sourcePath:
+          type: string
+          minLength: 1
+          description: Repository-relative Skill directory.
+        sourceUrl:
+          type: string
+          format: uri
+        evidenceKind:
+          $ref: "#/components/schemas/SkillEvidenceKind"
+    SkillSourceGroup:
+      type: object
+      required: [source, skills]
+      properties:
+        source:
+          $ref: "#/components/schemas/SkillSource"
+        skills:
+          type: array
+          items:
+            $ref: "#/components/schemas/SkillSummary"
+    SkillSummary:
+      type: object
+      required:
+        - id
+        - name
+        - description
+        - workflowState
+        - managementState
+        - availabilityState
+        - sourceId
+        - contentHash
+        - bindings
+      properties:
+        id:
+          type: string
+          minLength: 1
+        name:
+          type: string
+          minLength: 1
+        description:
+          type: string
+        version:
+          type: string
+        workflowState:
+          $ref: "#/components/schemas/SkillWorkflowState"
+        managementState:
+          $ref: "#/components/schemas/SkillManagementState"
+        availabilityState:
+          allOf:
+            - $ref: "#/components/schemas/SkillAvailabilityState"
+          description: Aggregate availability across bindings returned for this Skill.
+        sourceId:
+          type: string
+          minLength: 1
+        originPluginId:
+          type: string
+          minLength: 1
+          description: Owning Plugin ID when managementState is plugin_component.
+        contentHash:
+          type: string
+          minLength: 1
+        upstreamState:
+          $ref: "#/components/schemas/SkillUpstreamState"
+        customizationState:
+          $ref: "#/components/schemas/SkillCustomizationState"
+        baseContentHash:
+          type: string
+          minLength: 1
+        upstreamRevision:
+          type: string
+          minLength: 1
+        provenance:
+          $ref: "#/components/schemas/SkillProvenance"
+        bindings:
+          type: array
+          items:
+            $ref: "#/components/schemas/SkillBinding"
+    SkillDocument:
+      type: object
+      required: [path, raw, parsed]
+      properties:
+        path:
+          $ref: "#/components/schemas/AbsolutePath"
+        raw:
+          type: string
+        parsed:
+          type: boolean
+          description: Whether SKILL.md frontmatter and document metadata parsed successfully.
+    PhysicalLocation:
+      type: object
+      required:
+        - id
+        - path
+        - entryType
+        - contentHash
+      properties:
+        id:
+          type: string
+          minLength: 1
+        path:
+          $ref: "#/components/schemas/AbsolutePath"
+        realPath:
+          allOf:
+            - $ref: "#/components/schemas/AbsolutePath"
+          description: Resolved absolute path. Omitted for a broken symlink or an unreadable entry.
+        entryType:
+          $ref: "#/components/schemas/SkillEntryType"
+        contentHash:
+          type: string
+          description: Content identity captured by the scan; empty when content could not be read.
+    SkillDiscoveryObservation:
+      type: object
+      description: One discovery relationship; multiple observations may reference one physical location.
+      required: [id, physicalLocationId, scope, relation]
+      properties:
+        id:
+          type: string
+          minLength: 1
+        physicalLocationId:
+          type: string
+          minLength: 1
+        harness:
+          allOf:
+            - $ref: "#/components/schemas/HarnessKind"
+          description: Observing Harness; omitted for canonical inventory and Plugin ownership observations.
+        scope:
+          $ref: "#/components/schemas/SkillScope"
+        relation:
+          $ref: "#/components/schemas/SkillLocationRelation"
+    SkillBinding:
+      type: object
+      required:
+        - harness
+        - scope
+        - bindingState
+        - availabilityState
+        - targetPath
+        - observationIds
+      properties:
+        harness:
+          $ref: "#/components/schemas/HarnessKind"
+        scope:
+          $ref: "#/components/schemas/SkillScope"
+        bindingState:
+          $ref: "#/components/schemas/SkillBindingState"
+        availabilityState:
+          $ref: "#/components/schemas/SkillAvailabilityState"
+        targetPath:
+          $ref: "#/components/schemas/AbsolutePath"
+        observationIds:
+          type: array
+          description: Discovery observations contributing to this effective binding and availability state.
+          items:
+            type: string
+            minLength: 1
+    SkillDiagnostic:
+      type: object
+      required: [code, severity, message, recoverable]
+      properties:
+        code:
+          type: string
+          minLength: 1
+        severity:
+          type: string
+          enum: [info, warning, error]
+        message:
+          type: string
+          minLength: 1
+        recoverable:
+          type: boolean
+          description: Whether scanning continued after this diagnostic.
+        path:
+          $ref: "#/components/schemas/AbsolutePath"
+        physicalLocationId:
+          type: string
+          minLength: 1
+        observationId:
+          type: string
+          minLength: 1
+        skillId:
+          type: string
+          minLength: 1
+        harness:
+          $ref: "#/components/schemas/HarnessKind"
+    SkillDetail:
+      allOf:
+        - $ref: "#/components/schemas/SkillSummary"
+        - type: object
+          required: [source, document, physicalLocations, discoveryObservations, diagnostics]
+          properties:
+            source:
+              $ref: "#/components/schemas/SkillSource"
+            document:
+              $ref: "#/components/schemas/SkillDocument"
+            physicalLocations:
+              type: array
+              items:
+                $ref: "#/components/schemas/PhysicalLocation"
+            discoveryObservations:
+              type: array
+              items:
+                $ref: "#/components/schemas/SkillDiscoveryObservation"
+            diagnostics:
+              type: array
+              items:
+                $ref: "#/components/schemas/SkillDiagnostic"
+    SkillScanRequest:
+      type: object
+      description: Empty request scans USER scope only.
+      properties:
+        projectContext:
+          $ref: "#/components/schemas/ProjectContext"
+    SkillScanResponse:
+      type: object
+      required: [snapshotId, scannedAt, sourceGroups, diagnostics]
+      properties:
+        snapshotId:
+          type: string
+          minLength: 1
+        scannedAt:
+          type: string
+          format: date-time
+        projectContext:
+          $ref: "#/components/schemas/ProjectContext"
+        sourceGroups:
+          type: array
+          items:
+            $ref: "#/components/schemas/SkillSourceGroup"
+        diagnostics:
+          type: array
+          items:
+            $ref: "#/components/schemas/SkillDiagnostic"
+    SkillAdoptPlanRequest:
+      type: object
+      required: [expectedContentHash]
+      properties:
+        expectedContentHash:
+          type: string
+          minLength: 1
+          description: Content hash from the reviewed scan snapshot.
+    SkillBindingPlanRequest:
+      type: object
+      required: [harness, scope, expectedContentHash]
+      properties:
+        harness:
+          $ref: "#/components/schemas/HarnessKind"
+        scope:
+          $ref: "#/components/schemas/WritableSkillScope"
+        projectContext:
+          $ref: "#/components/schemas/ProjectContext"
+          description: Required when scope is repo; enforced by the request handler after path normalization.
+        expectedContentHash:
+          type: string
+          minLength: 1
+          description: Content hash from the reviewed scan snapshot.
+    SkillEditPlanRequest:
+      type: object
+      required: [expectedContentHash, documentRaw]
+      properties:
+        expectedContentHash:
+          type: string
+          minLength: 1
+        documentRaw:
+          type: string
+          minLength: 1
+    SkillUpdateStrategy:
+      type: string
+      enum: [merge, accept_upstream, keep_local_detach, restore_upstream, reconnect_upstream]
+    SkillUpdatePlanRequest:
+      type: object
+      required: [expectedContentHash, strategy]
+      properties:
+        expectedContentHash:
+          type: string
+          minLength: 1
+        strategy:
+          $ref: "#/components/schemas/SkillUpdateStrategy"
+    SkillDeletePlanRequest:
+      type: object
+      required: [expectedContentHash]
+      properties:
+        expectedContentHash:
+          type: string
+          minLength: 1
+    SkillPlanKind:
+      type: string
+      enum: [adopt, bind, copy, delete, edit, marketplace_install, unbind, update]
+    SkillPlanStatus:
+      type: string
+      enum: [draft, applied, failed, expired]
+    SkillPlanConflict:
+      type: object
+      required: [code, message, path]
+      properties:
+        code:
+          type: string
+          minLength: 1
+        message:
+          type: string
+          minLength: 1
+        path:
+          $ref: "#/components/schemas/AbsolutePath"
+    SkillPlanAction:
+      type: object
+      required:
+        - id
+        - order
+        - kind
+        - description
+        - sourcePath
+        - targetPath
+        - expectedContentHash
+      properties:
+        id:
+          type: string
+          minLength: 1
+        order:
+          type: integer
+          minimum: 0
+        kind:
+          type: string
+          minLength: 1
+          description: Backend operation identifier displayed for Plan review.
+        description:
+          type: string
+          minLength: 1
+        sourcePath:
+          $ref: "#/components/schemas/AbsolutePath"
+        targetPath:
+          $ref: "#/components/schemas/AbsolutePath"
+        expectedContentHash:
+          type: string
+          minLength: 1
+    SkillFileChange:
+      type: object
+      required: [path, kind]
+      properties:
+        path:
+          type: string
+          minLength: 1
+          description: Skill-directory-relative file path.
+        kind:
+          type: string
+          enum: [added, modified, deleted, conflict]
+    SkillPlan:
+      type: object
+      required:
+        - id
+        - skillId
+        - kind
+        - status
+        - snapshotId
+        - planHash
+        - sourcePath
+        - targetPath
+        - expectedContentHash
+        - risks
+        - conflicts
+        - actions
+        - canApply
+        - createdAt
+        - expiresAt
+      properties:
+        id:
+          type: string
+          minLength: 1
+        skillId:
+          type: string
+          minLength: 1
+        kind:
+          $ref: "#/components/schemas/SkillPlanKind"
+        status:
+          $ref: "#/components/schemas/SkillPlanStatus"
+        snapshotId:
+          type: string
+          minLength: 1
+          description: Scan snapshot used to build this Plan.
+        planHash:
+          type: string
+          minLength: 1
+          description: Stable hash covering Plan preconditions and ordered actions.
+        harness:
+          $ref: "#/components/schemas/HarnessKind"
+        scope:
+          $ref: "#/components/schemas/WritableSkillScope"
+        projectContext:
+          $ref: "#/components/schemas/ProjectContext"
+          description: Normalized REPO context persisted with a REPO Plan. Omitted for USER Plans.
+        marketplace:
+          $ref: "#/components/schemas/MarketplaceIdentity"
+        bindingTargets:
+          type: array
+          items: { $ref: "#/components/schemas/SkillBindingTarget" }
+        sourcePath:
+          $ref: "#/components/schemas/AbsolutePath"
+        targetPath:
+          $ref: "#/components/schemas/AbsolutePath"
+        expectedContentHash:
+          type: string
+          minLength: 1
+        resultContentHash:
+          type: string
+          minLength: 1
+        baseContentHash:
+          type: string
+          minLength: 1
+        incomingContentHash:
+          type: string
+          minLength: 1
+        targetRevision:
+          type: string
+          minLength: 1
+        updateStrategy:
+          $ref: "#/components/schemas/SkillUpdateStrategy"
+        fileChanges:
+          type: array
+          items:
+            $ref: "#/components/schemas/SkillFileChange"
+        risks:
+          type: array
+          items:
+            type: string
+            minLength: 1
+        conflicts:
+          type: array
+          items:
+            $ref: "#/components/schemas/SkillPlanConflict"
+        actions:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/SkillPlanAction"
+        canApply:
+          type: boolean
+          description: False when conflicts exist or an update produces no content change; enforced by the backend.
+        createdAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+        appliedAt:
+          type: string
+          format: date-time
+    SkillPlanApplyResponse:
+      type: object
+      required:
+        - operationId
+        - planId
+        - applied
+        - rolledBack
+        - completedAt
+        - snapshot
+      properties:
+        operationId:
+          type: string
+          minLength: 1
+        planId:
+          type: string
+          minLength: 1
+        applied:
+          type: boolean
+        rolledBack:
+          type: boolean
+        completedAt:
+          type: string
+          format: date-time
+        skill:
+          $ref: "#/components/schemas/SkillDetail"
+        snapshot:
+          $ref: "#/components/schemas/SkillScanResponse"
+    OperationStatus:
+      type: string
+      enum: [running, succeeded, failed]
+    OperationEvent:
+      type: object
+      required: [id, operationId, kind, message, succeeded, occurredAt]
+      properties:
+        id:
+          type: string
+          minLength: 1
+        operationId:
+          type: string
+          minLength: 1
+        kind:
+          type: string
+          minLength: 1
+          description: Audit event kind such as lock, backup, apply, rescan, rollback, or audit.
+        message:
+          type: string
+          minLength: 1
+        succeeded:
+          type: boolean
+        occurredAt:
+          type: string
+          format: date-time
+        path:
+          $ref: "#/components/schemas/AbsolutePath"
+    Operation:
+      type: object
+      required:
+        - id
+        - planId
+        - skillId
+        - kind
+        - status
+        - rolledBack
+        - startedAt
+        - events
+      properties:
+        id:
+          type: string
+          minLength: 1
+        planId:
+          type: string
+          minLength: 1
+        skillId:
+          type: string
+          minLength: 1
+        kind:
+          $ref: "#/components/schemas/SkillPlanKind"
+        status:
+          $ref: "#/components/schemas/OperationStatus"
+        rolledBack:
+          type: boolean
+        startedAt:
+          type: string
+          format: date-time
+        completedAt:
+          type: string
+          format: date-time
+        failure:
+          $ref: "#/components/schemas/ErrorResponse"
+        events:
+          type: array
+          items:
+            $ref: "#/components/schemas/OperationEvent"
+    OperationListResponse:
+      type: object
+      required: [operations]
+      properties:
+        operations:
+          type: array
+          items:
+            $ref: "#/components/schemas/Operation"
+        nextCursor:
+          type: string
+          minLength: 1
+    ToolId:
+      type: string
+      enum: [codex, claude_code, cursor]
+      x-enum-varnames: [ToolIdCodex, ToolIdClaudeCode, ToolIdCursor]
+    ClientInstallationKind:
+      type: string
+      enum: [cli, desktop_app]
+      x-enum-varnames: [ClientInstallationCLI, ClientInstallationDesktopApp]
+    ClientInstallation:
+      type: object
+      required: [kind, installed]
+      properties:
+        kind: { $ref: "#/components/schemas/ClientInstallationKind" }
+        installed: { type: boolean }
+        path: { type: string }
+    ClientSnapshot:
+      type: object
+      required: [id, name, installed, detectedAt, installations]
+      properties:
+        id: { $ref: "#/components/schemas/HarnessKind" }
+        name: { type: string }
+        installed: { type: boolean }
+        detectedAt: { type: string, format: date-time }
+        installations:
+          type: array
+          items: { $ref: "#/components/schemas/ClientInstallation" }
+    ClientListResponse:
+      type: object
+      required: [clients]
+      properties:
+        clients:
+          type: array
+          items: { $ref: "#/components/schemas/ClientSnapshot" }
+    ToolKind:
+      type: string
+      enum: [cli, desktop_app]
+      x-enum-varnames: [ToolKindCLI, ToolKindDesktopApp]
+    ToolManagementMode:
+      type: string
+      enum: [full, detect_only]
+      x-enum-varnames: [ToolManagementFull, ToolManagementDetectOnly]
+    ToolInstallState:
+      type: string
+      enum: [not_detected, not_installed, installed]
+      x-enum-varnames: [ToolInstallNotDetected, ToolInstallNotInstalled, ToolInstallInstalled]
+    ToolHealthState:
+      type: string
+      enum: [healthy, path_invalid, version_unreadable, channel_unknown, detection_failed]
+      x-enum-varnames: [ToolHealthHealthy, ToolHealthPathInvalid, ToolHealthVersionUnreadable, ToolHealthChannelUnknown, ToolHealthDetectionFailed]
+    ToolUpdateState:
+      type: string
+      enum: [unknown, checking, up_to_date, available, check_failed]
+      x-enum-varnames: [ToolUpdateUnknown, ToolUpdateChecking, ToolUpdateUpToDate, ToolUpdateAvailable, ToolUpdateCheckFailed]
+    ToolInstallChannel:
+      type: string
+      enum: [auto, npm, homebrew, unknown]
+      x-enum-varnames: [ToolChannelAuto, ToolChannelNPM, ToolChannelHomebrew, ToolChannelUnknown]
+    ToolInstallScope:
+      type: string
+      enum: [user, system, unknown]
+      x-enum-varnames: [ToolScopeUser, ToolScopeSystem, ToolScopeUnknown]
+    ToolAction:
+      type: string
+      enum: [install, update, repair, uninstall]
+      x-enum-varnames: [ToolActionInstall, ToolActionUpdate, ToolActionRepair, ToolActionUninstall]
+    ToolOperationStatus:
+      type: string
+      enum: [queued, running, awaiting_authorization, verifying, succeeded, failed, cancelled]
+      x-enum-varnames: [ToolOperationQueued, ToolOperationRunning, ToolOperationAwaitingAuthorization, ToolOperationVerifying, ToolOperationSucceeded, ToolOperationFailed, ToolOperationCancelled]
+    ToolDefinition:
+      type: object
+      required: [id, name, kind, managementMode, description, officialDocs]
+      properties:
+        id: { $ref: "#/components/schemas/ToolId" }
+        name: { type: string }
+        kind: { $ref: "#/components/schemas/ToolKind" }
+        managementMode: { $ref: "#/components/schemas/ToolManagementMode" }
+        description: { type: string }
+        officialDocs: { type: string, format: uri }
+    ToolAssetCounts:
+      type: object
+      required: [skills, mcpServers, slashCommands, plugins]
+      properties:
+        skills: { type: integer, minimum: 0 }
+        mcpServers: { type: integer, minimum: 0 }
+        slashCommands: { type: integer, minimum: 0 }
+        plugins: { type: integer, minimum: 0 }
+    ToolDiagnostic:
+      type: object
+      required: [code, message]
+      properties:
+        code: { type: string }
+        message: { type: string }
+        detail: { type: string }
+    ToolOperationSummary:
+      type: object
+      required: [id, action, status]
+      properties:
+        id: { type: string }
+        action: { $ref: "#/components/schemas/ToolAction" }
+        status: { $ref: "#/components/schemas/ToolOperationStatus" }
+    ToolSnapshot:
+      type: object
+      required: [definition, detectedAt, installState, healthState, updateState, installChannel, installScope, assetCounts, diagnostics]
+      properties:
+        definition: { $ref: "#/components/schemas/ToolDefinition" }
+        detectedAt: { type: string, format: date-time }
+        installState: { $ref: "#/components/schemas/ToolInstallState" }
+        healthState: { $ref: "#/components/schemas/ToolHealthState" }
+        updateState: { $ref: "#/components/schemas/ToolUpdateState" }
+        currentVersion: { type: string }
+        latestVersion: { type: string }
+        executablePath: { type: string }
+        resolvedExecutablePath: { type: string }
+        installChannel: { $ref: "#/components/schemas/ToolInstallChannel" }
+        installScope: { $ref: "#/components/schemas/ToolInstallScope" }
+        assetCounts: { $ref: "#/components/schemas/ToolAssetCounts" }
+        diagnostics:
+          type: array
+          items: { $ref: "#/components/schemas/ToolDiagnostic" }
+        activeOperation: { $ref: "#/components/schemas/ToolOperationSummary" }
+    ToolListResponse:
+      type: object
+      required: [tools, summary]
+      properties:
+        tools:
+          type: array
+          items: { $ref: "#/components/schemas/ToolSnapshot" }
+        summary:
+          type: object
+          required: [detected, updatesAvailable, notInstalled]
+          properties:
+            detected: { type: integer, minimum: 0 }
+            updatesAvailable: { type: integer, minimum: 0 }
+            notInstalled: { type: integer, minimum: 0 }
+    ToolScanRequest:
+      type: object
+      properties:
+        refreshVersions: { type: boolean, default: false }
+    ToolActionRequest:
+      type: object
+      required: [version, channel]
+      properties:
+        version: { type: string }
+        channel: { $ref: "#/components/schemas/ToolInstallChannel" }
+    ToolActionAccepted:
+      type: object
+      required: [operationId, toolId, action, status]
+      properties:
+        operationId: { type: string }
+        toolId: { $ref: "#/components/schemas/ToolId" }
+        action: { $ref: "#/components/schemas/ToolAction" }
+        status: { $ref: "#/components/schemas/ToolOperationStatus" }
+    ToolOperationEvent:
+      type: object
+      required: [kind, message, occurredAt]
+      properties:
+        kind: { type: string }
+        message: { type: string }
+        occurredAt: { type: string, format: date-time }
+    ApplicationLogEntry:
+      type: object
+      required: [timestamp, level, module, message]
+      properties:
+        timestamp: { type: string, format: date-time }
+        level: { type: string }
+        module: { type: string }
+        message: { type: string }
+    ApplicationLogListResponse:
+      type: object
+      required: [entries]
+      properties:
+        entries:
+          type: array
+          items: { $ref: "#/components/schemas/ApplicationLogEntry" }
+    ToolOperationStreamEvent:
+      type: object
+      required: [type, occurredAt]
+      properties:
+        type:
+          type: string
+          enum: [status, output]
+        status: { $ref: "#/components/schemas/ToolOperationStatus" }
+        stream:
+          type: string
+          enum: [stdout, stderr]
+        data: { type: string }
+        occurredAt: { type: string, format: date-time }
+    ToolOperation:
+      type: object
+      required: [id, planId, toolId, action, status, startedAt, beforeSnapshot, events, compensationAttempted, compensationSucceeded]
+      properties:
+        id: { type: string }
+        planId: { type: string }
+        toolId: { $ref: "#/components/schemas/ToolId" }
+        action: { $ref: "#/components/schemas/ToolAction" }
+        status: { $ref: "#/components/schemas/ToolOperationStatus" }
+        startedAt: { type: string, format: date-time }
+        completedAt: { type: string, format: date-time }
+        beforeSnapshot: { $ref: "#/components/schemas/ToolSnapshot" }
+        afterSnapshot: { $ref: "#/components/schemas/ToolSnapshot" }
+        events:
+          type: array
+          items: { $ref: "#/components/schemas/ToolOperationEvent" }
+        failure: { $ref: "#/components/schemas/ErrorResponse" }
+        compensationAttempted: { type: boolean }
+        compensationSucceeded: { type: boolean }

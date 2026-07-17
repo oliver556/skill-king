@@ -151,3 +151,37 @@ func TestServiceCreatesMarketplaceInstallPlanFromCurrentManifest(t *testing.T) {
 		t.Fatalf("plan = %#v", plan)
 	}
 }
+
+func TestServiceFindsMarketplaceInstallationByExactIdentityThenLegacySource(t *testing.T) {
+	paths := testServicePaths(t)
+	exact := domain.MarketplaceIdentity{
+		CatalogSource: "skills.sh", CatalogItemID: "skillssh:acme/skills:reviewer", Repository: "acme/skills",
+		Revision: strings.Repeat("a", 40), SourcePath: "skills/reviewer", ContentHash: "sha256:" + strings.Repeat("b", 64),
+	}
+	legacyProvenance := domain.SkillProvenance{
+		Kind: domain.ProvenanceKindGitHub, RepositoryID: "github:acme/legacy", RepositoryURL: "https://github.com/acme/legacy",
+		SourcePath: "skills/legacy",
+	}
+	manifest := store.AssetManifest{
+		SchemaVersion: store.AssetManifestSchemaVersion,
+		Skills: []store.ManagedSkill{
+			{ID: "exact", Name: "reviewer", CanonicalPath: filepath.Join(paths.SharedSkillsDir, "reviewer"), ContentHash: "hash", Marketplace: &exact},
+			{ID: "legacy", Name: "same-name", CanonicalPath: filepath.Join(paths.SharedSkillsDir, "legacy"), ContentHash: "hash", Provenance: &legacyProvenance},
+		},
+		Bindings: []store.ManagedBinding{},
+	}
+	if err := store.SaveAssetManifest(filepath.Join(paths.ManifestDir, "assets.json"), manifest); err != nil {
+		t.Fatal(err)
+	}
+	service := NewService(paths)
+
+	if id, found, err := service.FindMarketplaceInstallation(MarketplaceInstallLookup{CatalogSource: "skills.sh", CatalogItemID: exact.CatalogItemID}); err != nil || !found || id != "exact" {
+		t.Fatalf("exact lookup = %q, %t, %v", id, found, err)
+	}
+	if id, found, err := service.FindMarketplaceInstallation(MarketplaceInstallLookup{Repository: "acme/legacy", SourcePath: "skills/legacy"}); err != nil || !found || id != "legacy" {
+		t.Fatalf("legacy lookup = %q, %t, %v", id, found, err)
+	}
+	if id, found, err := service.FindMarketplaceInstallation(MarketplaceInstallLookup{Repository: "other/repo", SourcePath: "skills/legacy"}); err != nil || found || id != "" {
+		t.Fatalf("name-only lookup = %q, %t, %v", id, found, err)
+	}
+}
