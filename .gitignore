@@ -1,0 +1,18 @@
+node_modules/
+frontend/node_modules/
+frontend/dist/
+*.tsbuildinfo
+/skill-king
+
+# Local tool and browser state
+/.codegraph/
+/.playwright-cli/
+/.superpowers/
+/frontend/test-results/
+
+# Generated visual artifacts; keep editable prototypes
+/output/*
+!/output/designs/
+/output/designs/*
+!/output/designs/*.html
+!/output/designs/*.mjs

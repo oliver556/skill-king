@@ -1,0 +1,12 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "type": "node-terminal",
+      "request": "launch",
+      "name": "Skill King: Full Stack",
+      "command": "zsh -lc './scripts/dev/start-full-stack.sh'",
+      "cwd": "${workspaceFolder}"
+    }
+  ]
+}
