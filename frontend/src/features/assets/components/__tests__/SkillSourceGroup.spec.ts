@@ -1,0 +1,199 @@
+import { screen } from "@testing-library/vue";
+import { describe, expect, it } from "vitest";
+
+import { render } from "@/test/render";
+import type { SkillSource } from "../../types";
+import SkillSourceGroup from "../SkillSourceGroup.vue";
+
+const source: SkillSource = {
+  id: "shared",
+  mark: "SK",
+  name: "Skill King shared",
+  repositoryLabel: "openai/skill-king",
+  repositoryUrl: "https://github.com/openai/skill-king",
+  badge: "Managed source",
+  badgeTone: "accent",
+  skills: [],
+};
+
+describe("SkillSourceGroup", () => {
+  it("links the repository and omits local paths and fake folder actions", () => {
+    render(SkillSourceGroup, {
+      props: {
+        source: {
+          ...source,
+          skills: [{
+            id: "reviewer",
+            name: "reviewer",
+            description: "Reviews changes.",
+            sourceId: source.id,
+            sourceName: source.name,
+            managementState: "managed",
+            contentHash: "sha256:reviewer",
+            badge: "Managed",
+            badgeTone: "accent",
+            harnesses: [],
+            bindings: [],
+            updatedRank: 1,
+          }],
+        },
+        layout: "list",
+        showHeader: true,
+        collapsed: false,
+        selectedIds: new Set<string>(),
+      },
+    });
+
+    const repository = screen.getByRole("link", { name: "openai/skill-king" });
+    expect(repository).toHaveAttribute("href", "https://github.com/openai/skill-king");
+    expect(repository).toHaveAttribute("target", "_blank");
+    expect(repository).toHaveAttribute("rel", "noreferrer noopener");
+    expect(screen.queryByText("/Users/test/.agents/skills/reviewer")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Open folder" })).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Codex · Not detected")).toHaveAttribute("data-logo", "codex-logo.svg");
+  });
+
+  it("uses one centered SVG chevron for expanded and collapsed states", async () => {
+    const { rerender } = render(SkillSourceGroup, {
+      props: {
+        source,
+        layout: "list",
+        showHeader: true,
+        collapsed: false,
+        selectedIds: new Set<string>(),
+      },
+    });
+
+    const expandedIcon = screen.getByRole("button", { name: "Collapse" }).querySelector('[data-slot="source-accordion-icon"]');
+    expect(expandedIcon).toBeInstanceOf(SVGElement);
+    expect(expandedIcon).not.toHaveClass("-rotate-90");
+
+    await rerender({
+      source,
+      layout: "list",
+      showHeader: true,
+      collapsed: true,
+      selectedIds: new Set<string>(),
+    });
+
+    expect(screen.getByRole("button", { name: "Expand" }).querySelector('[data-slot="source-accordion-icon"]')).toHaveClass("-rotate-90");
+  });
+
+  it("routes Plugin-owned Skills through their owning Plugin", () => {
+    const pluginSource = {
+      ...source,
+      id: "plugin-sites",
+      name: "Plugin sites",
+      action: "plugin",
+      pluginId: "sites",
+    } as unknown as SkillSource;
+
+    render(SkillSourceGroup, {
+      props: {
+        source: pluginSource,
+        layout: "list",
+        showHeader: true,
+        collapsed: false,
+        selectedIds: new Set<string>(),
+      },
+    });
+
+    expect(screen.getByRole("button", { name: "View Plugin" })).toBeInTheDocument();
+  });
+
+  it("aggregates every Binding for a Harness before rendering its marker", () => {
+    render(SkillSourceGroup, {
+      props: {
+        source: {
+          ...source,
+          skills: [{
+            id: "reviewer",
+            name: "reviewer",
+            description: "Reviews changes.",
+            sourceId: source.id,
+            sourceName: source.name,
+            managementState: "managed",
+            contentHash: "sha256:reviewer",
+            badge: "Managed",
+            badgeTone: "accent",
+            harnesses: ["codex"],
+            bindings: [
+              {
+                harness: "codex",
+                scope: "repo",
+                availabilityState: "none",
+                bindingState: "disabled",
+                targetPath: "/repo/.agents/skills/reviewer",
+              },
+              {
+                harness: "codex",
+                scope: "user",
+                availabilityState: "direct",
+                bindingState: "direct_enabled",
+                targetPath: "/home/test/.agents/skills/reviewer",
+              },
+            ],
+            updatedRank: 1,
+          }],
+        },
+        layout: "list",
+        showHeader: true,
+        collapsed: false,
+        selectedIds: new Set<string>(),
+      },
+    });
+
+    const marker = screen.getByLabelText("Codex · Enabled");
+    expect(marker).toHaveAttribute("data-state", "enabled");
+    expect(screen.getByText("1", { selector: "strong" })).toBeInTheDocument();
+  });
+
+  it("shows discovery evidence instead of enablement coverage for a candidate", () => {
+    const { container } = render(SkillSourceGroup, {
+      props: {
+        source: {
+          ...source,
+          skills: [{
+            id: "candidate",
+            name: "candidate",
+            description: "Candidate Skill.",
+            sourceId: source.id,
+            sourceName: source.name,
+            managementState: "candidate",
+            contentHash: "sha256:candidate",
+            badge: "Candidate",
+            badgeTone: "warning",
+            harnesses: [],
+            bindings: [
+              { harness: "codex", scope: "user", availabilityState: "direct", bindingState: "disabled", targetPath: "/home/test/.agents/skills/candidate" },
+              { harness: "claude_code", scope: "user", availabilityState: "indirect", bindingState: "disabled", targetPath: "/home/test/.claude/skills/candidate" },
+              { harness: "openclaw", scope: "user", availabilityState: "none", bindingState: "deferred", targetPath: "/home/test/.openclaw/skills/candidate" },
+            ],
+            updatedRank: 1,
+          }],
+        },
+        layout: "card",
+        showHeader: true,
+        collapsed: false,
+        selectedIds: new Set<string>(),
+      },
+    });
+
+    expect(screen.getByText("Discovered in 2 Harnesses")).toBeInTheDocument();
+    expect(screen.getByLabelText("Codex · Externally available")).toHaveAttribute("data-size", "xs");
+    expect(screen.getByLabelText("Claude Code · Externally available")).toBeInTheDocument();
+    expect(screen.queryByLabelText("OpenClaw · Not detected")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Harness enablement status")).not.toBeInTheDocument();
+    expect(screen.queryByText("0/5")).not.toBeInTheDocument();
+    const card = container.querySelector("article");
+    expect(card).not.toHaveClass("min-h-[144px]");
+    expect(card).toHaveClass("min-h-0");
+    expect(card).toHaveClass("grid-cols-[22px_minmax(0,1fr)]");
+    expect(card).not.toHaveClass("grid-cols-[22px_minmax(0,1fr)_28px]");
+    expect(container.querySelector('[data-slot="skill-card-open"]')).toHaveClass("absolute");
+    expect(container.querySelector('[data-slot="skill-card-content"]')).not.toHaveClass("pr-8");
+    expect(container.querySelector('[data-slot="skill-card-title"]')).toHaveClass("pr-8");
+    expect(container.querySelector('[data-slot="skill-card-candidate-evidence"]')).toHaveClass("w-full");
+    expect(container.querySelector('[data-slot="skill-card-description"]')).toHaveClass("w-full");
+  });
+});

@@ -23,6 +23,15 @@ const englishMarketplaceCopy = {
     installed: "Installed",
     installs: (count: string) => `${count} installs`,
   },
+  actions: {
+    install: "Install",
+    installing: "Installing",
+    openLocal: "Open in Skills",
+    openDetails: (name: string) => `Open ${name} details`,
+    installSkill: (name: string) => `Install ${name}`,
+    openLocalSkill: (name: string) => `Open ${name} in Skills`,
+    installFailed: "Skill installation failed.",
+  },
   states: {
     loading: "Loading Marketplace Skills",
     unavailable: "Marketplace Skills are unavailable.",
@@ -110,6 +119,15 @@ export const marketplaceCopy = {
       indexed: "由 skills.sh 收录",
       installed: "已安装",
       installs: (count: string) => `${count} 次安装`,
+    },
+    actions: {
+      install: "安装",
+      installing: "正在安装",
+      openLocal: "在 Skill 中打开",
+      openDetails: (name: string) => `打开 ${name} 详情`,
+      installSkill: (name: string) => `安装 ${name}`,
+      openLocalSkill: (name: string) => `在 Skill 中打开 ${name}`,
+      installFailed: "Skill 安装失败。",
     },
     states: {
       loading: "正在加载商城 Skill",

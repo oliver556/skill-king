@@ -44,20 +44,20 @@ describe("marketplace API", () => {
   });
 
   it("creates encoded install intents and Plans", async () => {
-	const fetchMock = vi.fn()
-	  .mockResolvedValueOnce(new Response(JSON.stringify({ intent: { id: "intent/id" }, targets: [] }), { status: 201 }))
-	  .mockResolvedValueOnce(new Response(JSON.stringify({ id: "plan-1" }), { status: 201 }));
-	vi.stubGlobal("fetch", fetchMock);
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ intent: { id: "intent/id" } }), { status: 201 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ id: "plan-1" }), { status: 201 }));
+    vi.stubGlobal("fetch", fetchMock);
 
-	await createMarketplaceInstallIntent("skillssh:acme/skills:reviewer");
-	await createMarketplaceInstallPlan("intent/id", { targets: [{ harness: "codex", scope: "user" }] });
+    await createMarketplaceInstallIntent("skillssh:acme/skills:reviewer");
+    await createMarketplaceInstallPlan("intent/id", {});
 
-	expect(fetchMock).toHaveBeenNthCalledWith(1, "/api/marketplace/skills/items/skillssh%3Aacme%2Fskills%3Areviewer/install-intents", { method: "POST" });
-	expect(fetchMock).toHaveBeenNthCalledWith(2, "/api/marketplace/skill-install-intents/intent%2Fid/plans", {
-	  method: "POST",
-	  headers: { "Content-Type": "application/json" },
-	  body: JSON.stringify({ targets: [{ harness: "codex", scope: "user" }] }),
-	});
+    expect(fetchMock).toHaveBeenNthCalledWith(1, "/api/marketplace/skills/items/skillssh%3Aacme%2Fskills%3Areviewer/install-intents", { method: "POST" });
+    expect(fetchMock).toHaveBeenNthCalledWith(2, "/api/marketplace/skill-install-intents/intent%2Fid/plans", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({}),
+    });
   });
 });
 

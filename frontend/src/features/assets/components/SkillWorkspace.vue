@@ -311,23 +311,25 @@ async function createBindingPlan(request: SkillBindingRequest) {
   const skill = selectedSkill.value;
   if (pendingBindingRequest.value || applyPlanMutation.isPending.value || !skill || skill.managementState !== "managed") return;
 
-  const variables = {
-    skillId: skill.id,
-    request: {
-      harness: request.harness,
-      scope: request.scope,
-      expectedContentHash: skill.contentHash,
-      ...(request.scope === "repo" && skillsQuery.value.data.value?.projectContext
-        ? { projectContext: skillsQuery.value.data.value.projectContext }
-        : {}),
-    },
-  };
-
   pendingBindingRequest.value = request;
   try {
     const plan = request.kind === "bind"
-      ? await createBindPlanMutation.mutateAsync(variables)
-      : await createUnbindPlanMutation.mutateAsync(variables);
+      ? await createBindPlanMutation.mutateAsync({
+          skillId: skill.id,
+          request: {
+            harness: request.harness,
+            scope: "user",
+            expectedContentHash: skill.contentHash,
+          },
+        })
+      : await createUnbindPlanMutation.mutateAsync({
+          skillId: skill.id,
+          request: {
+            harness: request.harness,
+            scope: request.scope,
+            expectedContentHash: skill.contentHash,
+          },
+        });
     if (!plan.canApply) {
       showToast(copy.value.skillWorkspace.messages.planApplyFailed, "error");
       return;
@@ -412,7 +414,7 @@ watch(
 );
 
 watch(
-  [() => props.requestedSkillId, () => managedSkillsQuery.data.value, () => managedSkillsQuery.isPending.value],
+  [() => props.requestedSkillId, () => skillsQuery.value.data.value, () => skillsQuery.value.isPending.value],
   ([requestedSkillId, scan, pending]) => {
     if (!requestedSkillId) return;
     const exists = mapSkillScanToSources(scan).some((source) => source.skills.some((skill) => skill.id === requestedSkillId));

@@ -197,6 +197,19 @@ describe("SkillWorkspace queries", () => {
     expect(await screen.findByRole("dialog", { name: "real-skill" })).toBeInTheDocument();
   });
 
+  it("opens an exact review candidate requested by route", async () => {
+    mocks.managedData!.value = { ...scan, sourceGroups: [] };
+    mocks.detailData!.value = { ...detail, managementState: "candidate", workflowState: "needs_review" };
+    mocks.detailPending!.value = false;
+
+    render(SkillWorkspace, {
+      props: { state: "review", importRequested: false, requestedSkillId: "real-skill" },
+    });
+
+    await waitFor(() => expect(toValue(mocks.detailId!)).toBe("real-skill"));
+    expect(await screen.findByRole("dialog", { name: "real-skill" })).toBeInTheDocument();
+  });
+
   it("maps workspace state to the real list query view", async () => {
     const { rerender } = render(SkillWorkspace, {
       props: { state: "in-use", importRequested: false },

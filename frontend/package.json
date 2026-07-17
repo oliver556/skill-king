@@ -1,0 +1,49 @@
+{
+  "name": "skill-king-frontend",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "api:generate": "openapi-typescript ../api/openapi.yaml -o src/api/generated.ts",
+    "dev": "node ../scripts/dev.mjs",
+    "dev:web": "vite --host 127.0.0.1 --port 15173",
+    "build": "vue-tsc -b && vite build",
+    "lint": "eslint . --max-warnings=0",
+    "preview": "vite preview --host 127.0.0.1",
+    "test:unit": "vitest run",
+    "test:e2e": "playwright test",
+    "typecheck": "vue-tsc -b"
+  },
+  "dependencies": {
+    "@tanstack/vue-query": "^5.91.2",
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
+    "lucide-vue-next": "^0.577.0",
+    "pinia": "^3.0.3",
+    "reka-ui": "^2.10.1",
+    "tailwind-merge": "^3.6.0",
+    "vue": "^3.5.22",
+    "vue-router": "^4.6.3"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.12.1",
+    "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.61.1",
+    "@tailwindcss/vite": "^4.3.2",
+    "@testing-library/jest-dom": "^6.9.1",
+    "@testing-library/vue": "^8.1.0",
+    "@vitejs/plugin-vue": "^6.0.1",
+    "@vue/test-utils": "^2.4.11",
+    "eslint": "^10.7.0",
+    "eslint-plugin-vue": "^10.9.2",
+    "globals": "^17.7.0",
+    "jsdom": "^29.1.1",
+    "openapi-typescript": "7.13.0",
+    "tailwindcss": "^4.3.2",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "^8.64.0",
+    "vite": "^7.1.7",
+    "vitest": "^4.1.10",
+    "vue-tsc": "^3.0.8"
+  }
+}

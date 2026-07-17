@@ -69,24 +69,38 @@ describe("Plan mutations", () => {
     unmount();
   });
 
-  it.each([
-    ["bind", useCreateBindPlanMutation, createBindPlan],
-    ["unbind", useCreateUnbindPlanMutation, createUnbindPlan],
-  ] as const)("creates a %s Plan and invalidates affected data", async (_kind, usePlanMutation, createPlan) => {
-    vi.mocked(createPlan).mockResolvedValue({} as Awaited<ReturnType<typeof createPlan>>);
+  it("creates a USER bind Plan and invalidates affected data", async () => {
+    vi.mocked(createBindPlan).mockResolvedValue({} as Awaited<ReturnType<typeof createBindPlan>>);
     const queryClient = new QueryClient();
     const invalidateQueries = vi.spyOn(queryClient, "invalidateQueries");
-    const { result: mutation, unmount } = mountComposable(usePlanMutation, queryClient);
+    const { result: mutation, unmount } = mountComposable(useCreateBindPlanMutation, queryClient);
     const request = {
       harness: "codex" as const,
-      scope: "repo" as const,
-      projectContext: { repoRoot: "/repo", cwd: "/repo/apps/web" },
+      scope: "user" as const,
       expectedContentHash: "sha256:reviewed",
     };
 
     await mutation.mutateAsync({ skillId: "managed/sites", request });
 
-    expect(createPlan).toHaveBeenCalledWith("managed/sites", request);
+    expect(createBindPlan).toHaveBeenCalledWith("managed/sites", request);
+    expectAllDataInvalidated(invalidateQueries);
+    unmount();
+  });
+
+  it("creates a legacy REPO unbind Plan and invalidates affected data", async () => {
+    vi.mocked(createUnbindPlan).mockResolvedValue({} as Awaited<ReturnType<typeof createUnbindPlan>>);
+    const queryClient = new QueryClient();
+    const invalidateQueries = vi.spyOn(queryClient, "invalidateQueries");
+    const { result: mutation, unmount } = mountComposable(useCreateUnbindPlanMutation, queryClient);
+    const request = {
+      harness: "codex" as const,
+      scope: "repo" as const,
+      expectedContentHash: "sha256:reviewed",
+    };
+
+    await mutation.mutateAsync({ skillId: "managed/sites", request });
+
+    expect(createUnbindPlan).toHaveBeenCalledWith("managed/sites", request);
     expectAllDataInvalidated(invalidateQueries);
     unmount();
   });

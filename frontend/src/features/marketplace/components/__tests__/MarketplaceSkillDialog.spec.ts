@@ -98,6 +98,6 @@ describe("MarketplaceSkillDialog", () => {
     const rendered = renderDialog();
     await fireEvent.click(await screen.findByRole("button", { name: "Open in Skills" }));
 
-    expect(rendered.emitted("openLocal")).toEqual([["local-reviewer"]]);
+    expect(rendered.emitted("openLocal")).toEqual([["local-reviewer", "in_use"]]);
   });
 });

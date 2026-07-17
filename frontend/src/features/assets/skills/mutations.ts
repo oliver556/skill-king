@@ -12,7 +12,7 @@ import {
   createUnbindPlan,
   createUpdatePlan,
   type SkillAdoptPlanRequestDto,
-  type SkillBindingPlanRequestDto,
+  type SkillBindPlanRequestDto,
   type SkillCopyPlanRequestDto,
   type SkillDeletePlanRequestDto,
   type SkillEditPlanRequestDto,
@@ -27,7 +27,7 @@ export interface CreateAdoptPlanVariables {
 
 export interface CreateBindingPlanVariables {
   skillId: string;
-  request: SkillBindingPlanRequestDto;
+  request: SkillBindPlanRequestDto;
 }
 
 export interface CreateUnbindPlanVariables {

@@ -1,10 +1,10 @@
 import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
-import { fireEvent, screen } from "@testing-library/vue";
+import { fireEvent, screen, waitFor } from "@testing-library/vue";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { render } from "@/test/render";
 import { createLocalePlugin, LOCALE_STORAGE_KEY } from "@/i18n";
-import { listMarketplaceSkills } from "../../api";
+import { createMarketplaceInstallIntent, createMarketplaceInstallPlan, listMarketplaceSkills } from "../../api";
 import type { MarketplaceSkillPageDto } from "../../types";
 import MarketplaceSkillsView from "../MarketplaceSkillsView.vue";
 
@@ -14,6 +14,13 @@ vi.mock("../../api", () => ({
   getMarketplaceSkill: vi.fn(),
   listMarketplaceSkills: vi.fn(),
 }));
+
+const mutationMocks = vi.hoisted(() => ({ applyPlan: vi.fn() }));
+const routerMocks = vi.hoisted(() => ({ push: vi.fn() }));
+vi.mock("@/features/assets/skills/mutations", () => ({
+  useApplyPlanMutation: () => ({ isPending: { value: false }, mutateAsync: mutationMocks.applyPlan }),
+}));
+vi.mock("vue-router", () => ({ useRouter: () => routerMocks }));
 
 const popularPage: MarketplaceSkillPageDto = {
   items: [{
@@ -61,8 +68,8 @@ describe("MarketplaceSkillsView", () => {
 
     resolvePage(popularPage);
     expect(await screen.findByText("vue-best-practices")).toBeInTheDocument();
-    expect(screen.getByText("Indexed by skills.sh")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /^install(?: skill)?$/i })).not.toBeInTheDocument();
+    expect(screen.getByText("Vue 3 project practices.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Install vue-best-practices" })).toBeInTheDocument();
   });
 
   it("debounces remote search and renders an empty result", async () => {
@@ -114,5 +121,59 @@ describe("MarketplaceSkillsView", () => {
     renderView();
 
     expect(await screen.findByText("2.5M 次安装")).toBeInTheDocument();
+  });
+
+  it("installs directly into managed Skills without showing Harness or Plan UI", async () => {
+    vi.mocked(listMarketplaceSkills).mockResolvedValue(popularPage);
+    vi.mocked(createMarketplaceInstallIntent).mockResolvedValue({
+      intent: {
+        id: "intent-1",
+        catalogSource: "skills.sh",
+        catalogItemId: popularPage.items[0]!.id,
+        repository: "vuejs-ai/skills",
+        revision: "0123456789abcdef0123456789abcdef01234567",
+        sourcePath: "skills/vue-best-practices",
+        contentHash: "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        expiresAt: "2026-07-17T10:15:00Z",
+      },
+    });
+    vi.mocked(createMarketplaceInstallPlan).mockResolvedValue({
+      id: "plan-1", skillId: "local-vue", kind: "marketplace_install", status: "draft", snapshotId: "snapshot-1",
+      planHash: "sha256:plan", sourcePath: "/data/plans/staged", targetPath: "/data/shared/skills/vue-best-practices",
+      expectedContentHash: "canonical-hash", risks: [], conflicts: [], actions: [], canApply: true,
+      createdAt: "2026-07-17T10:00:00Z", expiresAt: "2026-07-17T10:15:00Z",
+    });
+    mutationMocks.applyPlan.mockResolvedValue({ applied: true });
+
+    renderView();
+    await fireEvent.click(await screen.findByRole("button", { name: "Install vue-best-practices" }));
+
+    await waitFor(() => {
+      expect(createMarketplaceInstallIntent).toHaveBeenCalledWith(popularPage.items[0]!.id);
+      expect(createMarketplaceInstallPlan).toHaveBeenCalledWith("intent-1", {});
+      expect(mutationMocks.applyPlan).toHaveBeenCalledWith("plan-1");
+      expect(routerMocks.push).toHaveBeenCalledWith({
+        path: "/assets",
+        query: { kind: "skills", state: "in-use", skillId: "local-vue" },
+      });
+    });
+    expect(screen.queryByText("Install targets")).not.toBeInTheDocument();
+    expect(screen.queryByText("Installation Plan")).not.toBeInTheDocument();
+  });
+
+  it("shows install failures above results and restores the install action", async () => {
+    vi.mocked(listMarketplaceSkills).mockResolvedValue(popularPage);
+    vi.mocked(createMarketplaceInstallIntent).mockRejectedValue(new Error("Invalid install Plan request"));
+
+    renderView();
+    const install = await screen.findByRole("button", { name: "Install vue-best-practices" });
+    await fireEvent.click(install);
+
+    const alert = await screen.findByRole("alert");
+    const results = screen.getByRole("region", { name: "Search Marketplace Skills" });
+    expect(alert).toHaveTextContent("Invalid install Plan request");
+    expect(alert.compareDocumentPosition(results) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(install).toBeEnabled();
+    expect(install).toHaveTextContent("Install");
   });
 });

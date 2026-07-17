@@ -347,7 +347,7 @@ export interface paths {
         put?: never;
         /**
          * Run a read-only Skill scan.
-         * @description Omitting projectContext scans USER scope only; server process CWD is never inferred.
+         * @description Scans USER scope only; project and process working directories are never inferred.
          */
         post: operations["scanSkills"];
         delete?: never;
@@ -576,6 +576,7 @@ export interface components {
             scanStatus: components["schemas"]["MarketplaceScanStatus"];
             installationStatus: components["schemas"]["MarketplaceInstallationStatus"];
             localSkillId?: string;
+            localSkillState?: components["schemas"]["SkillWorkflowState"];
         };
         MarketplaceSkillPage: {
             items: components["schemas"]["MarketplaceSkillSummary"][];
@@ -631,19 +632,17 @@ export interface components {
         };
         SkillBindingTarget: {
             harness: components["schemas"]["HarnessKind"];
-            scope: components["schemas"]["WritableSkillScope"];
+            scope: components["schemas"]["UserSkillScope"];
         };
         MarketplaceInstallTarget: components["schemas"]["SkillBindingTarget"] & {
             default: boolean;
         };
         MarketplaceInstallIntentResponse: {
             intent: components["schemas"]["MarketplaceInstallIntent"];
-            targets: components["schemas"]["MarketplaceInstallTarget"][];
             localSkillId?: string;
+            localSkillState?: components["schemas"]["SkillWorkflowState"];
         };
-        MarketplaceInstallPlanRequest: {
-            targets: components["schemas"]["SkillBindingTarget"][];
-        };
+        MarketplaceInstallPlanRequest: Record<string, never>;
         ErrorResponse: {
             error: {
                 code: string;
@@ -694,7 +693,7 @@ export interface components {
         };
         /** @description Absolute filesystem path resolved and returned by the backend. */
         AbsolutePath: string;
-        /** @description Explicit project scan context. Relative paths are rejected with 400; absolute CWD outside repoRoot is rejected with 422. */
+        /** @description Legacy project context retained on persisted REPO Plans; new Skill scans and bindings do not accept it. */
         ProjectContext: {
             repoRoot: components["schemas"]["AbsolutePath"];
             cwd: components["schemas"]["AbsolutePath"];
@@ -704,10 +703,15 @@ export interface components {
         /** @enum {string} */
         SkillScope: "user" | "repo" | "admin" | "system";
         /**
-         * @description Scopes writable during this vertical slice.
+         * @description USER bindings plus legacy REPO bindings that may only be removed.
          * @enum {string}
          */
         WritableSkillScope: "user" | "repo";
+        /**
+         * @description Scope allowed for new Skill bindings.
+         * @enum {string}
+         */
+        UserSkillScope: "user";
         /** @enum {string} */
         SkillWorkflowState: "in_use" | "needs_review" | "ignored";
         /** @enum {string} */
@@ -836,15 +840,12 @@ export interface components {
             discoveryObservations: components["schemas"]["SkillDiscoveryObservation"][];
             diagnostics: components["schemas"]["SkillDiagnostic"][];
         };
-        /** @description Empty request scans USER scope only. */
-        SkillScanRequest: {
-            projectContext?: components["schemas"]["ProjectContext"];
-        };
+        /** @description Empty request scans USER scope only. Additional properties are rejected. */
+        SkillScanRequest: Record<string, never>;
         SkillScanResponse: {
             snapshotId: string;
             /** Format: date-time */
             scannedAt: string;
-            projectContext?: components["schemas"]["ProjectContext"];
             sourceGroups: components["schemas"]["SkillSourceGroup"][];
             diagnostics: components["schemas"]["SkillDiagnostic"][];
         };
@@ -852,11 +853,16 @@ export interface components {
             /** @description Content hash from the reviewed scan snapshot. */
             expectedContentHash: string;
         };
-        SkillBindingPlanRequest: {
+        SkillBindPlanRequest: {
+            harness: components["schemas"]["HarnessKind"];
+            scope: components["schemas"]["UserSkillScope"];
+            /** @description Content hash from the reviewed scan snapshot. */
+            expectedContentHash: string;
+        };
+        /** @description REPO scope is accepted only to remove one manifest-owned legacy binding. */
+        SkillUnbindPlanRequest: {
             harness: components["schemas"]["HarnessKind"];
             scope: components["schemas"]["WritableSkillScope"];
-            /** @description Required when scope is repo; enforced by the request handler after path normalization. */
-            projectContext?: components["schemas"]["ProjectContext"];
             /** @description Content hash from the reviewed scan snapshot. */
             expectedContentHash: string;
         };
@@ -1762,17 +1768,8 @@ export interface operations {
                     "application/json": components["schemas"]["SkillScanResponse"];
                 };
             };
-            /** @description Malformed scan request or relative project context path. */
+            /** @description Malformed scan request or unsupported property. */
             400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Project context paths are absolute, but CWD is outside the repository root. */
-            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2076,7 +2073,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["SkillBindingPlanRequest"];
+                "application/json": components["schemas"]["SkillBindPlanRequest"];
             };
         };
         responses: {
@@ -2089,7 +2086,7 @@ export interface operations {
                     "application/json": components["schemas"]["SkillPlan"];
                 };
             };
-            /** @description Malformed Plan request, unsupported writable scope, or relative project context path. */
+            /** @description Malformed Plan request or unsupported writable scope. */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -2116,7 +2113,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Expected hash is stale, absolute CWD is outside the repository root, or the Plan target path is invalid. */
+            /** @description Expected hash is stale or the Plan target path is invalid. */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2147,7 +2144,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["SkillBindingPlanRequest"];
+                "application/json": components["schemas"]["SkillUnbindPlanRequest"];
             };
         };
         responses: {
@@ -2160,7 +2157,7 @@ export interface operations {
                     "application/json": components["schemas"]["SkillPlan"];
                 };
             };
-            /** @description Malformed Plan request, unsupported writable scope, or relative project context path. */
+            /** @description Malformed Plan request or unsupported writable scope. */
             400: {
                 headers: {
                     [name: string]: unknown;

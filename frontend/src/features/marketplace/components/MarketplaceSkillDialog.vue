@@ -17,7 +17,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   close: [];
   install: [itemId: string];
-  openLocal: [localSkillId: string];
+  openLocal: [localSkillId: string, state: "in_use" | "needs_review"];
 }>();
 const copy = useMarketplaceCopy();
 const { locale } = useLocale();
@@ -76,7 +76,7 @@ function formatBytes(value: number) {
       <Button
         v-if="detail?.item.installationStatus === 'installed' && detail.item.localSkillId"
         variant="primary"
-        @click="emit('openLocal', detail.item.localSkillId)"
+        @click="emit('openLocal', detail.item.localSkillId, detail.item.localSkillState === 'needs_review' ? 'needs_review' : 'in_use')"
       >
         {{ copy.detail.openLocal }}
       </Button>
