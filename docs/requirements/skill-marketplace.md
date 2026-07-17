@@ -34,7 +34,7 @@
 - 下载已解析的 GitHub revision 到受控暂存区。
 - 执行基础静态检查和可选 LLM Scan。
 - 选择目标 Harness，生成安装 Plan。
-- Apply 后进入 Skill King canonical store，再建立 Harness Binding。
+- Apply 后直接进入 Skill King 已管理 canonical store，不自动建立 Harness Binding。
 - 保存可复现的上游定位和 Base 快照。
 
 ### P2：商城更新
@@ -166,6 +166,7 @@ GitHub 仓库存在性和公开性校验
 
 列表项至少展示：
 
+- GitHub owner 头像作为 Logo；加载失败时显示稳定本地占位，不长期显示伪造 Logo。
 - Skill 名称。
 - 简介。
 - GitHub `owner/repo`。
@@ -174,6 +175,8 @@ GitHub 仓库存在性和公开性校验
 - 信任标签。
 - 本地安装状态。
 - 支持的 Harness；无法可靠判断时显示“待验证”。
+
+列表和卡片使用同一信息顺序：左上 Logo，右侧名称和 `owner/repo`，下方简介，底部左侧安装量、右侧明确操作。未安装显示“安装”，已安装显示“在 Skill 中打开”。点击内容区进入详情；操作按钮不得依赖点击整张卡片。
 
 列表不得把以下信息混成一个标签：
 
@@ -282,7 +285,7 @@ InstallIntent
 
 ## 安装流程
 
-V1 安装流程固定为：
+V1 后端安装流程固定为：
 
 ```text
 Search
@@ -292,22 +295,21 @@ Search
   -> Validate structure and content
   -> Static scan
   -> Optional LLM Scan
-  -> Select Harnesses
   -> Plan
-  -> Review
   -> Backup
-  -> Apply to canonical store
-  -> Create Harness Bindings
+  -> Apply to managed canonical inventory
   -> Rescan and verify
   -> Audit
 ```
 
+前端安装只呈现一次“安装”命令及进行中/失败结果。Intent、Plan、Backup、Apply、复扫和 Audit 是后端内部安全链，不在安装界面逐步展示。
+
 安装要求：
 
 1. 暂存目录位于 Skill King 受控数据区或安全临时目录。
-2. Apply 前用户能查看来源、revision、contentHash、文件变化和目标 Harness。
-3. canonical store 只保存校验后的 Skill 目录。
-4. Harness 只绑定 canonical store，不直接绑定 Git clone、缓存或暂存目录。
+2. 详情页负责展示来源、revision、contentHash 和文件证据；安装界面不选择 Harness。
+3. canonical store 只保存校验后的 Skill 目录；安装成功后直接登记为 `managed` / `in_use`。
+4. 商城安装不得创建任何 Harness Binding；初始 `bindings=0`，所有客户端均未启用，用户后续在本地 Skill 详情自主启用。
 5. 安装失败时清理暂存内容，不留下半完成 manifest 或 Binding。
 6. Apply 后复扫 canonical 内容、来源 metadata 和全部目标 Harness。
 7. 成功后保存 Base 快照，为后续更新和本地编辑提供三方合并基线。
@@ -395,7 +397,7 @@ API 失败时前端展示错误或缓存状态，不回退到 Mock 数据。
 
 ## 与现有 Skill 管理的关系
 
-- 商城安装成功后产生普通受管独立 Skill。
+- 商城安装成功后直接产生普通受管独立 Skill；安装本身不启用任何客户端。
 - canonical store、Binding、详情、编辑、更新、停用和删除继续由 Skill 管理模块负责。
 - 商城只负责发现、来源解析、暂存获取和安装入口。
 - 上游更新遵循 [`受管 Skill 编辑与上游更新需求`](managed-skill-editing-and-updates.md)。
@@ -432,3 +434,5 @@ API 失败时前端展示错误或缓存状态，不回退到 Mock 数据。
 - AC-SM-15：V1 提供安装入口；安装必须创建短期服务端 Intent，并经过 Plan 审查后才可 Apply，禁止浏览器请求直接写入 Harness。
 - AC-SM-16：商城默认按安装量降序，可切换 `skills.sh` 原始相关度顺序和名称排序；安装量统一使用 `K` / `M`。
 - AC-SM-17：精确匹配已安装来源时显示“在 Skill 中打开”，并跳转本地 Skill 详情；禁止仅按名称判断已安装。
+- AC-SM-18：列表和卡片均展示 GitHub owner Logo、名称、`owner/repo`、非空简介、安装量和明确安装/打开操作，且不得保留大块无信息留白。
+- AC-SM-19：商城安装不得选择或创建 Harness Binding；Apply 后 Skill 直接进入 `managed` / `in_use`，`bindings=0`，所有客户端默认未启用。
