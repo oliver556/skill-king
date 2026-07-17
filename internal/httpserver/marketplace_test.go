@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"reflect"
 	"testing"
 	"time"
 
@@ -129,7 +128,7 @@ func TestMarketplaceInstallRoutesCreateIntentAndPlan(t *testing.T) {
 		t.Fatalf("intent status=%d itemID=%q body=%s", recorder.Code, service.itemID, recorder.Body.String())
 	}
 
-	body := []byte(`{"targets":[{"harness":"codex","scope":"user"}]}`)
+	body := []byte(`{}`)
 	recorder = httptest.NewRecorder()
 	router.ServeHTTP(recorder, httptest.NewRequest(
 		http.MethodPost,
@@ -139,9 +138,16 @@ func TestMarketplaceInstallRoutesCreateIntentAndPlan(t *testing.T) {
 	if recorder.Code != http.StatusCreated || service.intentID != "intent/id" {
 		t.Fatalf("plan status=%d intentID=%q body=%s", recorder.Code, service.intentID, recorder.Body.String())
 	}
-	wantTargets := []domain.SkillBindingTarget{{Harness: domain.HarnessCodex, Scope: domain.ScopeUser}}
-	if !reflect.DeepEqual(service.installRequest.Targets, wantTargets) {
-		t.Fatalf("targets = %#v", service.installRequest.Targets)
+
+	service.intentID = ""
+	recorder = httptest.NewRecorder()
+	router.ServeHTTP(recorder, httptest.NewRequest(
+		http.MethodPost,
+		"/api/marketplace/skill-install-intents/"+url.PathEscape("intent/id")+"/plans",
+		bytes.NewReader([]byte(`{"targets":[{"harness":"codex","scope":"user"}]}`)),
+	))
+	if recorder.Code != http.StatusBadRequest || service.intentID != "" {
+		t.Fatalf("legacy targets status=%d intentID=%q body=%s", recorder.Code, service.intentID, recorder.Body.String())
 	}
 }
 

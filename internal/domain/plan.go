@@ -14,6 +14,7 @@ const (
 	PlanKindBind               PlanKind = "bind"
 	PlanKindUnbind             PlanKind = "unbind"
 	PlanKindEdit               PlanKind = "edit"
+	PlanKindDelete             PlanKind = "delete"
 	PlanKindCopy               PlanKind = "copy"
 	PlanKindUpdate             PlanKind = "update"
 	PlanKindMarketplaceInstall PlanKind = "marketplace_install"
@@ -73,7 +74,7 @@ func (target SkillBindingTarget) Valid() bool {
 	default:
 		return false
 	}
-	return target.Scope == ScopeUser || target.Scope == ScopeRepo
+	return target.Scope == ScopeUser
 }
 
 type SkillUpdateStrategy string

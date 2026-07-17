@@ -138,10 +138,11 @@ func (s *Service) decorateDetail(detail MarketplaceDetail) (MarketplaceDetail, e
 func (s *Service) decorateItem(item CatalogItem, sourcePath string) (CatalogItem, error) {
 	item.InstallationStatus = InstallationInstallable
 	item.LocalSkillID = ""
+	item.LocalSkillState = ""
 	if s.install == nil || s.install.planner == nil {
 		return item, nil
 	}
-	localID, found, err := s.install.planner.FindMarketplaceInstallation(appskills.MarketplaceInstallLookup{
+	installation, found, err := s.install.planner.FindMarketplaceInstallation(appskills.MarketplaceInstallLookup{
 		CatalogSource: item.CatalogSource, CatalogItemID: item.ID, Repository: item.Repository, SourcePath: sourcePath,
 	})
 	if err != nil {
@@ -149,7 +150,8 @@ func (s *Service) decorateItem(item CatalogItem, sourcePath string) (CatalogItem
 	}
 	if found {
 		item.InstallationStatus = InstallationInstalled
-		item.LocalSkillID = localID
+		item.LocalSkillID = installation.SkillID
+		item.LocalSkillState = installation.WorkflowState
 	}
 	return item, nil
 }

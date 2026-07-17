@@ -14,7 +14,6 @@ import (
 	appskills "github.com/oliver556/skill-king/internal/app/skills"
 	"github.com/oliver556/skill-king/internal/domain"
 	"github.com/oliver556/skill-king/internal/httpserver/openapi"
-	"github.com/oliver556/skill-king/internal/platform"
 	"github.com/oliver556/skill-king/internal/store"
 )
 
@@ -35,12 +34,19 @@ func registerSkillRoutes(mux *http.ServeMux, service *appskills.Service) {
 	mux.HandleFunc("GET /api/operations/{operationId}", getOperationHandler(service))
 }
 
-type skillBindingPlanRequestDTO struct {
+type skillBindPlanRequestDTO struct {
+	Harness             openapi.HarnessKind    `json:"harness"`
+	Scope               openapi.UserSkillScope `json:"scope"`
+	ExpectedContentHash string                 `json:"expectedContentHash"`
+}
+
+type skillUnbindPlanRequestDTO struct {
 	Harness             openapi.HarnessKind        `json:"harness"`
 	Scope               openapi.WritableSkillScope `json:"scope"`
-	ProjectContext      *openapi.ProjectContext    `json:"projectContext,omitempty"`
 	ExpectedContentHash string                     `json:"expectedContentHash"`
 }
+
+type skillScanRequestDTO struct{}
 
 type skillPlanDTO struct {
 	Id                  string                       `json:"id"`
@@ -166,23 +172,29 @@ func decodePlanRequest(
 		return request, 0, nil
 	}
 
-	body, err := decodeRequiredJSON[skillBindingPlanRequestDTO](r)
+	if kind == domain.PlanKindBind {
+		body, err := decodeRequiredJSON[skillBindPlanRequestDTO](r)
+		if err != nil {
+			return appskills.PlanRequest{}, http.StatusBadRequest, fmt.Errorf("invalid JSON: %w", err)
+		}
+		if !body.Harness.Valid() || !body.Scope.Valid() || strings.TrimSpace(body.ExpectedContentHash) == "" {
+			return appskills.PlanRequest{}, http.StatusBadRequest, errors.New("harness, scope, and expectedContentHash are required")
+		}
+		request.Harness = domain.HarnessKind(body.Harness)
+		request.Scope = domain.Scope(body.Scope)
+		request.ExpectedContentHash = body.ExpectedContentHash
+		return request, 0, nil
+	}
+
+	body, err := decodeRequiredJSON[skillUnbindPlanRequestDTO](r)
 	if err != nil {
 		return appskills.PlanRequest{}, http.StatusBadRequest, fmt.Errorf("invalid JSON: %w", err)
 	}
 	if !body.Harness.Valid() || !body.Scope.Valid() || strings.TrimSpace(body.ExpectedContentHash) == "" {
 		return appskills.PlanRequest{}, http.StatusBadRequest, errors.New("harness, scope, and expectedContentHash are required")
 	}
-	project, status, err := validateProjectContext(body.ProjectContext)
-	if err != nil {
-		return appskills.PlanRequest{}, status, fmt.Errorf("invalid project context: %w", err)
-	}
-	if body.Scope == openapi.WritableSkillScopeRepo && project == nil {
-		return appskills.PlanRequest{}, http.StatusBadRequest, errors.New("repo scope requires projectContext")
-	}
 	request.Harness = domain.HarnessKind(body.Harness)
 	request.Scope = domain.Scope(body.Scope)
-	request.Project = project
 	request.ExpectedContentHash = body.ExpectedContentHash
 	return request, 0, nil
 }
@@ -247,7 +259,7 @@ func applyPlanHandler(service *appskills.Service) http.HandlerFunc {
 			Applied:     result.Operation.Status == domain.OperationStatusSucceeded,
 			RolledBack:  result.Operation.RolledBack,
 			CompletedAt: *result.Operation.CompletedAt,
-			Snapshot:    scanResponse(result.Snapshot, service.ProjectContext()),
+			Snapshot:    scanResponse(result.Snapshot),
 		}
 		if skill, ok := skillByID(result.Snapshot, result.Operation.SkillID); ok {
 			detail := skillDetail(skill)
@@ -468,7 +480,7 @@ func skillPlan(plan domain.Plan) skillPlanDTO {
 		response.BindingTargets = make([]openapi.SkillBindingTarget, 0, len(plan.BindingTargets))
 		for _, target := range plan.BindingTargets {
 			response.BindingTargets = append(response.BindingTargets, openapi.SkillBindingTarget{
-				Harness: openapi.HarnessKind(target.Harness), Scope: openapi.WritableSkillScope(target.Scope),
+				Harness: openapi.HarnessKind(target.Harness), Scope: openapi.UserSkillScope(target.Scope),
 			})
 		}
 	}
@@ -550,7 +562,7 @@ func listSkillsHandler(service *appskills.Service) http.HandlerFunc {
 			)
 			return
 		}
-		writeJSON(w, http.StatusOK, scanResponse(snapshot, service.ProjectContext()))
+		writeJSON(w, http.StatusOK, scanResponse(snapshot))
 	}
 }
 
@@ -605,7 +617,7 @@ func scanSkillsHandler(service *appskills.Service) http.HandlerFunc {
 			return
 		}
 
-		request, err := decodeScanRequest(r)
+		_, err := decodeScanRequest(r)
 		if err != nil {
 			writeAPIError(
 				w,
@@ -616,19 +628,7 @@ func scanSkillsHandler(service *appskills.Service) http.HandlerFunc {
 			)
 			return
 		}
-		project, status, err := validateProjectContext(request.ProjectContext)
-		if err != nil {
-			writeAPIError(
-				w,
-				status,
-				"invalid_project_context",
-				"invalid project context",
-				err.Error(),
-			)
-			return
-		}
-
-		snapshot, err := service.Scan(project)
+		snapshot, err := service.Scan(nil)
 		if err != nil {
 			writeAPIError(
 				w,
@@ -639,52 +639,33 @@ func scanSkillsHandler(service *appskills.Service) http.HandlerFunc {
 			)
 			return
 		}
-		writeJSON(w, http.StatusOK, scanResponse(snapshot, project))
+		writeJSON(w, http.StatusOK, scanResponse(snapshot))
 	}
 }
 
-func decodeScanRequest(r *http.Request) (openapi.SkillScanRequest, error) {
+func decodeScanRequest(r *http.Request) (skillScanRequestDTO, error) {
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
-	var request *openapi.SkillScanRequest
+	var request *skillScanRequestDTO
 	if err := decoder.Decode(&request); err != nil {
 		if errors.Is(err, io.EOF) {
-			return openapi.SkillScanRequest{}, nil
+			return skillScanRequestDTO{}, nil
 		}
-		return openapi.SkillScanRequest{}, err
+		return skillScanRequestDTO{}, err
 	}
 	if request == nil {
-		return openapi.SkillScanRequest{}, errors.New("scan request must be a JSON object")
+		return skillScanRequestDTO{}, errors.New("scan request must be a JSON object")
 	}
 	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
 		if err == nil {
-			return openapi.SkillScanRequest{}, errors.New("multiple JSON values")
+			return skillScanRequestDTO{}, errors.New("multiple JSON values")
 		}
-		return openapi.SkillScanRequest{}, err
+		return skillScanRequestDTO{}, err
 	}
 	return *request, nil
 }
 
-func validateProjectContext(
-	request *openapi.ProjectContext,
-) (*platform.ProjectContext, int, error) {
-	if request == nil {
-		return nil, 0, nil
-	}
-	if !filepath.IsAbs(request.RepoRoot) || !filepath.IsAbs(request.Cwd) {
-		return nil, http.StatusBadRequest, errors.New("repoRoot and cwd must be absolute")
-	}
-	project, err := platform.NewProjectContext(request.RepoRoot, request.Cwd)
-	if err != nil {
-		return nil, http.StatusUnprocessableEntity, err
-	}
-	return &project, 0, nil
-}
-
-func scanResponse(
-	snapshot appskills.ScanSnapshot,
-	project *platform.ProjectContext,
-) openapi.SkillScanResponse {
+func scanResponse(snapshot appskills.ScanSnapshot) openapi.SkillScanResponse {
 	groups := make([]openapi.SkillSourceGroup, 0, len(snapshot.SourceGroups))
 	for _, group := range snapshot.SourceGroups {
 		skills := make([]openapi.SkillSummary, 0, len(group.Skills))
@@ -697,11 +678,10 @@ func scanResponse(
 		})
 	}
 	return openapi.SkillScanResponse{
-		SnapshotId:     snapshot.ID,
-		ScannedAt:      snapshot.ScannedAt,
-		ProjectContext: projectContextDTO(project),
-		SourceGroups:   groups,
-		Diagnostics:    skillDiagnostics(snapshot.Diagnostics),
+		SnapshotId:   snapshot.ID,
+		ScannedAt:    snapshot.ScannedAt,
+		SourceGroups: groups,
+		Diagnostics:  skillDiagnostics(snapshot.Diagnostics),
 	}
 }
 
@@ -868,16 +848,6 @@ func skillDiagnostics(diagnostics []domain.SkillDiagnostic) []openapi.SkillDiagn
 		})
 	}
 	return result
-}
-
-func projectContextDTO(project *platform.ProjectContext) *openapi.ProjectContext {
-	if project == nil {
-		return nil
-	}
-	return &openapi.ProjectContext{
-		RepoRoot: project.RepoRoot,
-		Cwd:      project.CWD,
-	}
 }
 
 func optionalString(value string) *string {

@@ -16,12 +16,12 @@ import (
 )
 
 type fakeInstallPlanner struct {
-	plan    domain.Plan
-	localID string
-	found   bool
-	err     error
-	request appskills.MarketplaceInstallPlanRequest
-	lookups []appskills.MarketplaceInstallLookup
+	plan         domain.Plan
+	installation appskills.MarketplaceInstallation
+	found        bool
+	err          error
+	request      appskills.MarketplaceInstallPlanRequest
+	lookups      []appskills.MarketplaceInstallLookup
 }
 
 func (planner *fakeInstallPlanner) CreateMarketplaceInstallPlan(request appskills.MarketplaceInstallPlanRequest) (domain.Plan, error) {
@@ -29,9 +29,9 @@ func (planner *fakeInstallPlanner) CreateMarketplaceInstallPlan(request appskill
 	return planner.plan, planner.err
 }
 
-func (planner *fakeInstallPlanner) FindMarketplaceInstallation(lookup appskills.MarketplaceInstallLookup) (string, bool, error) {
+func (planner *fakeInstallPlanner) FindMarketplaceInstallation(lookup appskills.MarketplaceInstallLookup) (appskills.MarketplaceInstallation, bool, error) {
 	planner.lookups = append(planner.lookups, lookup)
-	return planner.localID, planner.found, planner.err
+	return planner.installation, planner.found, planner.err
 }
 
 type fakeInstallResolver struct {
@@ -59,7 +59,7 @@ func (resolver *fakeInstallResolver) Stage(_ context.Context, _ CatalogItem, roo
 	return resolver.resolved, resolver.stagedPath, nil
 }
 
-func TestServiceCreatesFreshInstallIntentWithEligibleTargets(t *testing.T) {
+func TestServiceCreatesFreshInstallIntentWithoutHarnessTargets(t *testing.T) {
 	now := time.Date(2026, time.July, 17, 10, 0, 0, 0, time.UTC)
 	item := CatalogItem{ID: "skillssh:acme/skills:reviewer", CatalogSource: "skills.sh", Repository: "acme/skills", SkillID: "reviewer"}
 	resolved := ResolvedSkill{
@@ -81,14 +81,6 @@ func TestServiceCreatesFreshInstallIntentWithEligibleTargets(t *testing.T) {
 	if response.Intent.CatalogItemID != item.ID || response.Intent.ExpiresAt != now.Add(15*time.Minute) {
 		t.Fatalf("response = %#v", response)
 	}
-	if len(response.Targets) != 3 {
-		t.Fatalf("targets = %#v, want Codex, Claude Code, Cursor", response.Targets)
-	}
-	for _, target := range response.Targets {
-		if target.Scope != domain.ScopeUser || !target.Default {
-			t.Fatalf("target = %#v", target)
-		}
-	}
 }
 
 func TestServiceRevalidatesIntentAndStagesPlan(t *testing.T) {
@@ -109,9 +101,7 @@ func TestServiceRevalidatesIntentAndStagesPlan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	targets := []domain.SkillBindingTarget{{Harness: domain.HarnessCodex, Scope: domain.ScopeUser}}
-
-	plan, err := service.CreateInstallPlan(context.Background(), intent.Intent.ID, InstallPlanRequest{Targets: targets})
+	plan, err := service.CreateInstallPlan(context.Background(), intent.Intent.ID, InstallPlanRequest{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -155,7 +145,7 @@ func TestServiceDecoratesCatalogAndDetailWithInstalledState(t *testing.T) {
 	now := time.Date(2026, time.July, 17, 10, 0, 0, 0, time.UTC)
 	item := CatalogItem{ID: "skillssh:acme/skills:reviewer", CatalogSource: "skills.sh", Repository: "acme/skills", SkillID: "reviewer"}
 	resolved := ResolvedSkill{Repository: item.Repository, Revision: strings.Repeat("a", 40), SourcePath: "skills/reviewer", ContentHash: "sha256:" + strings.Repeat("b", 64)}
-	planner := &fakeInstallPlanner{localID: "local-reviewer", found: true}
+	planner := &fakeInstallPlanner{installation: appskills.MarketplaceInstallation{SkillID: "local-reviewer", WorkflowState: domain.WorkflowStateNeedsReview}, found: true}
 	catalog := &fakeCatalog{item: item, popular: CatalogPage{Items: []CatalogItem{item}, FetchedAt: now, CacheStatus: CacheFresh}}
 	cache := NewCache(t.TempDir())
 	cache.now = func() time.Time { return now }
@@ -170,6 +160,9 @@ func TestServiceDecoratesCatalogAndDetailWithInstalledState(t *testing.T) {
 	}
 	if page.Items[0].InstallationStatus != InstallationInstalled || page.Items[0].LocalSkillID != "local-reviewer" {
 		t.Fatalf("page item = %#v", page.Items[0])
+	}
+	if page.Items[0].LocalSkillState != domain.WorkflowStateNeedsReview {
+		t.Fatalf("local state = %q", page.Items[0].LocalSkillState)
 	}
 	detail, err := service.Detail(context.Background(), item.ID)
 	if err != nil {

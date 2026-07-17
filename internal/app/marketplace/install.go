@@ -19,7 +19,7 @@ var (
 
 type InstallPlanner interface {
 	CreateMarketplaceInstallPlan(appskills.MarketplaceInstallPlanRequest) (domain.Plan, error)
-	FindMarketplaceInstallation(appskills.MarketplaceInstallLookup) (string, bool, error)
+	FindMarketplaceInstallation(appskills.MarketplaceInstallLookup) (appskills.MarketplaceInstallation, bool, error)
 }
 
 type InstallSourceResolver interface {
@@ -48,14 +48,12 @@ type InstallTarget struct {
 }
 
 type InstallIntentResponse struct {
-	Intent       InstallIntent   `json:"intent"`
-	Targets      []InstallTarget `json:"targets"`
-	LocalSkillID string          `json:"localSkillId,omitempty"`
+	Intent          InstallIntent        `json:"intent"`
+	LocalSkillID    string               `json:"localSkillId,omitempty"`
+	LocalSkillState domain.WorkflowState `json:"localSkillState,omitempty"`
 }
 
-type InstallPlanRequest struct {
-	Targets []domain.SkillBindingTarget `json:"targets"`
-}
+type InstallPlanRequest struct{}
 
 func NewServiceWithInstall(catalog CatalogAdapter, resolver SourceResolver, cache *Cache, options InstallServiceOptions) *Service {
 	intents := options.Intents
@@ -92,7 +90,7 @@ func (service *Service) CreateInstallIntent(ctx context.Context, itemID string) 
 	if err != nil {
 		return InstallIntentResponse{}, err
 	}
-	localID, found, err := service.install.planner.FindMarketplaceInstallation(appskills.MarketplaceInstallLookup{
+	installation, found, err := service.install.planner.FindMarketplaceInstallation(appskills.MarketplaceInstallLookup{
 		CatalogSource: identity.CatalogSource, CatalogItemID: identity.CatalogItemID,
 		Repository: identity.Repository, SourcePath: identity.SourcePath,
 	})
@@ -100,14 +98,15 @@ func (service *Service) CreateInstallIntent(ctx context.Context, itemID string) 
 		service.install.intents.Invalidate(intent.ID)
 		return InstallIntentResponse{}, err
 	}
-	response := InstallIntentResponse{Intent: intent, Targets: service.installTargets()}
+	response := InstallIntentResponse{Intent: intent}
 	if found {
-		response.LocalSkillID = localID
+		response.LocalSkillID = installation.SkillID
+		response.LocalSkillState = installation.WorkflowState
 	}
 	return response, nil
 }
 
-func (service *Service) CreateInstallPlan(ctx context.Context, intentID string, request InstallPlanRequest) (domain.Plan, error) {
+func (service *Service) CreateInstallPlan(ctx context.Context, intentID string, _ InstallPlanRequest) (domain.Plan, error) {
 	if service.install == nil || service.install.planner == nil {
 		return domain.Plan{}, ErrInstallUnavailable
 	}
@@ -134,7 +133,7 @@ func (service *Service) CreateInstallPlan(ctx context.Context, intentID string, 
 		return domain.Plan{}, ErrInstallSourceChanged
 	}
 	plan, err := service.install.planner.CreateMarketplaceInstallPlan(appskills.MarketplaceInstallPlanRequest{
-		StagedPath: stagedPath, Identity: identity, Targets: append([]domain.SkillBindingTarget{}, request.Targets...),
+		StagedPath: stagedPath, Identity: identity,
 		IntentExpiresAt: intent.ExpiresAt,
 	})
 	if err != nil {

@@ -928,18 +928,33 @@ func (e ToolUpdateState) Valid() bool {
 	}
 }
 
+// Defines values for UserSkillScope.
+const (
+	UserSkillScopeUser UserSkillScope = "user"
+)
+
+// Valid indicates whether the value is a known member of the UserSkillScope enum.
+func (e UserSkillScope) Valid() bool {
+	switch e {
+	case UserSkillScopeUser:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for WritableSkillScope.
 const (
-	WritableSkillScopeRepo WritableSkillScope = "repo"
-	WritableSkillScopeUser WritableSkillScope = "user"
+	Repo WritableSkillScope = "repo"
+	User WritableSkillScope = "user"
 )
 
 // Valid indicates whether the value is a known member of the WritableSkillScope enum.
 func (e WritableSkillScope) Valid() bool {
 	switch e {
-	case WritableSkillScopeRepo:
+	case Repo:
 		return true
-	case WritableSkillScopeUser:
+	case User:
 		return true
 	default:
 		return false
@@ -1073,23 +1088,21 @@ type MarketplaceInstallIntentCatalogSource string
 
 // MarketplaceInstallIntentResponse defines model for MarketplaceInstallIntentResponse.
 type MarketplaceInstallIntentResponse struct {
-	Intent       MarketplaceInstallIntent   `json:"intent"`
-	LocalSkillId *string                    `json:"localSkillId,omitempty"`
-	Targets      []MarketplaceInstallTarget `json:"targets"`
+	Intent          MarketplaceInstallIntent `json:"intent"`
+	LocalSkillId    *string                  `json:"localSkillId,omitempty"`
+	LocalSkillState *SkillWorkflowState      `json:"localSkillState,omitempty"`
 }
 
 // MarketplaceInstallPlanRequest defines model for MarketplaceInstallPlanRequest.
-type MarketplaceInstallPlanRequest struct {
-	Targets []SkillBindingTarget `json:"targets"`
-}
+type MarketplaceInstallPlanRequest = map[string]interface{}
 
 // MarketplaceInstallTarget defines model for MarketplaceInstallTarget.
 type MarketplaceInstallTarget struct {
 	Default bool        `json:"default"`
 	Harness HarnessKind `json:"harness"`
 
-	// Scope Scopes writable during this vertical slice.
-	Scope WritableSkillScope `json:"scope"`
+	// Scope Scope allowed for new Skill bindings.
+	Scope UserSkillScope `json:"scope"`
 }
 
 // MarketplaceInstallationStatus defines model for MarketplaceInstallationStatus.
@@ -1150,6 +1163,7 @@ type MarketplaceSkillSummary struct {
 	InstallationStatus MarketplaceInstallationStatus        `json:"installationStatus"`
 	Installs           int64                                `json:"installs"`
 	LocalSkillId       *string                              `json:"localSkillId,omitempty"`
+	LocalSkillState    *SkillWorkflowState                  `json:"localSkillState,omitempty"`
 	Name               string                               `json:"name"`
 	Repository         string                               `json:"repository"`
 	RepositoryUrl      string                               `json:"repositoryUrl"`
@@ -1229,7 +1243,7 @@ type PhysicalLocation struct {
 	RealPath *AbsolutePath `json:"realPath,omitempty"`
 }
 
-// ProjectContext Explicit project scan context. Relative paths are rejected with 400; absolute CWD outside repoRoot is rejected with 422.
+// ProjectContext Legacy project context retained on persisted REPO Plans; new Skill scans and bindings do not accept it.
 type ProjectContext struct {
 	// Cwd Absolute filesystem path resolved and returned by the backend.
 	Cwd AbsolutePath `json:"cwd"`
@@ -1259,6 +1273,16 @@ type SkillAdoptPlanRequest struct {
 // SkillAvailabilityState defines model for SkillAvailabilityState.
 type SkillAvailabilityState string
 
+// SkillBindPlanRequest defines model for SkillBindPlanRequest.
+type SkillBindPlanRequest struct {
+	// ExpectedContentHash Content hash from the reviewed scan snapshot.
+	ExpectedContentHash string      `json:"expectedContentHash"`
+	Harness             HarnessKind `json:"harness"`
+
+	// Scope Scope allowed for new Skill bindings.
+	Scope UserSkillScope `json:"scope"`
+}
+
 // SkillBinding defines model for SkillBinding.
 type SkillBinding struct {
 	AvailabilityState SkillAvailabilityState `json:"availabilityState"`
@@ -1273,19 +1297,6 @@ type SkillBinding struct {
 	TargetPath AbsolutePath `json:"targetPath"`
 }
 
-// SkillBindingPlanRequest defines model for SkillBindingPlanRequest.
-type SkillBindingPlanRequest struct {
-	// ExpectedContentHash Content hash from the reviewed scan snapshot.
-	ExpectedContentHash string      `json:"expectedContentHash"`
-	Harness             HarnessKind `json:"harness"`
-
-	// ProjectContext Explicit project scan context. Relative paths are rejected with 400; absolute CWD outside repoRoot is rejected with 422.
-	ProjectContext *ProjectContext `json:"projectContext,omitempty"`
-
-	// Scope Scopes writable during this vertical slice.
-	Scope WritableSkillScope `json:"scope"`
-}
-
 // SkillBindingState defines model for SkillBindingState.
 type SkillBindingState string
 
@@ -1293,8 +1304,8 @@ type SkillBindingState string
 type SkillBindingTarget struct {
 	Harness HarnessKind `json:"harness"`
 
-	// Scope Scopes writable during this vertical slice.
-	Scope WritableSkillScope `json:"scope"`
+	// Scope Scope allowed for new Skill bindings.
+	Scope UserSkillScope `json:"scope"`
 }
 
 // SkillCustomizationState defines model for SkillCustomizationState.
@@ -1425,12 +1436,12 @@ type SkillPlan struct {
 	// PlanHash Stable hash covering Plan preconditions and ordered actions.
 	PlanHash string `json:"planHash"`
 
-	// ProjectContext Explicit project scan context. Relative paths are rejected with 400; absolute CWD outside repoRoot is rejected with 422.
+	// ProjectContext Legacy project context retained on persisted REPO Plans; new Skill scans and bindings do not accept it.
 	ProjectContext    *ProjectContext `json:"projectContext,omitempty"`
 	ResultContentHash *string         `json:"resultContentHash,omitempty"`
 	Risks             []string        `json:"risks"`
 
-	// Scope Scopes writable during this vertical slice.
+	// Scope USER bindings plus legacy REPO bindings that may only be removed.
 	Scope   *WritableSkillScope `json:"scope,omitempty"`
 	SkillId string              `json:"skillId"`
 
@@ -1519,21 +1530,15 @@ type SkillProvenance struct {
 // SkillProvenanceKind defines model for SkillProvenanceKind.
 type SkillProvenanceKind string
 
-// SkillScanRequest Empty request scans USER scope only.
-type SkillScanRequest struct {
-	// ProjectContext Explicit project scan context. Relative paths are rejected with 400; absolute CWD outside repoRoot is rejected with 422.
-	ProjectContext *ProjectContext `json:"projectContext,omitempty"`
-}
+// SkillScanRequest Empty request scans USER scope only. Additional properties are rejected.
+type SkillScanRequest = map[string]interface{}
 
 // SkillScanResponse defines model for SkillScanResponse.
 type SkillScanResponse struct {
-	Diagnostics []SkillDiagnostic `json:"diagnostics"`
-
-	// ProjectContext Explicit project scan context. Relative paths are rejected with 400; absolute CWD outside repoRoot is rejected with 422.
-	ProjectContext *ProjectContext    `json:"projectContext,omitempty"`
-	ScannedAt      time.Time          `json:"scannedAt"`
-	SnapshotId     string             `json:"snapshotId"`
-	SourceGroups   []SkillSourceGroup `json:"sourceGroups"`
+	Diagnostics  []SkillDiagnostic  `json:"diagnostics"`
+	ScannedAt    time.Time          `json:"scannedAt"`
+	SnapshotId   string             `json:"snapshotId"`
+	SourceGroups []SkillSourceGroup `json:"sourceGroups"`
 }
 
 // SkillScope defines model for SkillScope.
@@ -1588,6 +1593,16 @@ type SkillSummary struct {
 	UpstreamState    *SkillUpstreamState `json:"upstreamState,omitempty"`
 	Version          *string             `json:"version,omitempty"`
 	WorkflowState    SkillWorkflowState  `json:"workflowState"`
+}
+
+// SkillUnbindPlanRequest REPO scope is accepted only to remove one manifest-owned legacy binding.
+type SkillUnbindPlanRequest struct {
+	// ExpectedContentHash Content hash from the reviewed scan snapshot.
+	ExpectedContentHash string      `json:"expectedContentHash"`
+	Harness             HarnessKind `json:"harness"`
+
+	// Scope USER bindings plus legacy REPO bindings that may only be removed.
+	Scope WritableSkillScope `json:"scope"`
 }
 
 // SkillUpdatePlanRequest defines model for SkillUpdatePlanRequest.
@@ -1753,7 +1768,10 @@ type ToolSnapshot struct {
 // ToolUpdateState defines model for ToolUpdateState.
 type ToolUpdateState string
 
-// WritableSkillScope Scopes writable during this vertical slice.
+// UserSkillScope Scope allowed for new Skill bindings.
+type UserSkillScope string
+
+// WritableSkillScope USER bindings plus legacy REPO bindings that may only be removed.
 type WritableSkillScope string
 
 // MarketplaceLimit defines model for MarketplaceLimit.
@@ -1813,7 +1831,7 @@ type ScanSkillsJSONRequestBody = SkillScanRequest
 type CreateSkillAdoptPlanJSONRequestBody = SkillAdoptPlanRequest
 
 // CreateSkillBindPlanJSONRequestBody defines body for CreateSkillBindPlan for application/json ContentType.
-type CreateSkillBindPlanJSONRequestBody = SkillBindingPlanRequest
+type CreateSkillBindPlanJSONRequestBody = SkillBindPlanRequest
 
 // CreateSkillCopyPlanJSONRequestBody defines body for CreateSkillCopyPlan for application/json ContentType.
 type CreateSkillCopyPlanJSONRequestBody = SkillAdoptPlanRequest
@@ -1825,7 +1843,7 @@ type CreateSkillDeletePlanJSONRequestBody = SkillDeletePlanRequest
 type CreateSkillEditPlanJSONRequestBody = SkillEditPlanRequest
 
 // CreateSkillUnbindPlanJSONRequestBody defines body for CreateSkillUnbindPlan for application/json ContentType.
-type CreateSkillUnbindPlanJSONRequestBody = SkillBindingPlanRequest
+type CreateSkillUnbindPlanJSONRequestBody = SkillUnbindPlanRequest
 
 // CreateSkillUpdatePlanJSONRequestBody defines body for CreateSkillUpdatePlan for application/json ContentType.
 type CreateSkillUpdatePlanJSONRequestBody = SkillUpdatePlanRequest

@@ -207,6 +207,11 @@ func applyAllowedRoots(
 		filepath.Clean(paths.SharedSkillsDir): {},
 		filepath.Clean(paths.ManifestDir):     {},
 	}
+	if paths.SkillSnapshotsDir != "" {
+		cleaned := filepath.Clean(paths.SkillSnapshotsDir)
+		seen[cleaned] = struct{}{}
+		roots = append(roots, cleaned)
+	}
 	for _, harnessKind := range registry.Harnesses() {
 		declared, capability, ok := registry.SkillRoots(harnessKind, paths, project)
 		if !ok || capability != harness.CapabilityAvailable {

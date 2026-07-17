@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/oliver556/skill-king/internal/domain"
-	"github.com/oliver556/skill-king/internal/harness"
 	"github.com/oliver556/skill-king/internal/platform"
 	"github.com/oliver556/skill-king/internal/store"
 )
@@ -37,21 +36,32 @@ type MarketplaceInstallLookup struct {
 	SourcePath    string
 }
 
-func (service *Service) FindMarketplaceInstallation(lookup MarketplaceInstallLookup) (string, bool, error) {
+type MarketplaceInstallation struct {
+	SkillID       string
+	WorkflowState domain.WorkflowState
+}
+
+func (service *Service) FindMarketplaceInstallation(lookup MarketplaceInstallLookup) (MarketplaceInstallation, bool, error) {
 	service.mu.Lock()
 	defer service.mu.Unlock()
 	manifest, err := store.LoadAssetManifest(filepath.Join(service.paths.ManifestDir, "assets.json"))
 	if err != nil {
-		return "", false, err
+		return MarketplaceInstallation{}, false, err
+	}
+	for _, pending := range manifest.PendingMarketplaceSkills {
+		if lookup.CatalogSource != "" && lookup.CatalogItemID != "" &&
+			pending.Marketplace.CatalogSource == lookup.CatalogSource && pending.Marketplace.CatalogItemID == lookup.CatalogItemID {
+			return MarketplaceInstallation{SkillID: pending.ID, WorkflowState: domain.WorkflowStateNeedsReview}, true, nil
+		}
 	}
 	for _, managed := range manifest.Skills {
 		if managed.Marketplace != nil && lookup.CatalogSource != "" && lookup.CatalogItemID != "" &&
 			managed.Marketplace.CatalogSource == lookup.CatalogSource && managed.Marketplace.CatalogItemID == lookup.CatalogItemID {
-			return managed.ID, true, nil
+			return MarketplaceInstallation{SkillID: managed.ID, WorkflowState: domain.WorkflowStateInUse}, true, nil
 		}
 	}
 	if lookup.Repository == "" || lookup.SourcePath == "" {
-		return "", false, nil
+		return MarketplaceInstallation{}, false, nil
 	}
 	for _, managed := range manifest.Skills {
 		if managed.Marketplace != nil || managed.Provenance == nil {
@@ -59,16 +69,19 @@ func (service *Service) FindMarketplaceInstallation(lookup MarketplaceInstallLoo
 		}
 		if canonicalRepositoryID(managed.Provenance.RepositoryID) == canonicalRepositoryID("github:"+lookup.Repository) &&
 			canonicalProvenanceSourcePath(managed.Provenance.SourcePath) == canonicalProvenanceSourcePath(lookup.SourcePath) {
-			return managed.ID, true, nil
+			return MarketplaceInstallation{SkillID: managed.ID, WorkflowState: domain.WorkflowStateInUse}, true, nil
 		}
 	}
-	return "", false, nil
+	return MarketplaceInstallation{}, false, nil
 }
 
 func CreateMarketplaceInstallPlan(options PlanOptions, request MarketplaceInstallPlanRequest) (domain.Plan, error) {
 	if !request.Identity.Valid() || !filepath.IsAbs(request.StagedPath) ||
 		!pathIsWithin(options.Paths.PlanDir, request.StagedPath) {
 		return domain.Plan{}, ErrInvalidMarketplaceInstall
+	}
+	if len(request.Targets) != 0 {
+		return domain.Plan{}, fmt.Errorf("%w: marketplace install cannot enable Harnesses", ErrInvalidMarketplaceInstall)
 	}
 	now := time.Now
 	if options.Now != nil {
@@ -108,16 +121,6 @@ func CreateMarketplaceInstallPlan(options PlanOptions, request MarketplaceInstal
 			break
 		}
 	}
-	seenTargets := make(map[domain.SkillBindingTarget]struct{}, len(request.Targets))
-	for _, target := range request.Targets {
-		if !target.Valid() {
-			return domain.Plan{}, fmt.Errorf("%w: invalid binding target", ErrInvalidMarketplaceInstall)
-		}
-		if _, exists := seenTargets[target]; exists {
-			return domain.Plan{}, fmt.Errorf("%w: duplicate binding target", ErrInvalidMarketplaceInstall)
-		}
-		seenTargets[target] = struct{}{}
-	}
 	skillID, err := randomID()
 	if err != nil {
 		return domain.Plan{}, err
@@ -128,39 +131,6 @@ func CreateMarketplaceInstallPlan(options PlanOptions, request MarketplaceInstal
 	}
 	actions := []domain.PlanAction{copyAction}
 	risks := []string{"writes a new canonical Skill directory"}
-	registry := options.Registry
-	if len(registry.Harnesses()) == 0 {
-		registry = harness.NewRegistry()
-	}
-	for _, target := range request.Targets {
-		project, projectErr := marketplaceTargetProject(target, request.Project)
-		if projectErr != nil {
-			return domain.Plan{}, projectErr
-		}
-		roots, capability, known := registry.SkillRoots(target.Harness, options.Paths, project)
-		if !known || capability != harness.CapabilityAvailable {
-			conflicts = append(conflicts, domain.PlanConflict{
-				Code: "harness_deferred", Message: "binding support for this Harness is unavailable", Path: targetPath,
-			})
-			continue
-		}
-		root, ok := selectedDirectRoot(roots, target.Scope)
-		if !ok {
-			conflicts = append(conflicts, domain.PlanConflict{
-				Code: "harness_target_unavailable", Message: "Harness has no writable direct Skill root", Path: targetPath,
-			})
-			continue
-		}
-		bindingPath := filepath.Join(root.Path, parsed.Name)
-		actionKind, targetRisks, targetConflicts := inspectBindTarget(targetPath, bindingPath)
-		conflicts = append(conflicts, targetConflicts...)
-		risks = append(risks, targetRisks...)
-		action, actionErr := newPlanAction(len(actions), actionKind, "Bind canonical Skill to Harness", targetPath, bindingPath, parsed.ContentHash)
-		if actionErr != nil {
-			return domain.Plan{}, actionErr
-		}
-		actions = append(actions, action)
-	}
 	planRequest := PlanRequest{
 		Kind: domain.PlanKindMarketplaceInstall, SkillID: skillID,
 		ExpectedContentHash: parsed.ContentHash,
@@ -178,7 +148,7 @@ func CreateMarketplaceInstallPlan(options PlanOptions, request MarketplaceInstal
 	}
 	identity := request.Identity
 	plan.Marketplace = &identity
-	plan.BindingTargets = append([]domain.SkillBindingTarget{}, request.Targets...)
+	plan.BindingTargets = []domain.SkillBindingTarget{}
 	if request.Project != nil {
 		validated, projectErr := platform.NewProjectContext(request.Project.RepoRoot, request.Project.CWD)
 		if projectErr != nil {

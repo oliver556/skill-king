@@ -289,7 +289,7 @@ func TestOpenAPIApplyErrorsDeclareOperationAwareResponse(t *testing.T) {
 func TestOpenAPIPlanSchemasRemainConcreteForGenerators(t *testing.T) {
 	document := loadOpenAPI(t)
 	schemas := mappingValue(mappingValue(document, "components"), "schemas")
-	for _, schemaName := range []string{"SkillBindingPlanRequest", "SkillPlan"} {
+	for _, schemaName := range []string{"SkillBindPlanRequest", "SkillUnbindPlanRequest", "SkillPlan"} {
 		schema := mappingValue(schemas, schemaName)
 		if schema == nil {
 			t.Fatalf("schema %s is missing", schemaName)
@@ -313,12 +313,18 @@ func TestOpenAPIPlanSchemasRemainConcreteForGenerators(t *testing.T) {
 		}
 	}
 
-	bindingProperties := mappingValue(mappingValue(schemas, "SkillBindingPlanRequest"), "properties")
-	projectContext := mappingValue(bindingProperties, "projectContext")
-	description := mappingValue(projectContext, "description")
-	if description == nil || !strings.Contains(description.Value, "Required when scope is repo") ||
-		!strings.Contains(description.Value, "handler") {
-		t.Fatalf("SkillBindingPlanRequest.projectContext must document handler-enforced REPO validation")
+	bindProperties := mappingValue(mappingValue(schemas, "SkillBindPlanRequest"), "properties")
+	bindScopeRef := mappingValue(mappingValue(bindProperties, "scope"), "$ref")
+	if bindScopeRef == nil || bindScopeRef.Value != "#/components/schemas/UserSkillScope" {
+		t.Fatalf("SkillBindPlanRequest.scope ref = %v, want UserSkillScope", scalarValue(bindScopeRef))
+	}
+	if mappingValue(bindProperties, "projectContext") != nil {
+		t.Fatal("SkillBindPlanRequest.projectContext must be absent")
+	}
+	unbindProperties := mappingValue(mappingValue(schemas, "SkillUnbindPlanRequest"), "properties")
+	unbindScopeRef := mappingValue(mappingValue(unbindProperties, "scope"), "$ref")
+	if unbindScopeRef == nil || unbindScopeRef.Value != "#/components/schemas/WritableSkillScope" {
+		t.Fatalf("SkillUnbindPlanRequest.scope ref = %v, want WritableSkillScope", scalarValue(unbindScopeRef))
 	}
 	planProperties := mappingValue(mappingValue(schemas, "SkillPlan"), "properties")
 	if mappingValue(planProperties, "projectContext") == nil {

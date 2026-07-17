@@ -23,7 +23,7 @@ func (validate marketplacePlanValidatorFunc) ValidateMarketplacePlan(ctx context
 	return validate(ctx, identity)
 }
 
-func TestApplyMarketplaceInstallPersistsCanonicalBindingsAndIdentity(t *testing.T) {
+func TestApplyMarketplaceInstallCreatesManagedSkillWithoutBindings(t *testing.T) {
 	fixture := newApplyFixture(t)
 	plan := fixture.marketplaceInstallPlan(t, "reviewer")
 	validatorCalls := 0
@@ -35,7 +35,8 @@ func TestApplyMarketplaceInstallPersistsCanonicalBindingsAndIdentity(t *testing.
 		return nil
 	})
 	fixture.options.Rescan = func(context.Context) (ScanSnapshot, error) {
-		return ScanSnapshot{ID: "snapshot-after-marketplace-install"}, nil
+		manifest := fixture.loadManifest(t)
+		return Scan(ScanOptions{Paths: fixture.paths, Manifest: manifest}), nil
 	}
 
 	result, err := ApplyPlan(context.Background(), fixture.options, plan.ID)
@@ -49,22 +50,22 @@ func TestApplyMarketplaceInstallPersistsCanonicalBindingsAndIdentity(t *testing.
 		t.Fatalf("operation = %#v", result.Operation)
 	}
 	manifest := fixture.loadManifest(t)
-	if len(manifest.Skills) != 1 || manifest.Skills[0].Marketplace == nil || *manifest.Skills[0].Marketplace != *plan.Marketplace {
-		t.Fatalf("manifest Skills = %#v", manifest.Skills)
+	if len(manifest.Skills) != 1 {
+		t.Fatalf("manifest Skills = %#v, want one managed Skill", manifest.Skills)
+	}
+	if len(manifest.PendingMarketplaceSkills) != 0 {
+		t.Fatalf("pending Skills = %#v, want none", manifest.PendingMarketplaceSkills)
 	}
 	managed := manifest.Skills[0]
-	if managed.ContentHash != plan.ExpectedContentHash || managed.BaseContentHash != plan.ExpectedContentHash ||
-		managed.UpstreamRevision != plan.Marketplace.Revision || managed.UpstreamState != domain.SkillUpstreamTracked {
+	if managed.ID != plan.SkillID || managed.ContentHash != plan.ExpectedContentHash || managed.Marketplace == nil || *managed.Marketplace != *plan.Marketplace {
 		t.Fatalf("managed Skill = %#v", managed)
 	}
-	if len(manifest.Bindings) != 2 {
-		t.Fatalf("manifest Bindings = %#v", manifest.Bindings)
+	if len(manifest.Bindings) != 0 {
+		t.Fatalf("manifest Bindings = %#v, want none", manifest.Bindings)
 	}
-	for _, binding := range manifest.Bindings {
-		resolved, resolveErr := filepath.EvalSymlinks(binding.Path)
-		if resolveErr != nil || canonicalPath(resolved) != canonicalPath(plan.TargetPath) {
-			t.Fatalf("binding %q resolves to %q, %v", binding.Path, resolved, resolveErr)
-		}
+	assets := flattenAssets(result.Snapshot)
+	if len(assets) != 1 || assets[0].WorkflowState != domain.WorkflowStateInUse || assets[0].ManagementState != domain.ManagementStateManaged || assets[0].AvailabilityState != domain.AvailabilityStateNone {
+		t.Fatalf("rescan assets = %#v", assets)
 	}
 	snapshotPath, err := store.NewSkillSnapshotStore(fixture.paths.SkillSnapshotsDir).Path(plan.ExpectedContentHash)
 	if err != nil {
@@ -78,21 +79,68 @@ func TestApplyMarketplaceInstallPersistsCanonicalBindingsAndIdentity(t *testing.
 	}
 }
 
-func TestApplyMarketplaceInstallRollsBackAfterSecondBindingFailure(t *testing.T) {
+func TestApplyAdoptsLegacyPendingMarketplaceCandidateWithoutBinding(t *testing.T) {
+	fixture := newApplyFixture(t)
+	installPlan := fixture.marketplaceInstallPlan(t, "reviewer")
+	fixture.options.MarketplaceValidator = marketplacePlanValidatorFunc(func(context.Context, domain.MarketplaceIdentity) error { return nil })
+	if err := activateAdoptDirectory(installPlan.SourcePath, installPlan.TargetPath, installPlan.ExpectedContentHash, nil); err != nil {
+		t.Fatal(err)
+	}
+	if installPlan.Marketplace == nil {
+		t.Fatal("marketplace identity is nil")
+	}
+	manifest := store.AssetManifest{
+		SchemaVersion: store.AssetManifestSchemaVersion,
+		Skills:        []store.ManagedSkill{},
+		Bindings:      []store.ManagedBinding{},
+		PendingMarketplaceSkills: []store.PendingMarketplaceSkill{{
+			ID: installPlan.SkillID, Name: "reviewer", Path: installPlan.TargetPath,
+			ContentHash: installPlan.ExpectedContentHash, Provenance: installPlan.Provenance,
+			Marketplace: *installPlan.Marketplace,
+		}},
+	}
+	if err := store.SaveAssetManifest(fixture.manifestPath, manifest); err != nil {
+		t.Fatal(err)
+	}
+	fixture.options.Rescan = func(context.Context) (ScanSnapshot, error) {
+		return Scan(ScanOptions{Paths: fixture.paths, Manifest: fixture.loadManifest(t)}), nil
+	}
+	installed := Scan(ScanOptions{Paths: fixture.paths, Manifest: fixture.loadManifest(t)})
+	adoptPlan, err := CreatePlan(PlanOptions{
+		Snapshot: installed, Paths: fixture.paths, Registry: fixture.options.Registry,
+		Manifest: fixture.loadManifest(t), PlanStore: fixture.planStore, Now: fixture.options.Now,
+	}, PlanRequest{
+		Kind: domain.PlanKindAdopt, SkillID: installPlan.SkillID, ExpectedContentHash: installPlan.ExpectedContentHash,
+	})
+	if err != nil {
+		t.Fatalf("CreatePlan(adopt pending marketplace) error = %v", err)
+	}
+	if len(adoptPlan.Actions) != 1 || adoptPlan.Actions[0].Kind != "register_marketplace_candidate" || adoptPlan.Marketplace == nil {
+		t.Fatalf("adopt Plan = %#v", adoptPlan)
+	}
+	if _, err := ApplyPlan(context.Background(), fixture.options, adoptPlan.ID); err != nil {
+		t.Fatalf("ApplyPlan(adopt pending marketplace) error = %v", err)
+	}
+	manifest = fixture.loadManifest(t)
+	if len(manifest.PendingMarketplaceSkills) != 0 || len(manifest.Bindings) != 0 || len(manifest.Skills) != 1 {
+		t.Fatalf("manifest = %#v", manifest)
+	}
+	managed := manifest.Skills[0]
+	if managed.ID != installPlan.SkillID || managed.Marketplace == nil || *managed.Marketplace != *installPlan.Marketplace {
+		t.Fatalf("managed Skill = %#v", managed)
+	}
+}
+
+func TestApplyMarketplaceInstallRollsBackCopyFailure(t *testing.T) {
 	fixture := newApplyFixture(t)
 	plan := fixture.marketplaceInstallPlan(t, "reviewer")
 	fixture.options.MarketplaceValidator = marketplacePlanValidatorFunc(func(context.Context, domain.MarketplaceIdentity) error { return nil })
-	bindingCalls := 0
-	fixture.options.CreateBindingSymlink = func(sourcePath, targetPath string) error {
-		bindingCalls++
-		if bindingCalls == 2 {
-			return errors.New("injected second binding failure")
-		}
-		return createBindingSymlink(sourcePath, targetPath)
+	fixture.options.CopyAdoptDirectory = func(_, _ string) error {
+		return errors.New("injected pending copy failure")
 	}
 
 	result, err := ApplyPlan(context.Background(), fixture.options, plan.ID)
-	if err == nil || !strings.Contains(err.Error(), "injected second binding failure") {
+	if err == nil || !strings.Contains(err.Error(), "injected pending copy failure") {
 		t.Fatalf("ApplyPlan() error = %v", err)
 	}
 	if !result.Operation.RolledBack {
@@ -101,13 +149,8 @@ func TestApplyMarketplaceInstallRollsBackAfterSecondBindingFailure(t *testing.T)
 	if _, err := os.Stat(plan.TargetPath); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("canonical Stat() error = %v", err)
 	}
-	for _, action := range plan.Actions[1:] {
-		if _, err := os.Lstat(action.TargetPath); !errors.Is(err, os.ErrNotExist) {
-			t.Fatalf("binding %q Lstat() error = %v", action.TargetPath, err)
-		}
-	}
 	manifest := fixture.loadManifest(t)
-	if len(manifest.Skills) != 0 || len(manifest.Bindings) != 0 {
+	if len(manifest.Skills) != 0 || len(manifest.Bindings) != 0 || len(manifest.PendingMarketplaceSkills) != 0 {
 		t.Fatalf("manifest after rollback = %#v", manifest)
 	}
 	snapshotPath, err := store.NewSkillSnapshotStore(fixture.paths.SkillSnapshotsDir).Path(plan.ExpectedContentHash)
@@ -1544,6 +1587,64 @@ func TestApplyPlanUnbindRequiresExactManifestOwnership(t *testing.T) {
 	}
 }
 
+func TestApplyDeleteRemovesOwnedBindingsCanonicalAndManifestEntry(t *testing.T) {
+	fixture := newApplyFixture(t)
+	managed := fixture.managedSkill(t, "reviewer")
+	plan := fixture.deletePlan(t, managed)
+	external := filepath.Join(fixture.root, "external", "reviewer")
+	writeSkill(t, external, "reviewer", "External source", "1.0.0")
+
+	result, err := ApplyPlan(context.Background(), fixture.options, plan.ID)
+	if err != nil {
+		t.Fatalf("ApplyPlan(delete) error = %v", err)
+	}
+	if result.Operation.Status != domain.OperationStatusSucceeded || result.Operation.RolledBack {
+		t.Fatalf("operation = %#v", result.Operation)
+	}
+	for _, action := range plan.Actions[:len(plan.Actions)-1] {
+		if _, err := os.Lstat(action.TargetPath); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("binding %q still exists: %v", action.TargetPath, err)
+		}
+	}
+	if _, err := os.Stat(managed.CanonicalPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("canonical still exists: %v", err)
+	}
+	manifest := fixture.loadManifest(t)
+	if len(manifest.Skills) != 0 || len(manifest.Bindings) != 0 {
+		t.Fatalf("manifest = %#v, want empty", manifest)
+	}
+	if _, err := os.Stat(external); err != nil {
+		t.Fatalf("external source was changed: %v", err)
+	}
+}
+
+func TestApplyDeleteRollsBackWhenRescanFails(t *testing.T) {
+	fixture := newApplyFixture(t)
+	managed := fixture.managedSkill(t, "reviewer")
+	plan := fixture.deletePlan(t, managed)
+	fixture.options.Rescan = func(context.Context) (ScanSnapshot, error) {
+		return ScanSnapshot{}, errors.New("injected rescan failure")
+	}
+
+	result, err := ApplyPlan(context.Background(), fixture.options, plan.ID)
+	if err == nil || !strings.Contains(err.Error(), "injected rescan failure") {
+		t.Fatalf("ApplyPlan(delete) error = %v", err)
+	}
+	if !result.Operation.RolledBack {
+		t.Fatalf("operation = %#v, want rollback", result.Operation)
+	}
+	if _, err := os.Stat(managed.CanonicalPath); err != nil {
+		t.Fatalf("canonical was not restored: %v", err)
+	}
+	for _, action := range plan.Actions[:len(plan.Actions)-1] {
+		assertSymlinkTo(t, action.TargetPath, managed.CanonicalPath)
+	}
+	manifest := fixture.loadManifest(t)
+	if len(manifest.Skills) != 1 || len(manifest.Bindings) != 2 {
+		t.Fatalf("manifest after rollback = %#v", manifest)
+	}
+}
+
 type applyFixture struct {
 	root         string
 	paths        platform.Paths
@@ -1675,10 +1776,6 @@ func (fixture *applyFixture) marketplaceInstallPlan(t *testing.T, name string) d
 			Repository: "acme/skills", Revision: strings.Repeat("a", 40), SourcePath: "skills/" + name,
 			ContentHash: marketplaceHash,
 		},
-		Targets: []domain.SkillBindingTarget{
-			{Harness: domain.HarnessCodex, Scope: domain.ScopeUser},
-			{Harness: domain.HarnessClaudeCode, Scope: domain.ScopeUser},
-		},
 		IntentExpiresAt: fixture.now.Add(time.Minute),
 	})
 	if err != nil {
@@ -1769,6 +1866,47 @@ func (fixture *applyFixture) managedSkill(t *testing.T, name string) store.Manag
 		Bindings:      []store.ManagedBinding{},
 	})
 	return managed
+}
+
+func (fixture *applyFixture) deletePlan(t *testing.T, managed store.ManagedSkill) domain.Plan {
+	t.Helper()
+	targets := []struct {
+		harness domain.HarnessKind
+		path    string
+	}{
+		{harness: domain.HarnessCodex, path: filepath.Join(fixture.paths.HomeDir, ".agents", "skills", managed.Name)},
+		{harness: domain.HarnessClaudeCode, path: filepath.Join(fixture.paths.HomeDir, ".claude", "skills", managed.Name)},
+	}
+	manifest := fixture.loadManifest(t)
+	plan := domain.Plan{
+		ID: "plan-delete-" + managed.Name, SkillID: managed.ID, Kind: domain.PlanKindDelete,
+		Status: domain.PlanStatusDraft, SnapshotID: "snapshot-1", SourcePath: managed.CanonicalPath,
+		TargetPath: managed.CanonicalPath, ExpectedContentHash: managed.ContentHash,
+		Risks: []string{"deletes the managed Skill"}, Conflicts: []domain.PlanConflict{}, CanApply: true,
+		CreatedAt: fixture.now.Add(-time.Minute), ExpiresAt: fixture.now.Add(time.Minute),
+	}
+	for index, target := range targets {
+		makeSymlink(t, managed.CanonicalPath, target.path)
+		manifest.Bindings = append(manifest.Bindings, store.ManagedBinding{
+			Harness: target.harness, Scope: domain.ScopeUser, Path: target.path, SourcePath: managed.CanonicalPath,
+		})
+		plan.Actions = append(plan.Actions, domain.PlanAction{
+			ID: fmt.Sprintf("action-delete-binding-%d", index), Order: index, Kind: "remove_symlink",
+			Description: "Remove owned harness symlink", SourcePath: managed.CanonicalPath,
+			TargetPath: target.path, ExpectedContentHash: managed.ContentHash,
+		})
+	}
+	plan.Actions = append(plan.Actions, domain.PlanAction{
+		ID: "action-delete-canonical", Order: len(plan.Actions), Kind: "delete_directory",
+		Description: "Delete canonical Skill", SourcePath: managed.CanonicalPath,
+		TargetPath: managed.CanonicalPath, ExpectedContentHash: managed.ContentHash,
+	})
+	fixture.saveManifest(t, manifest)
+	plan.PlanHash = fixture.planHash(t, plan)
+	if err := fixture.planStore.Save(plan); err != nil {
+		t.Fatalf("PlanStore.Save(delete) error = %v", err)
+	}
+	return plan
 }
 
 func (fixture *applyFixture) bindingPlan(

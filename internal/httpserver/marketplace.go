@@ -128,16 +128,6 @@ func marketplaceInstallPlanHandler(service MarketplaceService) http.HandlerFunc 
 			writeAPIError(w, http.StatusBadRequest, "invalid_json", "Invalid install Plan request", err.Error())
 			return
 		}
-		if len(request.Targets) == 0 {
-			writeAPIError(w, http.StatusBadRequest, "invalid_targets", "At least one Harness target is required", "")
-			return
-		}
-		for _, target := range request.Targets {
-			if !target.Valid() {
-				writeAPIError(w, http.StatusBadRequest, "invalid_targets", "Harness targets are invalid", "")
-				return
-			}
-		}
 		plan, err := service.CreateInstallPlan(r.Context(), intentID, request)
 		if err != nil {
 			writeMarketplaceError(w, err)

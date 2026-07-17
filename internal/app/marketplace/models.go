@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/oliver556/skill-king/internal/domain"
 )
 
 var ErrMarketplaceItemNotFound = errors.New("marketplace item not found")
@@ -51,20 +53,21 @@ type PageRequest struct {
 }
 
 type CatalogItem struct {
-	ID                 string             `json:"id"`
-	Name               string             `json:"name"`
-	Description        string             `json:"description"`
-	Repository         string             `json:"repository"`
-	RepositoryURL      string             `json:"repositoryUrl"`
-	SkillID            string             `json:"skillId"`
-	CatalogURL         string             `json:"catalogUrl"`
-	CatalogSource      string             `json:"catalogSource"`
-	Installs           int64              `json:"installs"`
-	TrustLevel         TrustLevel         `json:"trustLevel"`
-	ResolutionStatus   ResolutionStatus   `json:"resolutionStatus"`
-	ScanStatus         ScanStatus         `json:"scanStatus"`
-	InstallationStatus InstallationStatus `json:"installationStatus"`
-	LocalSkillID       string             `json:"localSkillId,omitempty"`
+	ID                 string               `json:"id"`
+	Name               string               `json:"name"`
+	Description        string               `json:"description"`
+	Repository         string               `json:"repository"`
+	RepositoryURL      string               `json:"repositoryUrl"`
+	SkillID            string               `json:"skillId"`
+	CatalogURL         string               `json:"catalogUrl"`
+	CatalogSource      string               `json:"catalogSource"`
+	Installs           int64                `json:"installs"`
+	TrustLevel         TrustLevel           `json:"trustLevel"`
+	ResolutionStatus   ResolutionStatus     `json:"resolutionStatus"`
+	ScanStatus         ScanStatus           `json:"scanStatus"`
+	InstallationStatus InstallationStatus   `json:"installationStatus"`
+	LocalSkillID       string               `json:"localSkillId,omitempty"`
+	LocalSkillState    domain.WorkflowState `json:"localSkillState,omitempty"`
 }
 
 type CatalogPage struct {

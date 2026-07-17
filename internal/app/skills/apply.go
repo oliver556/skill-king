@@ -221,7 +221,14 @@ func ApplyPlan(ctx context.Context, options ApplyOptions, planID string) (PlanAp
 		}
 		mutationKind = "adopt"
 		mutationMessage = "canonical skill activated"
+		registerMarketplaceCandidate := len(plan.Actions) == 1 && plan.Actions[0].Kind == "register_marketplace_candidate"
 		mutate = func() error {
+			if registerMarketplaceCandidate {
+				manifest.Skills = append(manifest.Skills, managedSkill)
+				manifest.PendingMarketplaceSkills = removePendingMarketplaceSkill(manifest.PendingMarketplaceSkills, plan.SkillID)
+				_, err := store.NewSkillSnapshotStore(options.Paths.SkillSnapshotsDir).Save(plan.TargetPath, plan.ExpectedContentHash)
+				return err
+			}
 			if err := activateAdoptDirectory(
 				plan.SourcePath,
 				plan.TargetPath,
@@ -271,12 +278,9 @@ func ApplyPlan(ctx context.Context, options ApplyOptions, planID string) (PlanAp
 			return nil
 		}
 	case domain.PlanKindMarketplaceInstall:
-		managedSkill, bindings, createBindings, err := validateMarketplaceInstallPlan(options, manifest, plan)
+		managedSkill, err := validateMarketplaceInstallPlan(options, manifest, plan)
 		if err != nil {
 			return fail(err, true)
-		}
-		for _, binding := range bindings {
-			backupPaths = append(backupPaths, binding.Path)
 		}
 		snapshotPath, err := store.NewSkillSnapshotStore(options.Paths.SkillSnapshotsDir).Path(plan.ExpectedContentHash)
 		if err != nil {
@@ -291,18 +295,6 @@ func ApplyPlan(ctx context.Context, options ApplyOptions, planID string) (PlanAp
 			}
 			if _, err := store.NewSkillSnapshotStore(options.Paths.SkillSnapshotsDir).Save(plan.TargetPath, plan.ExpectedContentHash); err != nil {
 				return err
-			}
-			createBinding := options.CreateBindingSymlink
-			if createBinding == nil {
-				createBinding = createBindingSymlink
-			}
-			for index, binding := range bindings {
-				if createBindings[index] {
-					if err := createBinding(binding.SourcePath, binding.Path); err != nil {
-						return err
-					}
-				}
-				manifest.Bindings = append(manifest.Bindings, binding)
 			}
 			manifest.Skills = append(manifest.Skills, managedSkill)
 			return nil
@@ -397,6 +389,35 @@ func ApplyPlan(ctx context.Context, options ApplyOptions, planID string) (PlanAp
 				return err
 			}
 			manifest.Bindings = append(manifest.Bindings[:bindingIndex], manifest.Bindings[bindingIndex+1:]...)
+			return nil
+		}
+	case domain.PlanKindDelete:
+		skillIndex, bindings, err := validateDeletePlan(manifest, plan)
+		if err != nil {
+			return fail(err, true)
+		}
+		for _, binding := range bindings {
+			backupPaths = append(backupPaths, binding.Path)
+		}
+		mutationKind = "delete"
+		mutationMessage = "managed Skill and harness bindings removed"
+		mutate = func() error {
+			for _, binding := range bindings {
+				if err := removeBindingSymlink(binding.SourcePath, binding.Path); err != nil {
+					return err
+				}
+			}
+			if err := os.RemoveAll(plan.TargetPath); err != nil {
+				return err
+			}
+			manifest.Skills = append(manifest.Skills[:skillIndex], manifest.Skills[skillIndex+1:]...)
+			remainingBindings := manifest.Bindings[:0]
+			for _, binding := range manifest.Bindings {
+				if filepath.Clean(binding.SourcePath) != filepath.Clean(plan.TargetPath) {
+					remainingBindings = append(remainingBindings, binding)
+				}
+			}
+			manifest.Bindings = remainingBindings
 			return nil
 		}
 	default:
@@ -656,31 +677,14 @@ func validateApplyPostcondition(paths platform.Paths, project *platform.ProjectC
 		}
 		foundSkill := false
 		for _, managed := range manifest.Skills {
-			if managed.ID == plan.SkillID && managed.ContentHash == plan.ExpectedContentHash && managed.Marketplace != nil &&
-				plan.Marketplace != nil && *managed.Marketplace == *plan.Marketplace {
+			if managed.ID == plan.SkillID && managed.ContentHash == plan.ExpectedContentHash &&
+				plan.Marketplace != nil && managed.Marketplace != nil && *managed.Marketplace == *plan.Marketplace {
 				foundSkill = true
 				break
 			}
 		}
 		if !foundSkill {
-			return fmt.Errorf("%w: marketplace managed Skill is missing", ErrApplyPostcondition)
-		}
-		for _, action := range plan.Actions[1:] {
-			create, err := inspectBindingTarget(plan.TargetPath, action.TargetPath)
-			if err != nil || create {
-				return fmt.Errorf("%w: marketplace binding %q: %v", ErrApplyPostcondition, action.TargetPath, err)
-			}
-			foundBinding := false
-			for _, binding := range manifest.Bindings {
-				if filepath.Clean(binding.Path) == filepath.Clean(action.TargetPath) &&
-					filepath.Clean(binding.SourcePath) == filepath.Clean(plan.TargetPath) {
-					foundBinding = true
-					break
-				}
-			}
-			if !foundBinding {
-				return fmt.Errorf("%w: marketplace manifest binding is missing", ErrApplyPostcondition)
-			}
+			return fmt.Errorf("%w: managed marketplace Skill is missing", ErrApplyPostcondition)
 		}
 	case domain.PlanKindBind:
 		create, err := inspectBindingTarget(plan.SourcePath, plan.TargetPath)
@@ -717,6 +721,36 @@ func validateApplyPostcondition(paths platform.Paths, project *platform.ProjectC
 		}
 		if _, err := os.Stat(plan.SourcePath); err != nil {
 			return fmt.Errorf("%w: inspect unbind canonical: %v", ErrApplyPostcondition, err)
+		}
+	case domain.PlanKindDelete:
+		if _, err := os.Lstat(plan.TargetPath); err == nil {
+			return fmt.Errorf("%w: deleted canonical still exists", ErrApplyPostcondition)
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("%w: inspect deleted canonical: %v", ErrApplyPostcondition, err)
+		}
+		manifest, err := store.LoadAssetManifestWithPolicy(
+			filepath.Join(paths.ManifestDir, "assets.json"),
+			manifestPolicy(paths, project),
+		)
+		if err != nil {
+			return fmt.Errorf("%w: load delete manifest: %v", ErrApplyPostcondition, err)
+		}
+		for _, managed := range manifest.Skills {
+			if managed.ID == plan.SkillID {
+				return fmt.Errorf("%w: deleted Skill manifest entry still exists", ErrApplyPostcondition)
+			}
+		}
+		for _, binding := range manifest.Bindings {
+			if filepath.Clean(binding.SourcePath) == filepath.Clean(plan.TargetPath) {
+				return fmt.Errorf("%w: deleted Skill binding manifest entry still exists", ErrApplyPostcondition)
+			}
+		}
+		for _, action := range plan.Actions[:len(plan.Actions)-1] {
+			if _, err := os.Lstat(action.TargetPath); err == nil {
+				return fmt.Errorf("%w: deleted binding still exists", ErrApplyPostcondition)
+			} else if !errors.Is(err, os.ErrNotExist) {
+				return fmt.Errorf("%w: inspect deleted binding: %v", ErrApplyPostcondition, err)
+			}
 		}
 	case domain.PlanKindEdit:
 		if err := validateApplySourceHash(plan.TargetPath, plan.ResultContentHash); err != nil {
@@ -950,6 +984,59 @@ func validateUnbindPlan(options ApplyOptions, manifest store.AssetManifest, plan
 	return 0, ErrApplyBindingNotOwned
 }
 
+func validateDeletePlan(manifest store.AssetManifest, plan domain.Plan) (int, []store.ManagedBinding, error) {
+	skillIndex := -1
+	var managed store.ManagedSkill
+	for index, current := range manifest.Skills {
+		if current.ID == plan.SkillID {
+			skillIndex = index
+			managed = current
+			break
+		}
+	}
+	if skillIndex < 0 || filepath.Clean(managed.CanonicalPath) != filepath.Clean(plan.TargetPath) ||
+		filepath.Clean(plan.SourcePath) != filepath.Clean(plan.TargetPath) || managed.ContentHash != plan.ExpectedContentHash {
+		return 0, nil, fmt.Errorf("%w: invalid delete Skill identity", ErrUnsafeApplyPlan)
+	}
+
+	bindings := make([]store.ManagedBinding, 0, len(manifest.Bindings))
+	for _, binding := range manifest.Bindings {
+		if filepath.Clean(binding.SourcePath) == filepath.Clean(plan.TargetPath) {
+			bindings = append(bindings, binding)
+		}
+	}
+	if len(plan.Actions) != len(bindings)+1 {
+		return 0, nil, fmt.Errorf("%w: delete actions do not cover every owned binding", ErrUnsafeApplyPlan)
+	}
+	for index, binding := range bindings {
+		action := plan.Actions[index]
+		if action.Order != index || action.Kind != "remove_symlink" ||
+			filepath.Clean(action.SourcePath) != filepath.Clean(plan.TargetPath) ||
+			filepath.Clean(action.TargetPath) != filepath.Clean(binding.Path) ||
+			action.ExpectedContentHash != plan.ExpectedContentHash {
+			return 0, nil, fmt.Errorf("%w: invalid delete binding action", ErrUnsafeApplyPlan)
+		}
+		create, err := inspectBindingTarget(plan.TargetPath, binding.Path)
+		if err != nil {
+			return 0, nil, err
+		}
+		if create {
+			return 0, nil, fmt.Errorf("%w: managed binding is missing", ErrApplyTargetConflict)
+		}
+	}
+	deleteAction := plan.Actions[len(plan.Actions)-1]
+	if deleteAction.Order != len(bindings) || deleteAction.Kind != "delete_directory" ||
+		filepath.Clean(deleteAction.SourcePath) != filepath.Clean(plan.TargetPath) ||
+		filepath.Clean(deleteAction.TargetPath) != filepath.Clean(plan.TargetPath) ||
+		deleteAction.ExpectedContentHash != plan.ExpectedContentHash {
+		return 0, nil, fmt.Errorf("%w: invalid delete canonical action", ErrUnsafeApplyPlan)
+	}
+	if err := validateApplySourceHash(plan.TargetPath, plan.ExpectedContentHash); err != nil {
+		return 0, nil, err
+	}
+	return skillIndex, bindings, nil
+}
+
 func validateApplySourceHash(path, expectedHash string) error {
 	hash, diagnostics := hashSkillDirectory(path)
 	if hash == "" || len(diagnostics) != 0 || hash != expectedHash {
@@ -1042,6 +1129,9 @@ func validateMarketplacePlan(ctx context.Context, options ApplyOptions, plan dom
 }
 
 func validateApplySourceFresh(options ApplyOptions, plan domain.Plan) error {
+	if plan.Kind == domain.PlanKindDelete {
+		return validateApplySourceHash(plan.TargetPath, plan.ExpectedContentHash)
+	}
 	if plan.Kind == domain.PlanKindEdit || plan.Kind == domain.PlanKindUpdate {
 		if err := validateApplySourceHash(plan.TargetPath, plan.ExpectedContentHash); err != nil {
 			return err
@@ -1077,6 +1167,9 @@ func validateApplySourceFresh(options ApplyOptions, plan domain.Plan) error {
 	if len(parsed.Diagnostics) != 0 {
 		return fmt.Errorf("%w: source diagnostics", ErrUnsafeApplyPlan)
 	}
+	if plan.Kind == domain.PlanKindAdopt && plan.Marketplace != nil && canonicalPath(plan.SourcePath) == canonicalPath(plan.TargetPath) {
+		return nil
+	}
 	currentProvenance, _ := ResolveSkillProvenance(
 		ProvenanceOptions{HomeDir: options.Paths.HomeDir},
 		plan.SourcePath,
@@ -1092,107 +1185,61 @@ func validateMarketplaceInstallPlan(
 	options ApplyOptions,
 	manifest store.AssetManifest,
 	plan domain.Plan,
-) (store.ManagedSkill, []store.ManagedBinding, []bool, error) {
+) (store.ManagedSkill, error) {
 	if plan.Marketplace == nil || !plan.Marketplace.Valid() || len(plan.BindingTargets)+1 != len(plan.Actions) ||
 		len(plan.Actions) == 0 || plan.Actions[0].Order != 0 || plan.Actions[0].Kind != "copy_directory" ||
 		plan.Actions[0].SourcePath != plan.SourcePath || plan.Actions[0].TargetPath != plan.TargetPath ||
 		plan.Actions[0].ExpectedContentHash != plan.ExpectedContentHash || !pathIsWithin(options.Paths.PlanDir, plan.SourcePath) {
-		return store.ManagedSkill{}, nil, nil, fmt.Errorf("%w: invalid marketplace install action", ErrUnsafeApplyPlan)
+		return store.ManagedSkill{}, fmt.Errorf("%w: invalid marketplace install action", ErrUnsafeApplyPlan)
 	}
 	parsed := ParseSkillDirectory(plan.SourcePath)
 	if parsed.ContentHash == "" || parsed.ContentHash != plan.ExpectedContentHash {
-		return store.ManagedSkill{}, nil, nil, ErrApplySourceStale
+		return store.ManagedSkill{}, ErrApplySourceStale
 	}
 	if len(parsed.Diagnostics) != 0 {
-		return store.ManagedSkill{}, nil, nil, fmt.Errorf("%w: marketplace source diagnostics", ErrUnsafeApplyPlan)
+		return store.ManagedSkill{}, fmt.Errorf("%w: marketplace source diagnostics", ErrUnsafeApplyPlan)
 	}
 	marketplaceHash, err := store.HashMarketplaceSkillDirectory(plan.SourcePath)
 	if err != nil || marketplaceHash != plan.Marketplace.ContentHash {
-		return store.ManagedSkill{}, nil, nil, ErrApplySourceStale
+		return store.ManagedSkill{}, ErrApplySourceStale
 	}
 	if err := validateSkillName(parsed.Name); err != nil {
-		return store.ManagedSkill{}, nil, nil, err
+		return store.ManagedSkill{}, err
 	}
 	wantTarget := filepath.Join(options.Paths.SharedSkillsDir, parsed.Name)
 	if filepath.Clean(plan.TargetPath) != filepath.Clean(wantTarget) || filepath.Dir(filepath.Clean(plan.TargetPath)) != filepath.Clean(options.Paths.SharedSkillsDir) {
-		return store.ManagedSkill{}, nil, nil, fmt.Errorf("%w: marketplace target %q", ErrUnsafeApplyPlan, plan.TargetPath)
+		return store.ManagedSkill{}, fmt.Errorf("%w: marketplace target %q", ErrUnsafeApplyPlan, plan.TargetPath)
 	}
 	if _, err := os.Lstat(plan.TargetPath); err == nil {
-		return store.ManagedSkill{}, nil, nil, fmt.Errorf("%w: marketplace target exists", ErrApplyTargetConflict)
+		return store.ManagedSkill{}, fmt.Errorf("%w: marketplace target exists", ErrApplyTargetConflict)
 	} else if !errors.Is(err, os.ErrNotExist) {
-		return store.ManagedSkill{}, nil, nil, err
+		return store.ManagedSkill{}, err
 	}
 	for _, managed := range manifest.Skills {
 		if managed.ID == plan.SkillID || managed.Name == parsed.Name || filepath.Clean(managed.CanonicalPath) == filepath.Clean(plan.TargetPath) {
-			return store.ManagedSkill{}, nil, nil, fmt.Errorf("%w: managed Skill already exists", ErrApplyTargetConflict)
+			return store.ManagedSkill{}, fmt.Errorf("%w: managed Skill already exists", ErrApplyTargetConflict)
 		}
 		if managed.Marketplace != nil && managed.Marketplace.CatalogSource == plan.Marketplace.CatalogSource &&
 			managed.Marketplace.CatalogItemID == plan.Marketplace.CatalogItemID {
-			return store.ManagedSkill{}, nil, nil, fmt.Errorf("%w: marketplace identity already installed", ErrApplyTargetConflict)
+			return store.ManagedSkill{}, fmt.Errorf("%w: marketplace identity already installed", ErrApplyTargetConflict)
 		}
 	}
-	registry := options.Registry
-	if len(registry.Harnesses()) == 0 {
-		registry = harness.NewRegistry()
+	if len(plan.BindingTargets) != 0 || len(plan.Actions) != 1 {
+		return store.ManagedSkill{}, fmt.Errorf("%w: marketplace install must not bind Harnesses", ErrUnsafeApplyPlan)
 	}
-	bindings := make([]store.ManagedBinding, 0, len(plan.BindingTargets))
-	creates := make([]bool, 0, len(plan.BindingTargets))
-	seen := make(map[domain.SkillBindingTarget]struct{}, len(plan.BindingTargets))
-	for index, target := range plan.BindingTargets {
-		if !target.Valid() {
-			return store.ManagedSkill{}, nil, nil, fmt.Errorf("%w: invalid marketplace binding target", ErrUnsafeApplyPlan)
+	for _, pending := range manifest.PendingMarketplaceSkills {
+		if pending.ID == plan.SkillID || pending.Name == parsed.Name || filepath.Clean(pending.Path) == filepath.Clean(plan.TargetPath) ||
+			pending.Marketplace.CatalogItemID == plan.Marketplace.CatalogItemID {
+			return store.ManagedSkill{}, fmt.Errorf("%w: pending marketplace Skill already exists", ErrApplyTargetConflict)
 		}
-		if _, exists := seen[target]; exists {
-			return store.ManagedSkill{}, nil, nil, fmt.Errorf("%w: duplicate marketplace binding target", ErrUnsafeApplyPlan)
-		}
-		seen[target] = struct{}{}
-		project := options.Project
-		if target.Scope == domain.ScopeUser {
-			project = nil
-		} else if project == nil {
-			return store.ManagedSkill{}, nil, nil, fmt.Errorf("%w: repo target requires project context", ErrUnsafeApplyPlan)
-		}
-		roots, capability, known := registry.SkillRoots(target.Harness, options.Paths, project)
-		if !known || capability != harness.CapabilityAvailable {
-			return store.ManagedSkill{}, nil, nil, fmt.Errorf("%w: unavailable Harness %q", ErrUnsafeApplyPlan, target.Harness)
-		}
-		root, ok := selectedDirectRoot(roots, target.Scope)
-		if !ok {
-			return store.ManagedSkill{}, nil, nil, fmt.Errorf("%w: no direct Harness root", ErrUnsafeApplyPlan)
-		}
-		wantBindingPath := filepath.Join(root.Path, parsed.Name)
-		action := plan.Actions[index+1]
-		if action.Order != index+1 || (action.Kind != "create_symlink" && action.Kind != "ensure_symlink") ||
-			action.SourcePath != plan.TargetPath || filepath.Clean(action.TargetPath) != filepath.Clean(wantBindingPath) ||
-			action.ExpectedContentHash != plan.ExpectedContentHash {
-			return store.ManagedSkill{}, nil, nil, fmt.Errorf("%w: invalid marketplace binding action", ErrUnsafeApplyPlan)
-		}
-		create, err := inspectBindingTarget(plan.TargetPath, action.TargetPath)
-		if err != nil {
-			return store.ManagedSkill{}, nil, nil, err
-		}
-		if (create && action.Kind != "create_symlink") || (!create && action.Kind != "ensure_symlink") {
-			return store.ManagedSkill{}, nil, nil, fmt.Errorf("%w: marketplace binding action changed", ErrApplyTargetConflict)
-		}
-		for _, existing := range manifest.Bindings {
-			if filepath.Clean(existing.Path) == filepath.Clean(action.TargetPath) {
-				return store.ManagedSkill{}, nil, nil, fmt.Errorf("%w: binding manifest path exists", ErrApplyTargetConflict)
-			}
-		}
-		bindings = append(bindings, store.ManagedBinding{
-			Harness: target.Harness, Scope: target.Scope,
-			Path: filepath.Clean(action.TargetPath), SourcePath: filepath.Clean(plan.TargetPath),
-		})
-		creates = append(creates, create)
 	}
 	identity := *plan.Marketplace
-	managed := store.ManagedSkill{
-		ID: plan.SkillID, Name: parsed.Name, CanonicalPath: filepath.Clean(plan.TargetPath),
-		ContentHash: plan.ExpectedContentHash, Provenance: managedSkillProvenance(plan.Provenance),
-		UpstreamState: domain.SkillUpstreamTracked, CustomizationState: domain.SkillCustomizationClean,
-		BaseContentHash: plan.ExpectedContentHash, UpstreamRevision: identity.Revision, Marketplace: &identity,
-	}
-	return managed, bindings, creates, nil
+	return store.ManagedSkill{
+		ID: plan.SkillID, Name: parsed.Name, CanonicalPath: filepath.Clean(plan.TargetPath), ContentHash: plan.ExpectedContentHash,
+		Provenance: managedSkillProvenance(plan.Provenance), UpstreamState: domain.SkillUpstreamTracked,
+		CustomizationState: domain.SkillCustomizationClean, BaseContentHash: plan.ExpectedContentHash,
+		UpstreamRevision: identity.Revision, Marketplace: &identity,
+	}, nil
 }
 
 func validateAdoptPlan(
@@ -1200,6 +1247,9 @@ func validateAdoptPlan(
 	manifest store.AssetManifest,
 	plan domain.Plan,
 ) (store.ManagedSkill, *store.ManagedBinding, error) {
+	if len(plan.Actions) == 1 && plan.Actions[0].Kind == "register_marketplace_candidate" {
+		return validatePendingMarketplaceAdopt(options, manifest, plan)
+	}
 	if (len(plan.Actions) != 1 && len(plan.Actions) != 2) ||
 		plan.Actions[0].Order != 0 || plan.Actions[0].Kind != "copy_directory" ||
 		plan.Actions[0].SourcePath != plan.SourcePath || plan.Actions[0].TargetPath != plan.TargetPath ||
@@ -1310,6 +1360,59 @@ func validateAdoptPlan(
 		}
 	}
 	return managedSkill, &binding, nil
+}
+
+func validatePendingMarketplaceAdopt(
+	options ApplyOptions,
+	manifest store.AssetManifest,
+	plan domain.Plan,
+) (store.ManagedSkill, *store.ManagedBinding, error) {
+	action := plan.Actions[0]
+	wantTarget := filepath.Join(options.Paths.SharedSkillsDir, filepath.Base(plan.TargetPath))
+	if plan.Marketplace == nil || !plan.Marketplace.Valid() || action.Order != 0 ||
+		action.SourcePath != plan.SourcePath || action.TargetPath != plan.TargetPath ||
+		action.ExpectedContentHash != plan.ExpectedContentHash ||
+		canonicalPath(plan.SourcePath) != canonicalPath(plan.TargetPath) ||
+		canonicalPath(plan.TargetPath) != canonicalPath(wantTarget) {
+		return store.ManagedSkill{}, nil, fmt.Errorf("%w: invalid pending marketplace adopt", ErrUnsafeApplyPlan)
+	}
+	parsed := ParseSkillDirectory(plan.SourcePath)
+	if parsed.ContentHash == "" || parsed.ContentHash != plan.ExpectedContentHash || len(parsed.Diagnostics) != 0 {
+		return store.ManagedSkill{}, nil, ErrApplySourceStale
+	}
+	found := false
+	for _, pending := range manifest.PendingMarketplaceSkills {
+		if pending.ID == plan.SkillID && canonicalPath(pending.Path) == canonicalPath(plan.SourcePath) &&
+			pending.ContentHash == plan.ExpectedContentHash && pending.Marketplace == *plan.Marketplace {
+			found = true
+			break
+		}
+	}
+	if !found {
+		return store.ManagedSkill{}, nil, fmt.Errorf("%w: pending marketplace Skill is missing", ErrUnsafeApplyPlan)
+	}
+	for _, managed := range manifest.Skills {
+		if managed.ID == plan.SkillID || managed.Name == parsed.Name || canonicalPath(managed.CanonicalPath) == canonicalPath(plan.TargetPath) {
+			return store.ManagedSkill{}, nil, fmt.Errorf("%w: managed Skill already exists", ErrUnsafeApplyPlan)
+		}
+	}
+	identity := *plan.Marketplace
+	return store.ManagedSkill{
+		ID: plan.SkillID, Name: parsed.Name, CanonicalPath: filepath.Clean(plan.TargetPath), ContentHash: plan.ExpectedContentHash,
+		Provenance: managedSkillProvenance(plan.Provenance), UpstreamState: domain.SkillUpstreamTracked,
+		CustomizationState: domain.SkillCustomizationClean, BaseContentHash: plan.ExpectedContentHash,
+		UpstreamRevision: identity.Revision, Marketplace: &identity,
+	}, nil, nil
+}
+
+func removePendingMarketplaceSkill(skills []store.PendingMarketplaceSkill, skillID string) []store.PendingMarketplaceSkill {
+	result := make([]store.PendingMarketplaceSkill, 0, len(skills))
+	for _, skill := range skills {
+		if skill.ID != skillID {
+			result = append(result, skill)
+		}
+	}
+	return result
 }
 
 func pinnedProvenanceMatches(pinned, current domain.SkillProvenance) bool {

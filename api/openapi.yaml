@@ -410,7 +410,7 @@ paths:
     post:
       operationId: scanSkills
       summary: Run a read-only Skill scan.
-      description: Omitting projectContext scans USER scope only; server process CWD is never inferred.
+      description: Scans USER scope only; project and process working directories are never inferred.
       requestBody:
         required: false
         content:
@@ -425,13 +425,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/SkillScanResponse"
         "400":
-          description: Malformed scan request or relative project context path.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-        "422":
-          description: Project context paths are absolute, but CWD is outside the repository root.
+          description: Malformed scan request or unsupported property.
           content:
             application/json:
               schema:
@@ -666,7 +660,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/SkillBindingPlanRequest"
+              $ref: "#/components/schemas/SkillBindPlanRequest"
       responses:
         "201":
           description: Binding Plan created without changing the filesystem; conflicts are returned with canApply false.
@@ -675,7 +669,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/SkillPlan"
         "400":
-          description: Malformed Plan request, unsupported writable scope, or relative project context path.
+          description: Malformed Plan request or unsupported writable scope.
           content:
             application/json:
               schema:
@@ -693,7 +687,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "422":
-          description: Expected hash is stale, absolute CWD is outside the repository root, or the Plan target path is invalid.
+          description: Expected hash is stale or the Plan target path is invalid.
           content:
             application/json:
               schema:
@@ -720,7 +714,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/SkillBindingPlanRequest"
+              $ref: "#/components/schemas/SkillUnbindPlanRequest"
       responses:
         "201":
           description: Unbinding Plan created without changing the filesystem; ownership conflicts are returned with canApply false.
@@ -729,7 +723,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/SkillPlan"
         "400":
-          description: Malformed Plan request, unsupported writable scope, or relative project context path.
+          description: Malformed Plan request or unsupported writable scope.
           content:
             application/json:
               schema:
@@ -973,6 +967,7 @@ components:
         scanStatus: { $ref: "#/components/schemas/MarketplaceScanStatus" }
         installationStatus: { $ref: "#/components/schemas/MarketplaceInstallationStatus" }
         localSkillId: { type: string, minLength: 1 }
+        localSkillState: { $ref: "#/components/schemas/SkillWorkflowState" }
     MarketplaceSkillPage:
       type: object
       required: [items, hasMore, fetchedAt, cacheStatus]
@@ -1040,7 +1035,7 @@ components:
       required: [harness, scope]
       properties:
         harness: { $ref: "#/components/schemas/HarnessKind" }
-        scope: { $ref: "#/components/schemas/WritableSkillScope" }
+        scope: { $ref: "#/components/schemas/UserSkillScope" }
     MarketplaceInstallTarget:
       allOf:
         - $ref: "#/components/schemas/SkillBindingTarget"
@@ -1050,22 +1045,14 @@ components:
             default: { type: boolean }
     MarketplaceInstallIntentResponse:
       type: object
-      required: [intent, targets]
+      required: [intent]
       properties:
         intent: { $ref: "#/components/schemas/MarketplaceInstallIntent" }
-        targets:
-          type: array
-          items: { $ref: "#/components/schemas/MarketplaceInstallTarget" }
         localSkillId: { type: string, minLength: 1 }
+        localSkillState: { $ref: "#/components/schemas/SkillWorkflowState" }
     MarketplaceInstallPlanRequest:
       type: object
-      required: [targets]
-      properties:
-        targets:
-          type: array
-          minItems: 1
-          uniqueItems: true
-          items: { $ref: "#/components/schemas/SkillBindingTarget" }
+      additionalProperties: false
     ErrorResponse:
       type: object
       required: [error]
@@ -1172,7 +1159,7 @@ components:
       description: Absolute filesystem path resolved and returned by the backend.
     ProjectContext:
       type: object
-      description: Explicit project scan context. Relative paths are rejected with 400; absolute CWD outside repoRoot is rejected with 422.
+      description: Legacy project context retained on persisted REPO Plans; new Skill scans and bindings do not accept it.
       required: [repoRoot, cwd]
       properties:
         repoRoot:
@@ -1187,8 +1174,12 @@ components:
       enum: [user, repo, admin, system]
     WritableSkillScope:
       type: string
-      description: Scopes writable during this vertical slice.
+      description: USER bindings plus legacy REPO bindings that may only be removed.
       enum: [user, repo]
+    UserSkillScope:
+      type: string
+      description: Scope allowed for new Skill bindings.
+      enum: [user]
     SkillWorkflowState:
       type: string
       enum: [in_use, needs_review, ignored]
@@ -1481,10 +1472,8 @@ components:
                 $ref: "#/components/schemas/SkillDiagnostic"
     SkillScanRequest:
       type: object
-      description: Empty request scans USER scope only.
-      properties:
-        projectContext:
-          $ref: "#/components/schemas/ProjectContext"
+      description: Empty request scans USER scope only. Additional properties are rejected.
+      additionalProperties: false
     SkillScanResponse:
       type: object
       required: [snapshotId, scannedAt, sourceGroups, diagnostics]
@@ -1495,8 +1484,6 @@ components:
         scannedAt:
           type: string
           format: date-time
-        projectContext:
-          $ref: "#/components/schemas/ProjectContext"
         sourceGroups:
           type: array
           items:
@@ -1513,17 +1500,27 @@ components:
           type: string
           minLength: 1
           description: Content hash from the reviewed scan snapshot.
-    SkillBindingPlanRequest:
+    SkillBindPlanRequest:
       type: object
       required: [harness, scope, expectedContentHash]
       properties:
         harness:
           $ref: "#/components/schemas/HarnessKind"
         scope:
+          $ref: "#/components/schemas/UserSkillScope"
+        expectedContentHash:
+          type: string
+          minLength: 1
+          description: Content hash from the reviewed scan snapshot.
+    SkillUnbindPlanRequest:
+      type: object
+      description: REPO scope is accepted only to remove one manifest-owned legacy binding.
+      required: [harness, scope, expectedContentHash]
+      properties:
+        harness:
+          $ref: "#/components/schemas/HarnessKind"
+        scope:
           $ref: "#/components/schemas/WritableSkillScope"
-        projectContext:
-          $ref: "#/components/schemas/ProjectContext"
-          description: Required when scope is repo; enforced by the request handler after path normalization.
         expectedContentHash:
           type: string
           minLength: 1

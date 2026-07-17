@@ -33,10 +33,20 @@ type ManagedBinding struct {
 	SourcePath string             `json:"sourcePath"`
 }
 
+type PendingMarketplaceSkill struct {
+	ID          string                     `json:"id"`
+	Name        string                     `json:"name"`
+	Path        string                     `json:"path"`
+	ContentHash string                     `json:"contentHash"`
+	Provenance  domain.SkillProvenance     `json:"provenance"`
+	Marketplace domain.MarketplaceIdentity `json:"marketplace"`
+}
+
 type AssetManifest struct {
-	SchemaVersion int              `json:"schemaVersion"`
-	Skills        []ManagedSkill   `json:"skills"`
-	Bindings      []ManagedBinding `json:"bindings"`
+	SchemaVersion            int                       `json:"schemaVersion"`
+	Skills                   []ManagedSkill            `json:"skills"`
+	Bindings                 []ManagedBinding          `json:"bindings"`
+	PendingMarketplaceSkills []PendingMarketplaceSkill `json:"pendingMarketplaceSkills,omitempty"`
 }
 
 type ManifestPolicy struct {
@@ -184,6 +194,25 @@ func validateAssetManifest(manifest AssetManifest) error {
 		}
 		canonicalPaths[skill.CanonicalPath] = struct{}{}
 	}
+	for index, pending := range manifest.PendingMarketplaceSkills {
+		if strings.TrimSpace(pending.ID) == "" || strings.TrimSpace(pending.Name) == "" || strings.TrimSpace(pending.ContentHash) == "" {
+			return fmt.Errorf("pending marketplace Skill fields must not be empty at index %d", index)
+		}
+		if !filepath.IsAbs(pending.Path) {
+			return fmt.Errorf("pending marketplace Skill path must be absolute at index %d: %q", index, pending.Path)
+		}
+		if !pending.Provenance.KnownRepository() || !pending.Marketplace.Valid() {
+			return fmt.Errorf("invalid pending marketplace identity at index %d", index)
+		}
+		if _, exists := ids[pending.ID]; exists {
+			return fmt.Errorf("duplicate skill ID %q", pending.ID)
+		}
+		ids[pending.ID] = struct{}{}
+		if _, exists := canonicalPaths[pending.Path]; exists {
+			return fmt.Errorf("duplicate canonical path %q", pending.Path)
+		}
+		canonicalPaths[pending.Path] = struct{}{}
+	}
 
 	type bindingKey struct {
 		harness domain.HarnessKind
@@ -277,6 +306,15 @@ func validateAssetManifestPolicy(manifest AssetManifest, policy ManifestPolicy) 
 				index,
 				skill.CanonicalPath,
 			)
+		}
+	}
+	for index, pending := range manifest.PendingMarketplaceSkills {
+		realPath, err := filepath.EvalSymlinks(pending.Path)
+		if err != nil {
+			return fmt.Errorf("resolve pending marketplace path at index %d %q: %w", index, pending.Path, err)
+		}
+		if !isStrictPathChild(sharedRoot, realPath) {
+			return fmt.Errorf("pending marketplace path must be a child of shared skills root at index %d: %q", index, pending.Path)
 		}
 	}
 

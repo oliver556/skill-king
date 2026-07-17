@@ -63,6 +63,9 @@ func TestMarketplaceIdentityAndBindingTargetValidation(t *testing.T) {
 	if !(SkillBindingTarget{Harness: HarnessCodex, Scope: ScopeUser}).Valid() {
 		t.Fatal("Codex user target should be valid")
 	}
+	if (SkillBindingTarget{Harness: HarnessCodex, Scope: ScopeRepo}).Valid() {
+		t.Fatal("repo marketplace target should be invalid")
+	}
 	if (SkillBindingTarget{Harness: HarnessOpenClaw, Scope: ScopeAdmin}).Valid() {
 		t.Fatal("admin target should be invalid")
 	}

@@ -152,6 +152,38 @@ func TestAssetManifestMarketplaceIdentityRoundTripKeepsSchemaV1(t *testing.T) {
 	}
 }
 
+func TestAssetManifestPendingMarketplaceCandidateRoundTrip(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "assets.json")
+	identity := domain.MarketplaceIdentity{
+		CatalogSource: "skills.sh", CatalogItemID: "skillssh:acme/skills:reviewer",
+		Repository: "acme/skills", Revision: strings.Repeat("a", 40), SourcePath: "skills/reviewer",
+		ContentHash: "sha256:" + strings.Repeat("b", 64),
+	}
+	provenance := domain.SkillProvenance{
+		Kind: domain.ProvenanceKindGitHub, RepositoryID: "github:acme/skills", RepositoryLabel: "acme/skills",
+		RepositoryURL: "https://github.com/acme/skills", Revision: identity.Revision, SourcePath: identity.SourcePath,
+	}
+	want := AssetManifest{
+		SchemaVersion: AssetManifestSchemaVersion,
+		Skills:        []ManagedSkill{},
+		Bindings:      []ManagedBinding{},
+		PendingMarketplaceSkills: []PendingMarketplaceSkill{{
+			ID: "pending-reviewer", Name: "reviewer", Path: "/data/shared/skills/reviewer",
+			ContentHash: "canonical-hash", Provenance: provenance, Marketplace: identity,
+		}},
+	}
+	if err := SaveAssetManifest(path, want); err != nil {
+		t.Fatal(err)
+	}
+	got, err := LoadAssetManifest(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("manifest = %#v, want %#v", got, want)
+	}
+}
+
 func TestAssetManifestRejectsInvalidMarketplaceIdentity(t *testing.T) {
 	identity := domain.MarketplaceIdentity{CatalogSource: "skills.sh"}
 	manifest := AssetManifest{

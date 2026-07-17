@@ -1,0 +1,253 @@
+package httpserver
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	appskills "github.com/oliver556/skill-king/internal/app/skills"
+	"github.com/oliver556/skill-king/internal/applog"
+	"github.com/oliver556/skill-king/internal/domain"
+	"github.com/oliver556/skill-king/internal/version"
+)
+
+type Config struct {
+	Host               string
+	Port               int
+	FrontendDist       string
+	SkillService       *appskills.Service
+	ToolService        ToolService
+	ClientService      ClientService
+	ApplicationLogs    *applog.Store
+	MarketplaceService MarketplaceService
+}
+
+func ListenAndServe(ctx context.Context, cfg Config) error {
+	server := &http.Server{
+		Addr:              fmt.Sprintf("%s:%d", cfg.Host, cfg.Port),
+		Handler:           NewRouterWithAllServices(cfg.FrontendDist, cfg.SkillService, cfg.ToolService, cfg.ClientService, cfg.ApplicationLogs, cfg.MarketplaceService),
+		ReadHeaderTimeout: 5 * time.Second,
+	}
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- server.ListenAndServe()
+	}()
+	select {
+	case <-ctx.Done():
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		return server.Shutdown(shutdownCtx)
+	case err := <-errCh:
+		if errors.Is(err, http.ErrServerClosed) {
+			return nil
+		}
+		return err
+	}
+}
+
+func NewRouter(frontendDist string) http.Handler {
+	return NewRouterWithServices(frontendDist, nil, nil)
+}
+
+func NewRouterWithService(frontendDist string, service *appskills.Service) http.Handler {
+	return NewRouterWithServices(frontendDist, service, nil)
+}
+
+func NewRouterWithServices(frontendDist string, service *appskills.Service, tools ToolService) http.Handler {
+	return NewRouterWithApplicationLogs(frontendDist, service, tools, nil)
+}
+
+func NewRouterWithApplicationLogs(frontendDist string, service *appskills.Service, tools ToolService, logs *applog.Store) http.Handler {
+	return NewRouterWithAllServices(frontendDist, service, tools, nil, logs, nil)
+}
+
+func NewRouterWithMarketplace(frontendDist string, service *appskills.Service, tools ToolService, marketplace MarketplaceService) http.Handler {
+	return NewRouterWithAllServices(frontendDist, service, tools, nil, nil, marketplace)
+}
+
+func NewRouterWithAllServices(frontendDist string, service *appskills.Service, tools ToolService, clients ClientService, logs *applog.Store, marketplace MarketplaceService) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/health", healthHandler)
+	mux.HandleFunc("GET /api/overview", overviewHandler(service, tools))
+	registerSkillRoutes(mux, service)
+	registerToolRoutes(mux, tools)
+	registerClientRoutes(mux, clients)
+	registerApplicationLogRoutes(mux, logs)
+	registerMarketplaceRoutes(mux, marketplace)
+	mux.HandleFunc("/", staticHandler(frontendDist))
+	handler := recoverJSON(mux)
+	if logs != nil {
+		handler = logRequests(logs, handler)
+	}
+	return handler
+}
+
+type logResponseWriter struct {
+	http.ResponseWriter
+	status int
+}
+
+func (w *logResponseWriter) WriteHeader(status int) {
+	w.status = status
+	w.ResponseWriter.WriteHeader(status)
+}
+
+func (w *logResponseWriter) Flush() {
+	if flusher, ok := w.ResponseWriter.(http.Flusher); ok {
+		flusher.Flush()
+	}
+}
+
+func logRequests(logs *applog.Store, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		started := time.Now()
+		wrapped := &logResponseWriter{ResponseWriter: w, status: http.StatusOK}
+		next.ServeHTTP(wrapped, r)
+		logs.Log("info", "http", fmt.Sprintf("%s %s %d %s", r.Method, r.URL.Path, wrapped.status, time.Since(started).Round(time.Millisecond)))
+	})
+}
+
+func healthHandler(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":          true,
+		"version":     version.Version,
+		"service":     "skill-king",
+		"apiRevision": 3,
+	})
+}
+
+func overviewHandler(service *appskills.Service, toolService ToolService) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		inUse := 0
+		needsReview := 0
+		if service != nil {
+			managed, err := service.List(appskills.ListViewManaged)
+			if err != nil {
+				writeAPIError(
+					w,
+					http.StatusInternalServerError,
+					"scan_failed",
+					"skill inventory could not be loaded",
+					err.Error(),
+				)
+				return
+			}
+			review, err := service.List(appskills.ListViewReview)
+			if err != nil {
+				writeAPIError(
+					w,
+					http.StatusInternalServerError,
+					"scan_failed",
+					"skill inventory could not be loaded",
+					err.Error(),
+				)
+				return
+			}
+			inUse = snapshotSkillCount(managed)
+			needsReview = snapshotSkillCount(review)
+		}
+
+		harnessRoots := 3
+		harnesses := []map[string]any{
+			{"id": "codex", "label": "Codex", "enabled": true, "detected": true},
+			{"id": "claude_code", "label": "Claude Code", "enabled": true, "detected": false},
+			{"id": "cursor", "label": "Cursor", "enabled": true, "detected": false},
+		}
+		if toolService != nil {
+			tools, err := toolService.List(r.Context())
+			if err != nil {
+				writeAPIError(w, http.StatusInternalServerError, "tool_scan_failed", "tool inventory could not be loaded", err.Error())
+				return
+			}
+			harnessRoots = tools.Summary.Detected
+			harnesses = make([]map[string]any, 0, len(tools.Tools))
+			for _, tool := range tools.Tools {
+				harnesses = append(harnesses, map[string]any{
+					"id": string(tool.Definition.ID), "label": tool.Definition.Name, "enabled": true,
+					"detected": tool.InstallState == domain.ToolInstallInstalled,
+				})
+			}
+		}
+
+		writeJSON(w, http.StatusOK, map[string]any{
+			"summary": map[string]any{
+				"skills":        map[string]int{"total": inUse + needsReview, "inUse": inUse, "needsReview": needsReview},
+				"slashCommands": map[string]int{"total": 0, "inUse": 0, "needsReview": 0},
+				"mcpServers":    map[string]int{"total": 0, "inUse": 0, "needsReview": 0},
+				"harnessRoots":  harnessRoots,
+			},
+			"queues": []map[string]any{
+				{"kind": "skill", "label": "Skills need review", "count": needsReview, "route": "/assets?kind=skills&state=review", "description": "Skills waiting for review."},
+				{"kind": "slash_command", "label": "Slash commands need review", "count": 0, "route": "/assets?kind=slash-commands&state=review", "description": "Prompt command review starts after Skill."},
+				{"kind": "mcp", "label": "MCP servers need review", "count": 0, "route": "/assets?kind=mcp&state=review", "description": "MCP support starts after Slash command."},
+			},
+			"harnesses": harnesses,
+		})
+	}
+}
+
+func snapshotSkillCount(snapshot appskills.ScanSnapshot) int {
+	count := 0
+	for _, group := range snapshot.SourceGroups {
+		count += len(group.Skills)
+	}
+	return count
+}
+
+func staticHandler(frontendDist string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			writeJSON(w, http.StatusNotFound, map[string]any{"error": map[string]string{"code": "not_found", "message": "unknown api path"}})
+			return
+		}
+		if frontendDist == "" {
+			writeMissingFrontend(w)
+			return
+		}
+		root, err := filepath.Abs(frontendDist)
+		if err != nil {
+			writeMissingFrontend(w)
+			return
+		}
+		path := filepath.Join(root, filepath.Clean(r.URL.Path))
+		if info, err := os.Stat(path); err == nil && !info.IsDir() && strings.HasPrefix(path, root) {
+			http.ServeFile(w, r, path)
+			return
+		}
+		index := filepath.Join(root, "index.html")
+		if _, err := os.Stat(index); err == nil {
+			http.ServeFile(w, r, index)
+			return
+		}
+		writeMissingFrontend(w)
+	}
+}
+
+func writeMissingFrontend(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write([]byte("<!doctype html><title>skill-king</title><h1>skill-king</h1><p>Frontend build missing. Run npm run build --prefix frontend.</p>"))
+}
+
+func writeJSON(w http.ResponseWriter, status int, payload any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(payload)
+}
+
+func recoverJSON(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			if recovered := recover(); recovered != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]any{"error": map[string]string{"code": "internal_error", "message": "internal server error"}})
+			}
+		}()
+		next.ServeHTTP(w, r)
+	})
+}

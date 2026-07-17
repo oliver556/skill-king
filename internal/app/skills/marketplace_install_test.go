@@ -3,7 +3,6 @@ package skills
 import (
 	"errors"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -41,18 +40,14 @@ func marketplaceInstallFixture(t *testing.T) (PlanOptions, MarketplaceInstallPla
 		Now:       func() time.Time { return now },
 	}
 	request := MarketplaceInstallPlanRequest{
-		StagedPath: stagedPath,
-		Identity:   identity,
-		Targets: []domain.SkillBindingTarget{
-			{Harness: domain.HarnessCodex, Scope: domain.ScopeUser},
-			{Harness: domain.HarnessClaudeCode, Scope: domain.ScopeUser},
-		},
+		StagedPath:      stagedPath,
+		Identity:        identity,
 		IntentExpiresAt: now.Add(5 * time.Minute),
 	}
 	return options, request, parsed
 }
 
-func TestCreateMarketplaceInstallPlanBuildsCanonicalAndBindingActions(t *testing.T) {
+func TestCreateMarketplaceInstallPlanBuildsManagedCopyWithoutBindings(t *testing.T) {
 	options, request, parsed := marketplaceInstallFixture(t)
 
 	plan, err := CreateMarketplaceInstallPlan(options, request)
@@ -68,15 +63,11 @@ func TestCreateMarketplaceInstallPlanBuildsCanonicalAndBindingActions(t *testing
 	if plan.ExpectedContentHash != parsed.ContentHash || plan.Marketplace == nil || *plan.Marketplace != request.Identity {
 		t.Fatalf("plan hashes = %#v", plan)
 	}
-	if !reflect.DeepEqual(plan.BindingTargets, request.Targets) {
-		t.Fatalf("BindingTargets = %#v", plan.BindingTargets)
+	if len(plan.BindingTargets) != 0 {
+		t.Fatalf("BindingTargets = %#v, want none", plan.BindingTargets)
 	}
-	if len(plan.Actions) != 3 || plan.Actions[0].Kind != "copy_directory" || plan.Actions[1].Kind != "create_symlink" || plan.Actions[2].Kind != "create_symlink" {
+	if len(plan.Actions) != 1 || plan.Actions[0].Kind != "copy_directory" {
 		t.Fatalf("Actions = %#v", plan.Actions)
-	}
-	if plan.Actions[1].TargetPath != filepath.Join(options.Paths.HomeDir, ".agents", "skills", "reviewer") ||
-		plan.Actions[2].TargetPath != filepath.Join(options.Paths.HomeDir, ".claude", "skills", "reviewer") {
-		t.Fatalf("binding actions = %#v", plan.Actions[1:])
 	}
 	if !plan.ExpiresAt.Equal(request.IntentExpiresAt) {
 		t.Fatalf("ExpiresAt = %s, want %s", plan.ExpiresAt, request.IntentExpiresAt)
@@ -87,12 +78,11 @@ func TestCreateMarketplaceInstallPlanBuildsCanonicalAndBindingActions(t *testing
 	}
 }
 
-func TestCreateMarketplaceInstallPlanReportsNameAndDeferredHarnessConflicts(t *testing.T) {
+func TestCreateMarketplaceInstallPlanReportsNameConflict(t *testing.T) {
 	options, request, _ := marketplaceInstallFixture(t)
 	options.Manifest.Skills = []store.ManagedSkill{{
 		ID: "other", Name: "reviewer", CanonicalPath: filepath.Join(options.Paths.SharedSkillsDir, "other"), ContentHash: "other-hash",
 	}}
-	request.Targets = append(request.Targets, domain.SkillBindingTarget{Harness: domain.HarnessOpenCode, Scope: domain.ScopeUser})
 
 	plan, err := CreateMarketplaceInstallPlan(options, request)
 	if err != nil {
@@ -105,7 +95,7 @@ func TestCreateMarketplaceInstallPlanReportsNameAndDeferredHarnessConflicts(t *t
 	for _, conflict := range plan.Conflicts {
 		codes[conflict.Code] = true
 	}
-	if !codes["managed_name_conflict"] || !codes["harness_deferred"] {
+	if !codes["managed_name_conflict"] {
 		t.Fatalf("conflicts = %#v", plan.Conflicts)
 	}
 }
@@ -122,14 +112,6 @@ func TestCreateMarketplaceInstallPlanReturnsExistingExactInstallation(t *testing
 	var installed *MarketplaceInstalledError
 	if !errors.As(err, &installed) || installed.SkillID != "installed-skill" {
 		t.Fatalf("error = %#v", err)
-	}
-}
-
-func TestCreateMarketplaceInstallPlanRejectsDuplicateTargets(t *testing.T) {
-	options, request, _ := marketplaceInstallFixture(t)
-	request.Targets = append(request.Targets, request.Targets[0])
-	if _, err := CreateMarketplaceInstallPlan(options, request); !errors.Is(err, ErrInvalidMarketplaceInstall) {
-		t.Fatalf("error = %v", err)
 	}
 }
 
@@ -169,19 +151,26 @@ func TestServiceFindsMarketplaceInstallationByExactIdentityThenLegacySource(t *t
 			{ID: "legacy", Name: "same-name", CanonicalPath: filepath.Join(paths.SharedSkillsDir, "legacy"), ContentHash: "hash", Provenance: &legacyProvenance},
 		},
 		Bindings: []store.ManagedBinding{},
+		PendingMarketplaceSkills: []store.PendingMarketplaceSkill{{
+			ID: "pending", Name: "pending", Path: filepath.Join(paths.SharedSkillsDir, "pending"), ContentHash: "hash",
+			Provenance: legacyProvenance, Marketplace: exact,
+		}},
 	}
 	if err := store.SaveAssetManifest(filepath.Join(paths.ManifestDir, "assets.json"), manifest); err != nil {
 		t.Fatal(err)
 	}
 	service := NewService(paths)
 
-	if id, found, err := service.FindMarketplaceInstallation(MarketplaceInstallLookup{CatalogSource: "skills.sh", CatalogItemID: exact.CatalogItemID}); err != nil || !found || id != "exact" {
-		t.Fatalf("exact lookup = %q, %t, %v", id, found, err)
+	installation, found, err := service.FindMarketplaceInstallation(MarketplaceInstallLookup{CatalogSource: "skills.sh", CatalogItemID: exact.CatalogItemID})
+	if err != nil || !found || installation.SkillID != "pending" || installation.WorkflowState != domain.WorkflowStateNeedsReview {
+		t.Fatalf("exact lookup = %#v, %t, %v", installation, found, err)
 	}
-	if id, found, err := service.FindMarketplaceInstallation(MarketplaceInstallLookup{Repository: "acme/legacy", SourcePath: "skills/legacy"}); err != nil || !found || id != "legacy" {
-		t.Fatalf("legacy lookup = %q, %t, %v", id, found, err)
+	installation, found, err = service.FindMarketplaceInstallation(MarketplaceInstallLookup{Repository: "acme/legacy", SourcePath: "skills/legacy"})
+	if err != nil || !found || installation.SkillID != "legacy" || installation.WorkflowState != domain.WorkflowStateInUse {
+		t.Fatalf("legacy lookup = %#v, %t, %v", installation, found, err)
 	}
-	if id, found, err := service.FindMarketplaceInstallation(MarketplaceInstallLookup{Repository: "other/repo", SourcePath: "skills/legacy"}); err != nil || found || id != "" {
-		t.Fatalf("name-only lookup = %q, %t, %v", id, found, err)
+	installation, found, err = service.FindMarketplaceInstallation(MarketplaceInstallLookup{Repository: "other/repo", SourcePath: "skills/legacy"})
+	if err != nil || found || installation.SkillID != "" {
+		t.Fatalf("name-only lookup = %#v, %t, %v", installation, found, err)
 	}
 }
