@@ -16,12 +16,12 @@ afterEach(() => {
 
 describe("marketplace API", () => {
   it("loads popular Skills when the submitted query is empty", async () => {
-    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify(page), { status: 200 }));
+    const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(new Response(JSON.stringify(page), { status: 200 })));
     vi.stubGlobal("fetch", fetchMock);
 
     await listMarketplaceSkills("");
 
-    expect(fetchMock).toHaveBeenCalledWith("/api/marketplace/skills/popular?limit=20");
+    expect(fetchMock).toHaveBeenCalledWith("/api/marketplace/skills/popular?limit=20&offset=0");
   });
 
   it("searches with encoded submitted text", async () => {
@@ -30,7 +30,18 @@ describe("marketplace API", () => {
 
     await listMarketplaceSkills("vue router");
 
-    expect(fetchMock).toHaveBeenCalledWith("/api/marketplace/skills/search?q=vue%20router&limit=20");
+    expect(fetchMock).toHaveBeenCalledWith("/api/marketplace/skills/search?q=vue%20router&limit=20&offset=0");
+  });
+
+  it("requests the next popular and search offsets", async () => {
+    const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(new Response(JSON.stringify(page), { status: 200 })));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await listMarketplaceSkills("", 20);
+    await listMarketplaceSkills("vue router", 40);
+
+    expect(fetchMock).toHaveBeenNthCalledWith(1, "/api/marketplace/skills/popular?limit=20&offset=20");
+    expect(fetchMock).toHaveBeenNthCalledWith(2, "/api/marketplace/skills/search?q=vue%20router&limit=20&offset=40");
   });
 
   it("loads detail with an encoded namespaced item ID", async () => {

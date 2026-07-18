@@ -1,7 +1,7 @@
 import { useLocalizedCopy, type CopyShape, type LocalizedCopy } from "@/i18n";
 
 const englishMarketplaceCopy = {
-  title: { skills: "Skill Marketplace", mcp: "Marketplace MCP", plugins: "Plugin Marketplace" },
+  title: { skills: "Skill Marketplace", plugins: "Plugin Marketplace", mcp: "Marketplace MCP", cli: "CLI Marketplace" },
   description: {
     skills: "Browse and preview Skills indexed by skills.sh. Source content resolves from public GitHub repositories at immutable revisions.",
     mcp: "Server cards expose transport, environment keys, and install risk before action.",
@@ -37,6 +37,10 @@ const englishMarketplaceCopy = {
     unavailable: "Marketplace Skills are unavailable.",
     unavailableCopy: "The catalog could not be reached and no cached result is available.",
     retry: "Retry",
+    loadMore: "Load more Skills",
+    loadingMore: "Loading more Skills",
+    loadMoreFailed: "Could not load more Skills.",
+    retryLoadMore: "Retry loading more",
     empty: "No Marketplace Skills found.",
     stale: (fetchedAt: string) => `Cached results from ${fetchedAt}. The catalog is currently unavailable.`,
   },
@@ -90,6 +94,7 @@ const englishMarketplaceCopy = {
     github: { title: "GitHub", badge: "OAuth", copy: "Repository, issue, and pull request operations.", action: "Configure" },
     playwright: { title: "Playwright", badge: "Local", copy: "Browser automation and screenshot verification.", action: "Install" },
   },
+  cli: { unavailable: "CLI catalog is not available yet." },
   messages: { mcpQueued: (name: string) => `${name} setup opened` },
 } as const;
 
@@ -98,7 +103,7 @@ export type MarketplaceCopy = CopyShape<typeof englishMarketplaceCopy>;
 export const marketplaceCopy = {
   en: englishMarketplaceCopy,
   "zh-CN": {
-    title: { skills: "Skill 商城", mcp: "Marketplace MCP", plugins: "Plugin 商城" },
+    title: { skills: "Skill 商城", plugins: "Plugin 商城", mcp: "Marketplace MCP", cli: "CLI 商城" },
     description: {
       skills: "浏览和预览 skills.sh 收录的 Skill。源码仅从公开 GitHub 仓库解析，并固定到不可变 revision。",
       mcp: "操作前展示 Server 的传输方式、环境变量和安装风险。",
@@ -134,6 +139,10 @@ export const marketplaceCopy = {
       unavailable: "商城 Skill 暂时不可用。",
       unavailableCopy: "当前无法连接目录，且没有可用缓存。",
       retry: "重试",
+      loadMore: "加载更多 Skill",
+      loadingMore: "正在加载更多 Skill",
+      loadMoreFailed: "无法加载更多 Skill。",
+      retryLoadMore: "重试加载更多",
       empty: "没有找到商城 Skill。",
       stale: (fetchedAt: string) => `正在显示 ${fetchedAt} 的缓存结果。目录当前不可用。`,
     },
@@ -187,6 +196,7 @@ export const marketplaceCopy = {
       github: { title: "GitHub", badge: "OAuth", copy: "仓库、Issue 和 Pull Request 操作。", action: "配置" },
       playwright: { title: "Playwright", badge: "Local", copy: "浏览器自动化和截图验证。", action: "安装" },
     },
+    cli: { unavailable: "CLI 目录暂未开放。" },
     messages: { mcpQueued: (name: string) => `已打开 ${name} 设置` },
   },
 } satisfies LocalizedCopy<MarketplaceCopy>;

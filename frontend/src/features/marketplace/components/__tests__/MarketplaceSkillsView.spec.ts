@@ -17,6 +17,9 @@ vi.mock("../../api", () => ({
 
 const mutationMocks = vi.hoisted(() => ({ applyPlan: vi.fn() }));
 const routerMocks = vi.hoisted(() => ({ push: vi.fn() }));
+const intersectionMocks = vi.hoisted(() => ({
+  callback: undefined as ((entries: Array<{ isIntersecting: boolean }>) => void) | undefined,
+}));
 vi.mock("@/features/assets/skills/mutations", () => ({
   useApplyPlanMutation: () => ({ isPending: { value: false }, mutateAsync: mutationMocks.applyPlan }),
 }));
@@ -43,6 +46,18 @@ const popularPage: MarketplaceSkillPageDto = {
   cacheStatus: "fresh",
 };
 
+const nextSkill = {
+  ...popularPage.items[0]!,
+  id: "skillssh:mode-io/skills:mode-switch",
+  name: "mode-switch",
+  description: "Switch modes without losing task context.",
+  repository: "mode-io/skills",
+  repositoryUrl: "https://github.com/mode-io/skills",
+  skillId: "mode-switch",
+  catalogUrl: "https://skills.sh/mode-io/skills/mode-switch",
+  installs: 8700,
+};
+
 function renderView() {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: 0 } },
@@ -52,10 +67,28 @@ function renderView() {
   });
 }
 
+function installIntersectionObserverMock() {
+  class MockIntersectionObserver {
+    constructor(callback: IntersectionObserverCallback) {
+      intersectionMocks.callback = (entries) => callback(entries as IntersectionObserverEntry[], this as unknown as IntersectionObserver);
+    }
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+    takeRecords() { return []; }
+    readonly root = null;
+    readonly rootMargin = "240px";
+    readonly thresholds = [0];
+  }
+  vi.stubGlobal("IntersectionObserver", MockIntersectionObserver);
+}
+
 afterEach(() => {
   vi.useRealTimers();
   vi.clearAllMocks();
   window.localStorage.clear();
+  vi.unstubAllGlobals();
+  intersectionMocks.callback = undefined;
 });
 
 describe("MarketplaceSkillsView", () => {
@@ -70,6 +103,48 @@ describe("MarketplaceSkillsView", () => {
     expect(await screen.findByText("vue-best-practices")).toBeInTheDocument();
     expect(screen.getByText("Vue 3 project practices.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Install vue-best-practices" })).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Sort" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "List" })).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByRole("button", { name: "Cards" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByText("Sort")).not.toBeInTheDocument();
+    expect(screen.queryByText("List")).not.toBeInTheDocument();
+    expect(screen.queryByText("Cards")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Load more Skills" })).not.toBeInTheDocument();
+  });
+
+  it("automatically appends and deduplicates the next page", async () => {
+    installIntersectionObserverMock();
+    vi.mocked(listMarketplaceSkills)
+      .mockResolvedValueOnce({ ...popularPage, hasMore: true, nextOffset: 20 })
+      .mockResolvedValueOnce({ ...popularPage, items: [popularPage.items[0]!, nextSkill] });
+
+    renderView();
+    expect(await screen.findByText("vue-best-practices")).toBeInTheDocument();
+    await waitFor(() => expect(intersectionMocks.callback).toBeTypeOf("function"));
+    intersectionMocks.callback?.([{ isIntersecting: true }]);
+
+    expect(await screen.findByText("mode-switch")).toBeInTheDocument();
+    expect(screen.getAllByText("vue-best-practices")).toHaveLength(1);
+    expect(listMarketplaceSkills).toHaveBeenNthCalledWith(1, "", 0);
+    expect(listMarketplaceSkills).toHaveBeenNthCalledWith(2, "", 20);
+  });
+
+  it("keeps loaded Skills when loading more fails and retries manually", async () => {
+    vi.mocked(listMarketplaceSkills)
+      .mockResolvedValueOnce({ ...popularPage, hasMore: true, nextOffset: 20 })
+      .mockRejectedValueOnce(new Error("next page unavailable"))
+      .mockResolvedValueOnce({ ...popularPage, items: [nextSkill] });
+
+    renderView();
+    expect(await screen.findByText("vue-best-practices")).toBeInTheDocument();
+    await fireEvent.click(screen.getByRole("button", { name: "Load more Skills" }));
+
+    expect(await screen.findByText("Could not load more Skills.")).toBeInTheDocument();
+    expect(screen.getByText("vue-best-practices")).toBeInTheDocument();
+    await fireEvent.click(screen.getByRole("button", { name: "Retry loading more" }));
+
+    expect(await screen.findByText("mode-switch")).toBeInTheDocument();
+    expect(listMarketplaceSkills).toHaveBeenLastCalledWith("", 20);
   });
 
   it("debounces remote search and renders an empty result", async () => {
@@ -87,7 +162,7 @@ describe("MarketplaceSkillsView", () => {
     expect(listMarketplaceSkills).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(1);
 
-    await vi.waitFor(() => expect(listMarketplaceSkills).toHaveBeenLastCalledWith("router"));
+    await vi.waitFor(() => expect(listMarketplaceSkills).toHaveBeenLastCalledWith("router", 0));
     await vi.waitFor(() => expect(screen.getByText("No Marketplace Skills found.")).toBeInTheDocument());
   });
 
@@ -161,7 +236,7 @@ describe("MarketplaceSkillsView", () => {
     expect(screen.queryByText("Installation Plan")).not.toBeInTheDocument();
   });
 
-  it("shows install failures above results and restores the install action", async () => {
+  it("keeps install failures visible while restoring the install action", async () => {
     vi.mocked(listMarketplaceSkills).mockResolvedValue(popularPage);
     vi.mocked(createMarketplaceInstallIntent).mockRejectedValue(new Error("Invalid install Plan request"));
 
@@ -170,9 +245,8 @@ describe("MarketplaceSkillsView", () => {
     await fireEvent.click(install);
 
     const alert = await screen.findByRole("alert");
-    const results = screen.getByRole("region", { name: "Search Marketplace Skills" });
     expect(alert).toHaveTextContent("Invalid install Plan request");
-    expect(alert.compareDocumentPosition(results) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(alert).toHaveClass("fixed");
     expect(install).toBeEnabled();
     expect(install).toHaveTextContent("Install");
   });

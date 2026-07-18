@@ -8,11 +8,11 @@ import type {
   MarketplaceSkillPlanDto,
 } from "./types";
 
-export function listMarketplaceSkills(query: string, limit = 20): Promise<MarketplaceSkillPageDto> {
+export function listMarketplaceSkills(query: string, offset = 0, limit = 20): Promise<MarketplaceSkillPageDto> {
   const trimmed = query.trim();
   const path = trimmed
-    ? `/marketplace/skills/search?q=${encodeURIComponent(trimmed)}&limit=${limit}`
-    : `/marketplace/skills/popular?limit=${limit}`;
+    ? `/marketplace/skills/search?q=${encodeURIComponent(trimmed)}&limit=${limit}&offset=${offset}`
+    : `/marketplace/skills/popular?limit=${limit}&offset=${offset}`;
   return fetchJson<MarketplaceSkillPageDto>(path);
 }
 
