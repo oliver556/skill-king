@@ -1738,10 +1738,59 @@ Plugin 页面管理安装包；Skill、MCP 等能力页面管理可用能力。P
 6. 权限与安全：审查文件、网络、命令执行、MCP、外部应用和安装脚本权限。
 7. 版本管理：查看当前版本、可用更新、更新说明、版本锁定和回滚。
 8. 卸载与修复：卸载受管文件、检查残留、校验所有权、修复损坏并记录审计。
+9. 完全接管：把 Plugin 完整包纳入 Skill King 版本仓库，并通过目标 Harness 的官方 Plugin 管理能力重新安装和持续管理。
 
 MVP 只实现第 1、3 项的只读能力。V1 / P2 完成其余生命周期管理。
 
-### 29.3 页面模块
+### 29.3 完全接管与 Harness 投放
+
+Skill King 完全接管 Plugin，表示 Skill King 成为 Plugin Package 的唯一受管来源和操作入口；不表示 Codex、Claude Code 等 Harness 直接读取 Skill King 的包目录。
+
+```text
+Skill King 受管 Plugin Package
+  -> Skill King 本地 Marketplace / Harness Adapter
+  -> Harness 官方安装、更新、启停和卸载能力
+  -> Harness 自己的安装记录与运行副本
+  -> Harness 加载 Plugin
+```
+
+- Skill King 在 `<SK_DATA>/plugins/packages/<plugin-id>/<version>/` 保存完整、版本化、不可变的 Plugin Package。
+- Skill King 为支持的 Harness 提供本地 Marketplace 或等价 Adapter，并把受管 Package 暴露为该 Harness 可安装的官方来源。
+- Codex、Claude Code 等 Harness 仍使用自己的安装记录、配置和 Plugin cache。Harness 侧内容属于运行投放副本，不是 Skill King 规范源。
+- 安装、更新、启用、停用和卸载必须调用 Harness 已公开的官方 CLI、API 或稳定配置契约。不得把直接改写 Harness 私有 cache 当作正式安装方式。
+- `hardlink` 不属于 Plugin 投放模式。只有 Harness 官方明确支持目录软链接并直接从该目录加载时，Adapter 才能使用 `symlink`；否则使用官方 Marketplace、原生安装或官方允许的复制方式。
+- 同一个受管 Plugin 可以分别投放到多个 Harness 和 scope。每次投放都创建独立 Plugin Installation，共享同一个受管 Plugin Package。
+- Package 变更后，Skill King 根据 Harness 能力选择官方 `update`、重新安装、启停或卸载动作，而不是统一重复执行安装。
+- Harness 不支持热加载时，操作完成后将 Installation 标记为“重启后生效”，不得宣称当前运行进程已经切换版本。
+
+新 Plugin 的管理链路：
+
+```text
+获取完整 Plugin
+  -> 写入 Skill King Package 版本仓库
+  -> 注册或刷新 Skill King 本地 Marketplace
+  -> 调用目标 Harness 官方安装能力
+  -> 记录 Harness Installation、运行路径和所有权
+```
+
+已有 Plugin 的完全接管链路：
+
+```text
+识别现有来源、版本和安装范围
+  -> 优先从原始可信来源取得同版本完整包
+  -> 原始来源不可用时复制并校验现有完整安装包
+  -> 写入 Skill King Package 版本仓库
+  -> 确认目标 Harness 能从 Skill King 来源识别该 Plugin
+  -> 解除原来源安装
+  -> 通过 Harness 官方能力从 Skill King 来源重新安装
+  -> 成功后切换所有权；失败则恢复原安装
+```
+
+- 接管前不得先删除原安装。
+- 接管成功前，原 Plugin 的来源、版本、scope、启用状态和配置必须可恢复。
+- Codex bundled、系统级 Plugin 或其他不允许替换来源的 Plugin 只能保持“已发现未纳管”，不得伪装成完全接管。
+
+### 29.4 页面模块
 
 - 概览。
 - 组件。
@@ -1752,7 +1801,7 @@ MVP 只实现第 1、3 项的只读能力。V1 / P2 完成其余生命周期管�
 
 主要操作：安装、启用、停用、配置、更新、回滚、卸载和修复。
 
-### 29.4 组件所有权与同名处理
+### 29.5 组件所有权与同名处理
 
 假设存在独立 Skill `a`，同时 Plugin `b` 内也包含 Skill `a`：
 
@@ -1768,16 +1817,19 @@ Plugin: b
 - 两个来源内容 hash 相同，只能标记内容重复，不能合并安装和所有权记录。
 - 两个来源同时对同一 Harness 和作用域生效时，必须显示实际生效来源、覆盖顺序或冲突状态。
 
-### 29.5 生命周期规则
+### 29.6 生命周期规则
 
 - Plugin Component 默认不能单独更新、卸载或永久删除。
 - Plugin 更新、回滚和卸载必须以 Plugin Package 为操作单位，并覆盖其所有受管组件。
+- Plugin 更新先新增不可变 Package 版本，再通过目标 Harness Adapter 切换对应 Installation；不得原地覆盖当前 Package 版本。
+- 停用和卸载先调用 Harness 官方能力移除运行投放和安装状态，再更新 Skill King Installation 记录。
 - 卸载 Plugin 只能删除所有权记录确认属于该 Plugin 的文件、目录和配置投影。
+- 删除某个 Harness 的 Installation 不得删除其他 Harness 仍在使用的 Package。只有 Package 已无 Installation 引用时，才能清理受管版本。
 - 同名独立资产不受 Plugin 卸载影响。
 - 用户可显式选择“复制为独立 Skill”。复制操作将组件写入统一库存并创建新的独立所有权记录。
 - 独立副本不参与原 Plugin Installation 的整体更新和卸载，但可以保存 `pluginId + componentPath`，通过独立 Skill 更新流程继续跟踪对应上游组件。
 
-### 29.6 验收标准
+### 29.7 验收标准
 
 - AC-F17-01：能识别 Plugin manifest、版本、来源、目标 Harness 和组件清单。
 - AC-F17-02：Plugin Component 不会被误记为独立安装资产。
@@ -1787,6 +1839,13 @@ Plugin: b
 - AC-F17-06：卸载 Plugin 不删除同名独立资产或其他 Plugin 的组件。
 - AC-F17-07：同一 Harness 存在多个同名来源时，能显示实际生效来源或冲突。
 - AC-F17-08：Plugin 安装、更新、回滚、卸载和修复均有 Plan、Backup 和 Operation。
+- AC-F17-09：受管 Plugin 通过目标 Harness 的官方 Marketplace、CLI、API 或稳定配置契约完成安装，不直接改写私有 cache 冒充安装。
+- AC-F17-10：Harness 能正常识别并加载由 Skill King 来源安装的 Plugin，且 Skill King 能显示对应 Installation 和实际运行路径。
+- AC-F17-11：已有 Plugin 接管成功后，Package 规范源位于 Skill King，Harness 侧保留自己的安装记录和运行副本。
+- AC-F17-12：已有 Plugin 接管失败时恢复原来源、版本、scope、启用状态和配置，不留下两个同时生效的来源。
+- AC-F17-13：同一 Package 投放到多个 Harness 时，各 Installation 可独立更新、启停和卸载；删除一个 Installation 不影响其他 Harness。
+- AC-F17-14：不支持热加载的 Harness 在 Plugin 变更后明确显示“重启后生效”。
+- AC-F17-15：Plugin 投放不使用 hardlink；symlink 仅在 Harness 官方契约明确支持时使用。
 
 ## 30. 状态模型
 
@@ -2146,6 +2205,8 @@ Plugin: b
 - `source`
 - `manifest`
 - `checksum`
+- `management_state`
+- `canonical_path`
 - `supported_harnesses`
 - `permissions`
 - `risk_status`
@@ -2172,9 +2233,15 @@ Plugin: b
 - `scope`
 - `enabled`
 - `installed_version`
+- `distribution_adapter`
+- `deployment_mode`
+- `marketplace_id`
+- `installation_ref`
 - `target_path`
+- `runtime_path`
 - `ownership_manifest`
 - `config_projection`
+- `requires_restart`
 - `health_status`
 - `installed_at`
 - `updated_at`
