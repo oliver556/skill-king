@@ -77,6 +77,7 @@
 | [Frontend Component Infrastructure Migration Implementation Plan](docs/superpowers/plans/2026-07-14-frontend-component-infrastructure-migration.md) | `docs/superpowers/plans/2026-07-14-frontend-component-infrastructure-migration.md` | 前端组件基础设施迁移的分任务实施与验证计划。 |
 | [Plugin Frontend Implementation Plan](docs/superpowers/plans/2026-07-14-plugin-frontend-implementation.md) | `docs/superpowers/plans/2026-07-14-plugin-frontend-implementation.md` | Plugin 路由、领域模型、详情、商城与设置的前端实施计划。 |
 | [Skill King Plugin UI V11 Implementation Plan](docs/superpowers/plans/2026-07-14-plugin-ui-v11.md) | `docs/superpowers/plans/2026-07-14-plugin-ui-v11.md` | Plugin UI V11 的基线、导航、管理页、商城与视觉验证计划。 |
+| [Codex Plugin Management Implementation Plan](docs/superpowers/plans/2026-07-19-codex-plugin-management.md) | `docs/superpowers/plans/2026-07-19-codex-plugin-management.md` | Codex Plugin 真实扫描、接管、更新、卸载、回滚和前端接入实施计划。 |
 | [Tailwind Utility-First Migration Implementation Plan](docs/superpowers/plans/2026-07-14-tailwind-utility-first-migration.md) | `docs/superpowers/plans/2026-07-14-tailwind-utility-first-migration.md` | Tailwind utility-first 样式迁移的分阶段执行计划。 |
 | [Skill Vertical Slice Implementation Plan](docs/superpowers/plans/2026-07-15-skill-vertical-slice.md) | `docs/superpowers/plans/2026-07-15-skill-vertical-slice.md` | Skill 从后端扫描到前端 Plan UI 的纵向闭环实施计划。 |
 | [Documentation Navigation Center Implementation Plan](docs/superpowers/plans/2026-07-15-documentation-navigation-center.md) | `docs/superpowers/plans/2026-07-15-documentation-navigation-center.md` | 本导航中心的创建、完整性检查与链接验证计划。 |
