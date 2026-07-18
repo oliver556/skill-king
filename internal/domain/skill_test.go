@@ -260,6 +260,7 @@ func TestDomainEnumWireValues(t *testing.T) {
 		{name: "plugin manifest evidence", got: string(SourceEvidencePluginManifest), want: "plugin_manifest"},
 		{name: "manager metadata evidence", got: string(SourceEvidenceManagerMetadata), want: "manager_metadata"},
 		{name: "skill king manifest evidence", got: string(SourceEvidenceSkillKingManifest), want: "skill_king_manifest"},
+		{name: "catalog match evidence", got: string(SourceEvidenceCatalogMatch), want: "catalog_match"},
 		{name: "info diagnostic", got: string(DiagnosticSeverityInfo), want: "info"},
 		{name: "warning diagnostic", got: string(DiagnosticSeverityWarning), want: "warning"},
 		{name: "error diagnostic", got: string(DiagnosticSeverityError), want: "error"},

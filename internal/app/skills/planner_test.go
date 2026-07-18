@@ -199,6 +199,9 @@ func TestCreateCopyPlanAllowsPluginComponentAndPreservesProvenance(t *testing.T)
 	if plan.Kind != domain.PlanKindCopy || !plan.CanApply || !reflect.DeepEqual(plan.Provenance, fixture.asset.Provenance) {
 		t.Fatalf("plan = %#v, want applicable copy preserving provenance", plan)
 	}
+	if plan.OriginPluginID != "plugin-one" {
+		t.Fatalf("plan.OriginPluginID = %q, want plugin-one", plan.OriginPluginID)
+	}
 	if len(plan.Actions) != 1 || plan.Actions[0].Kind != "copy_directory" {
 		t.Fatalf("plan.Actions = %#v, want copy_directory", plan.Actions)
 	}

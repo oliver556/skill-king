@@ -68,6 +68,7 @@ type CatalogItem struct {
 	InstallationStatus InstallationStatus   `json:"installationStatus"`
 	LocalSkillID       string               `json:"localSkillId,omitempty"`
 	LocalSkillState    domain.WorkflowState `json:"localSkillState,omitempty"`
+	SourcePathHint     string               `json:"-"`
 }
 
 type CatalogPage struct {

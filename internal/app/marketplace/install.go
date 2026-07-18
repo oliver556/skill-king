@@ -74,20 +74,26 @@ func (service *Service) CreateInstallIntent(ctx context.Context, itemID string) 
 	if service.install == nil || service.install.planner == nil {
 		return InstallIntentResponse{}, ErrInstallUnavailable
 	}
-	item, err := service.catalog.FindItem(ctx, itemID)
+	item, err := service.findCatalogItem(ctx, itemID)
 	if err != nil {
 		return InstallIntentResponse{}, err
 	}
-	resolved, err := service.resolver.Resolve(ctx, item)
+	resolver, ok := service.resolver.(InstallSourceResolver)
+	if !ok {
+		return InstallIntentResponse{}, ErrInstallUnavailable
+	}
+	resolved, stagedPath, err := resolver.Stage(ctx, item, service.install.paths.PlanDir)
 	if err != nil {
 		return InstallIntentResponse{}, err
 	}
 	identity := marketplaceIdentity(item, resolved)
 	if !identity.Valid() {
+		_ = os.RemoveAll(stagedPath)
 		return InstallIntentResponse{}, fmt.Errorf("%w: invalid resolved identity", ErrInstallSourceChanged)
 	}
-	intent, err := service.install.intents.Create(identity)
+	intent, err := service.install.intents.CreateStaged(identity, stagedPath)
 	if err != nil {
+		_ = os.RemoveAll(stagedPath)
 		return InstallIntentResponse{}, err
 	}
 	installation, found, err := service.install.planner.FindMarketplaceInstallation(appskills.MarketplaceInstallLookup{
@@ -102,38 +108,22 @@ func (service *Service) CreateInstallIntent(ctx context.Context, itemID string) 
 	if found {
 		response.LocalSkillID = installation.SkillID
 		response.LocalSkillState = installation.WorkflowState
+		service.install.intents.Invalidate(intent.ID)
 	}
 	return response, nil
 }
 
-func (service *Service) CreateInstallPlan(ctx context.Context, intentID string, _ InstallPlanRequest) (domain.Plan, error) {
+func (service *Service) CreateInstallPlan(_ context.Context, intentID string, _ InstallPlanRequest) (domain.Plan, error) {
 	if service.install == nil || service.install.planner == nil {
 		return domain.Plan{}, ErrInstallUnavailable
 	}
-	resolver, ok := service.resolver.(InstallSourceResolver)
-	if !ok {
-		return domain.Plan{}, ErrInstallUnavailable
-	}
-	intent, err := service.install.intents.Load(intentID)
+	intent, err := service.install.intents.Take(intentID)
 	if err != nil {
 		return domain.Plan{}, err
 	}
-	item, err := service.catalog.FindItem(ctx, intent.CatalogItemID)
-	if err != nil {
-		return domain.Plan{}, err
-	}
-	resolved, stagedPath, err := resolver.Stage(ctx, item, service.install.paths.PlanDir)
-	if err != nil {
-		return domain.Plan{}, err
-	}
-	identity := marketplaceIdentity(item, resolved)
-	if identity != intent.MarketplaceIdentity {
-		service.install.intents.Invalidate(intent.ID)
-		_ = os.RemoveAll(stagedPath)
-		return domain.Plan{}, ErrInstallSourceChanged
-	}
+	stagedPath := intent.stagedPath
 	plan, err := service.install.planner.CreateMarketplaceInstallPlan(appskills.MarketplaceInstallPlanRequest{
-		StagedPath: stagedPath, Identity: identity,
+		StagedPath: stagedPath, Identity: intent.MarketplaceIdentity,
 		IntentExpiresAt: intent.ExpiresAt,
 	})
 	if err != nil {
@@ -171,28 +161,4 @@ func marketplaceIdentity(item CatalogItem, resolved ResolvedSkill) domain.Market
 		CatalogSource: item.CatalogSource, CatalogItemID: item.ID, Repository: resolved.Repository,
 		Revision: resolved.Revision, SourcePath: resolved.SourcePath, ContentHash: resolved.ContentHash,
 	}
-}
-
-type InstallValidator struct {
-	catalog  CatalogAdapter
-	resolver SourceResolver
-}
-
-func NewInstallValidator(catalog CatalogAdapter, resolver SourceResolver) *InstallValidator {
-	return &InstallValidator{catalog: catalog, resolver: resolver}
-}
-
-func (validator *InstallValidator) ValidateMarketplacePlan(ctx context.Context, identity domain.MarketplaceIdentity) error {
-	item, err := validator.catalog.FindItem(ctx, identity.CatalogItemID)
-	if err != nil {
-		return err
-	}
-	resolved, err := validator.resolver.Resolve(ctx, item)
-	if err != nil {
-		return err
-	}
-	if marketplaceIdentity(item, resolved) != identity {
-		return appskills.ErrApplySourceStale
-	}
-	return nil
 }

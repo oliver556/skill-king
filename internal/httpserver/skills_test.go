@@ -191,6 +191,7 @@ func TestSkillDetailExposesManagedLifecycleState(t *testing.T) {
 		ID:                 "managed-id",
 		Name:               "managed",
 		ManagementState:    domain.ManagementStateManaged,
+		OriginPluginID:     "plugin-one",
 		UpstreamState:      domain.SkillUpstreamTracked,
 		CustomizationState: domain.SkillCustomizationModified,
 		BaseContentHash:    "sha256:base",
@@ -201,7 +202,8 @@ func TestSkillDetailExposesManagedLifecycleState(t *testing.T) {
 	if detail.UpstreamState == nil || *detail.UpstreamState != openapi.Tracked ||
 		detail.CustomizationState == nil || *detail.CustomizationState != openapi.Modified ||
 		detail.BaseContentHash == nil || *detail.BaseContentHash != "sha256:base" ||
-		detail.UpstreamRevision == nil || *detail.UpstreamRevision != "revision-v2" {
+		detail.UpstreamRevision == nil || *detail.UpstreamRevision != "revision-v2" ||
+		detail.OriginPluginId == nil || *detail.OriginPluginId != "plugin-one" {
 		t.Fatalf("detail lifecycle = %#v", detail)
 	}
 }
@@ -450,6 +452,7 @@ func TestPlanRoutesValidateBodiesAndMapPlanningErrors(t *testing.T) {
 		{name: "unknown field", path: candidate.Id + "/plans/adopt", body: `{"other":true}`, wantStatus: 400, wantCode: "invalid_json"},
 		{name: "missing hash", path: candidate.Id + "/plans/adopt", body: `{}`, wantStatus: 400, wantCode: "invalid_request"},
 		{name: "stale hash", path: candidate.Id + "/plans/adopt", body: `{"expectedContentHash":"stale"}`, wantStatus: 422, wantCode: "stale_content"},
+		{name: "removed source field", path: candidate.Id + "/plans/adopt", body: `{"expectedContentHash":` + quoteJSON(t, candidate.ContentHash) + `,"exactSourceUrl":"https://github.com/obra/superpowers"}`, wantStatus: 400, wantCode: "invalid_json"},
 		{name: "missing skill", path: "missing/plans/adopt", body: `{"expectedContentHash":"hash"}`, wantStatus: 404, wantCode: "not_found"},
 		{name: "delete candidate skill", path: candidate.Id + "/plans/delete", body: `{"expectedContentHash":` + quoteJSON(t, candidate.ContentHash) + `}`, wantStatus: 409, wantCode: "plan_conflict"},
 		{

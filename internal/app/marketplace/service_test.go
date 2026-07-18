@@ -8,11 +8,12 @@ import (
 )
 
 type fakeCatalog struct {
-	popular CatalogPage
-	search  CatalogPage
-	item    CatalogItem
-	err     error
-	query   string
+	popular   CatalogPage
+	search    CatalogPage
+	item      CatalogItem
+	err       error
+	query     string
+	findCalls int
 }
 
 func (f *fakeCatalog) Popular(context.Context, PageRequest) (CatalogPage, error) {
@@ -25,6 +26,7 @@ func (f *fakeCatalog) Search(_ context.Context, query string, _ PageRequest) (Ca
 }
 
 func (f *fakeCatalog) FindItem(context.Context, string) (CatalogItem, error) {
+	f.findCalls++
 	return f.item, f.err
 }
 

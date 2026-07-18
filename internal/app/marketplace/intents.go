@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"sync"
 	"time"
 
@@ -22,7 +23,8 @@ var (
 type InstallIntent struct {
 	ID string `json:"id"`
 	domain.MarketplaceIdentity
-	ExpiresAt time.Time `json:"expiresAt"`
+	ExpiresAt  time.Time `json:"expiresAt"`
+	stagedPath string
 }
 
 type IntentStoreOptions struct {
@@ -50,6 +52,10 @@ func NewIntentStore(options IntentStoreOptions) *IntentStore {
 }
 
 func (store *IntentStore) Create(identity domain.MarketplaceIdentity) (InstallIntent, error) {
+	return store.CreateStaged(identity, "")
+}
+
+func (store *IntentStore) CreateStaged(identity domain.MarketplaceIdentity, stagedPath string) (InstallIntent, error) {
 	if !identity.Valid() {
 		return InstallIntent{}, errors.New("invalid marketplace identity")
 	}
@@ -63,6 +69,7 @@ func (store *IntentStore) Create(identity domain.MarketplaceIdentity) (InstallIn
 		ID:                  base64.RawURLEncoding.EncodeToString(random),
 		MarketplaceIdentity: identity,
 		ExpiresAt:           store.now().UTC().Add(installIntentTTL),
+		stagedPath:          stagedPath,
 	}
 	store.intents[intent.ID] = intent
 	return intent, nil
@@ -77,6 +84,22 @@ func (store *IntentStore) Load(id string) (InstallIntent, error) {
 	}
 	if !store.now().Before(intent.ExpiresAt) {
 		delete(store.intents, id)
+		cleanupInstallIntent(intent)
+		return InstallIntent{}, ErrInstallIntentExpired
+	}
+	return intent, nil
+}
+
+func (store *IntentStore) Take(id string) (InstallIntent, error) {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	intent, ok := store.intents[id]
+	if !ok {
+		return InstallIntent{}, ErrInstallIntentNotFound
+	}
+	delete(store.intents, id)
+	if !store.now().Before(intent.ExpiresAt) {
+		cleanupInstallIntent(intent)
 		return InstallIntent{}, ErrInstallIntentExpired
 	}
 	return intent, nil
@@ -85,5 +108,13 @@ func (store *IntentStore) Load(id string) (InstallIntent, error) {
 func (store *IntentStore) Invalidate(id string) {
 	store.mu.Lock()
 	defer store.mu.Unlock()
+	intent := store.intents[id]
 	delete(store.intents, id)
+	cleanupInstallIntent(intent)
+}
+
+func cleanupInstallIntent(intent InstallIntent) {
+	if intent.stagedPath != "" {
+		_ = os.RemoveAll(intent.stagedPath)
+	}
 }

@@ -1321,7 +1321,7 @@ components:
         originPluginId:
           type: string
           minLength: 1
-          description: Owning Plugin ID when managementState is plugin_component.
+          description: Current or historical origin Plugin ID, retained when copied independently.
         contentHash:
           type: string
           minLength: 1
@@ -1484,6 +1484,9 @@ components:
         scannedAt:
           type: string
           format: date-time
+        catalogMatchPending:
+          type: boolean
+          description: True while silent background provenance matching is still running for this snapshot.
         sourceGroups:
           type: array
           items:

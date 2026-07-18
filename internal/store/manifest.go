@@ -24,6 +24,7 @@ type ManagedSkill struct {
 	BaseContentHash    string                         `json:"baseContentHash,omitempty"`
 	UpstreamRevision   string                         `json:"upstreamRevision,omitempty"`
 	Marketplace        *domain.MarketplaceIdentity    `json:"marketplace,omitempty"`
+	OriginPluginID     string                         `json:"originPluginId,omitempty"`
 }
 
 type ManagedBinding struct {

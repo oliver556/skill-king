@@ -37,10 +37,11 @@ type PlanExecutor interface {
 }
 
 type ServiceOptions struct {
-	PlanStore  *store.PlanStore
-	AuditStore *store.AuditStore
-	Executor   PlanExecutor
-	Now        func() time.Time
+	PlanStore      *store.PlanStore
+	AuditStore     *store.AuditStore
+	Executor       PlanExecutor
+	CatalogMatcher CatalogMatcher
+	Now            func() time.Time
 }
 
 type OperationQuery struct {
@@ -57,14 +58,16 @@ type OperationPage struct {
 }
 
 type Service struct {
-	mu         sync.Mutex
-	paths      platform.Paths
-	current    *ScanSnapshot
-	project    *platform.ProjectContext
-	planStore  *store.PlanStore
-	auditStore *store.AuditStore
-	executor   PlanExecutor
-	now        func() time.Time
+	mu                   sync.Mutex
+	paths                platform.Paths
+	current              *ScanSnapshot
+	project              *platform.ProjectContext
+	planStore            *store.PlanStore
+	auditStore           *store.AuditStore
+	executor             PlanExecutor
+	catalogMatcher       CatalogMatcher
+	catalogMatchInFlight string
+	now                  func() time.Time
 }
 
 func NewService(paths platform.Paths) *Service {
@@ -81,11 +84,12 @@ func NewServiceWithOptions(paths platform.Paths, options ServiceOptions) *Servic
 		now = time.Now
 	}
 	return &Service{
-		paths:      paths,
-		planStore:  planStore,
-		auditStore: options.AuditStore,
-		executor:   options.Executor,
-		now:        now,
+		paths:          paths,
+		planStore:      planStore,
+		auditStore:     options.AuditStore,
+		executor:       options.Executor,
+		catalogMatcher: options.CatalogMatcher,
+		now:            now,
 	}
 }
 
@@ -327,7 +331,38 @@ func (service *Service) scanLocked(project *platform.ProjectContext) (ScanSnapsh
 	})
 	service.current = &snapshot
 	service.project = cloneProjectContext(validatedProject)
+	service.startCatalogMatchLocked(&snapshot)
 	return cloneSnapshot(snapshot), nil
+}
+
+func (service *Service) startCatalogMatchLocked(snapshot *ScanSnapshot) {
+	inputs := catalogMatchInputs(*snapshot)
+	if service.catalogMatcher == nil || len(inputs) == 0 || service.catalogMatchInFlight == snapshot.ID {
+		return
+	}
+	baseSnapshotID := snapshot.ID
+	snapshot.CatalogMatchPending = true
+	service.catalogMatchInFlight = baseSnapshotID
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		matches, err := service.catalogMatcher.Match(ctx, inputs)
+
+		service.mu.Lock()
+		defer service.mu.Unlock()
+		if service.catalogMatchInFlight == baseSnapshotID {
+			service.catalogMatchInFlight = ""
+		}
+		if service.current == nil || service.current.ID != baseSnapshotID {
+			return
+		}
+		service.current.CatalogMatchPending = false
+		if err != nil {
+			return
+		}
+		enriched := applyCatalogMatches(*service.current, matches)
+		service.current = &enriched
+	}()
 }
 
 func manifestPolicy(paths platform.Paths, project *platform.ProjectContext) store.ManifestPolicy {
@@ -375,10 +410,11 @@ func pluginOwnershipOptions(paths platform.Paths) PluginOwnershipOptions {
 
 func filterSnapshot(snapshot ScanSnapshot, state domain.WorkflowState) ScanSnapshot {
 	filtered := ScanSnapshot{
-		ID:           snapshot.ID,
-		ScannedAt:    snapshot.ScannedAt,
-		SourceGroups: []SourceGroup{},
-		Diagnostics:  append([]domain.SkillDiagnostic{}, snapshot.Diagnostics...),
+		ID:                  snapshot.ID,
+		ScannedAt:           snapshot.ScannedAt,
+		CatalogMatchPending: snapshot.CatalogMatchPending,
+		SourceGroups:        []SourceGroup{},
+		Diagnostics:         append([]domain.SkillDiagnostic{}, snapshot.Diagnostics...),
 	}
 	for _, group := range snapshot.SourceGroups {
 		skills := []domain.SkillAsset{}
@@ -400,10 +436,11 @@ func filterSnapshot(snapshot ScanSnapshot, state domain.WorkflowState) ScanSnaps
 
 func cloneSnapshot(snapshot ScanSnapshot) ScanSnapshot {
 	cloned := ScanSnapshot{
-		ID:           snapshot.ID,
-		ScannedAt:    snapshot.ScannedAt,
-		SourceGroups: make([]SourceGroup, 0, len(snapshot.SourceGroups)),
-		Diagnostics:  append([]domain.SkillDiagnostic{}, snapshot.Diagnostics...),
+		ID:                  snapshot.ID,
+		ScannedAt:           snapshot.ScannedAt,
+		CatalogMatchPending: snapshot.CatalogMatchPending,
+		SourceGroups:        make([]SourceGroup, 0, len(snapshot.SourceGroups)),
+		Diagnostics:         append([]domain.SkillDiagnostic{}, snapshot.Diagnostics...),
 	}
 	for _, group := range snapshot.SourceGroups {
 		skills := make([]domain.SkillAsset, 0, len(group.Skills))

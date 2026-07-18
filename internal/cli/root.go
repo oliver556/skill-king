@@ -71,10 +71,14 @@ func serveCommand(opts *options) *cobra.Command {
 			marketplaceClient := &http.Client{Timeout: 20 * time.Second}
 			marketplaceCatalog := appmarketplace.NewSkillsShAdapter(marketplaceClient, os.Getenv("SKILL_KING_SKILLS_SH_BASE_URL"))
 			marketplaceResolver := appmarketplace.NewGitHubResolver(marketplaceClient, appmarketplace.GitHubResolverOptions{
-				APIBaseURL: os.Getenv("SKILL_KING_GITHUB_API_BASE_URL"),
+				APIBaseURL: os.Getenv("SKILL_KING_GITHUB_API_BASE_URL"), RepositoryCacheDir: filepath.Join(paths.MarketplaceCacheDir, "repos"),
 			})
-			marketplaceValidator := appmarketplace.NewInstallValidator(marketplaceCatalog, marketplaceResolver)
-			skillService, closeService, err := newSkillServiceWithMarketplaceValidator(paths, marketplaceValidator)
+			catalogMatcher := appmarketplace.NewVerifiedCatalogMatcher(
+				marketplaceCatalog,
+				marketplaceResolver,
+				filepath.Join(paths.MarketplaceCacheDir, "provenance-staging"),
+			)
+			skillService, closeService, err := newSkillService(paths, catalogMatcher)
 			if err != nil {
 				return err
 			}
@@ -127,14 +131,7 @@ func (apply planExecutorFunc) Apply(ctx context.Context, planID string) (appskil
 	return apply(ctx, planID)
 }
 
-func newSkillService(paths platform.Paths) (*appskills.Service, func() error, error) {
-	return newSkillServiceWithMarketplaceValidator(paths, nil)
-}
-
-func newSkillServiceWithMarketplaceValidator(
-	paths platform.Paths,
-	marketplaceValidator appskills.MarketplacePlanValidator,
-) (*appskills.Service, func() error, error) {
+func newSkillService(paths platform.Paths, catalogMatchers ...appskills.CatalogMatcher) (*appskills.Service, func() error, error) {
 	if err := os.MkdirAll(filepath.Dir(paths.DatabaseFile), 0o700); err != nil {
 		return nil, nil, fmt.Errorf("create data directory: %w", err)
 	}
@@ -171,14 +168,18 @@ func newSkillServiceWithMarketplaceValidator(
 			Rescan: func(context.Context) (appskills.ScanSnapshot, error) {
 				return service.Scan(project)
 			},
-			MarketplaceValidator: marketplaceValidator,
 		})
 		return apply.Apply(ctx, planID)
 	})
+	var catalogMatcher appskills.CatalogMatcher
+	if len(catalogMatchers) != 0 {
+		catalogMatcher = catalogMatchers[0]
+	}
 	service = appskills.NewServiceWithOptions(paths, appskills.ServiceOptions{
-		PlanStore:  planStore,
-		AuditStore: auditStore,
-		Executor:   executor,
+		PlanStore:      planStore,
+		AuditStore:     auditStore,
+		Executor:       executor,
+		CatalogMatcher: catalogMatcher,
 	})
 	return service, db.Close, nil
 }

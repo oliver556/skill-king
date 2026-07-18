@@ -27,9 +27,10 @@ func TestScanMergesManifestCanonicalAndDirectDiscovery(t *testing.T) {
 	manifest := store.AssetManifest{
 		SchemaVersion: store.AssetManifestSchemaVersion,
 		Skills: []store.ManagedSkill{{
-			ID:            "managed-1",
-			Name:          "managed-skill",
-			CanonicalPath: canonical,
+			ID:             "managed-1",
+			Name:           "managed-skill",
+			CanonicalPath:  canonical,
+			OriginPluginID: "plugin-one",
 		}},
 		Bindings: []store.ManagedBinding{{
 			Harness:    domain.HarnessCodex,
@@ -60,6 +61,9 @@ func TestScanMergesManifestCanonicalAndDirectDiscovery(t *testing.T) {
 	}
 	if asset.Source.Kind != domain.SkillSourceKindCanonical {
 		t.Fatalf("Source.Kind = %q, want canonical", asset.Source.Kind)
+	}
+	if asset.OriginPluginID != "plugin-one" {
+		t.Fatalf("OriginPluginID = %q, want plugin-one", asset.OriginPluginID)
 	}
 	if len(asset.PhysicalLocations) != 2 {
 		t.Fatalf("physical locations = %d, want canonical directory and Harness symlink", len(asset.PhysicalLocations))
@@ -118,6 +122,16 @@ func TestScanTreatsLegacyManagedRepositorySkillAsTracked(t *testing.T) {
 	}
 	if asset.CustomizationState != domain.SkillCustomizationClean {
 		t.Fatalf("CustomizationState = %q, want clean", asset.CustomizationState)
+	}
+}
+
+func TestManagedCatalogMatchRemainsDetached(t *testing.T) {
+	provenance := domain.SkillProvenance{
+		Kind: domain.ProvenanceKindGitHub, RepositoryID: "github:acme/skills",
+		RepositoryURL: "https://github.com/acme/skills", EvidenceKind: domain.SourceEvidenceCatalogMatch,
+	}
+	if got := managedUpstreamState(store.ManagedSkill{}, provenance); got != domain.SkillUpstreamDetached {
+		t.Fatalf("managedUpstreamState() = %q, want detached", got)
 	}
 }
 

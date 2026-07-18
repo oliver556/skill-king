@@ -99,6 +99,7 @@ func TestAssetManifestProvenanceRoundTripKeepsSchemaV1(t *testing.T) {
 			CustomizationState: domain.SkillCustomizationModified,
 			BaseContentHash:    "sha256:base",
 			UpstreamRevision:   "main",
+			OriginPluginID:     "plugin-one",
 		}},
 		Bindings: []ManagedBinding{},
 	}

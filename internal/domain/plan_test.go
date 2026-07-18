@@ -84,7 +84,10 @@ func TestPlanPersistsMarketplaceIdentityAndOrderedTargets(t *testing.T) {
 		{Harness: HarnessCodex, Scope: ScopeUser},
 		{Harness: HarnessClaudeCode, Scope: ScopeUser},
 	}
-	plan := Plan{Kind: PlanKindMarketplaceInstall, Marketplace: &identity, BindingTargets: targets}
+	plan := Plan{
+		Kind: PlanKindMarketplaceInstall, Marketplace: &identity, BindingTargets: targets,
+		OriginPluginID: "plugin-one",
+	}
 
 	data, err := json.Marshal(plan)
 	if err != nil {
@@ -94,7 +97,7 @@ func TestPlanPersistsMarketplaceIdentityAndOrderedTargets(t *testing.T) {
 	if err := json.Unmarshal(data, &got); err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(got.Marketplace, &identity) || !reflect.DeepEqual(got.BindingTargets, targets) {
+	if !reflect.DeepEqual(got.Marketplace, &identity) || !reflect.DeepEqual(got.BindingTargets, targets) || got.OriginPluginID != "plugin-one" {
 		t.Fatalf("Plan marketplace data = %#v, %#v", got.Marketplace, got.BindingTargets)
 	}
 }

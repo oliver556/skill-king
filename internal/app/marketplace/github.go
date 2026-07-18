@@ -12,10 +12,13 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/oliver556/skill-king/internal/store"
 	"gopkg.in/yaml.v3"
@@ -24,24 +27,67 @@ import (
 const defaultGitHubAPIBaseURL = "https://api.github.com"
 
 type GitHubResolverOptions struct {
-	APIBaseURL       string
-	MaxArchiveBytes  int64
-	MaxExpandedBytes int64
-	MaxEntries       int
-	MaxFiles         int
-	MaxFileBytes     int64
-	MaxTotalBytes    int64
+	APIBaseURL         string
+	MaxArchiveBytes    int64
+	MaxExpandedBytes   int64
+	MaxEntries         int
+	MaxFiles           int
+	MaxFileBytes       int64
+	MaxTotalBytes      int64
+	CloneRepository    GitHubCloneFunc
+	RepositoryCacheDir string
+	SyncRepository     GitHubSyncFunc
 }
 
+type GitHubCloneFunc func(context.Context, string, string) (string, error)
+type GitHubSyncFunc func(context.Context, string, string) (string, error)
+
 type GitHubResolver struct {
-	client           *http.Client
-	apiBaseURL       string
-	maxArchiveBytes  int64
-	maxExpandedBytes int64
-	maxEntries       int
-	maxFiles         int
-	maxFileBytes     int64
-	maxTotalBytes    int64
+	client             *http.Client
+	apiBaseURL         string
+	maxArchiveBytes    int64
+	maxExpandedBytes   int64
+	maxEntries         int
+	maxFiles           int
+	maxFileBytes       int64
+	maxTotalBytes      int64
+	cloneRepository    GitHubCloneFunc
+	repositoryCacheDir string
+	syncRepository     GitHubSyncFunc
+	cacheMu            sync.Mutex
+}
+
+type repositorySyncSessionContextKey struct{}
+
+type repositorySyncSession struct {
+	mu        sync.Mutex
+	revisions map[string]string
+}
+
+func newRepositorySyncSessionContext(ctx context.Context) context.Context {
+	return context.WithValue(ctx, repositorySyncSessionContextKey{}, &repositorySyncSession{
+		revisions: map[string]string{},
+	})
+}
+
+func repositorySyncRevision(ctx context.Context, repository string) string {
+	session, _ := ctx.Value(repositorySyncSessionContextKey{}).(*repositorySyncSession)
+	if session == nil {
+		return ""
+	}
+	session.mu.Lock()
+	defer session.mu.Unlock()
+	return session.revisions[repository]
+}
+
+func rememberRepositorySync(ctx context.Context, repository, revision string) {
+	session, _ := ctx.Value(repositorySyncSessionContextKey{}).(*repositorySyncSession)
+	if session == nil {
+		return
+	}
+	session.mu.Lock()
+	session.revisions[repository] = revision
+	session.mu.Unlock()
 }
 
 type githubRepositoryResponse struct {
@@ -73,15 +119,28 @@ func NewGitHubResolver(client *http.Client, options GitHubResolverOptions) *GitH
 	if baseURL == "" {
 		baseURL = defaultGitHubAPIBaseURL
 	}
-	return &GitHubResolver{
+	resolver := &GitHubResolver{
 		client: client, apiBaseURL: baseURL,
-		maxArchiveBytes:  positiveOr(options.MaxArchiveBytes, 32<<20),
-		maxExpandedBytes: positiveOr(options.MaxExpandedBytes, 128<<20),
-		maxEntries:       int(positiveOr(int64(options.MaxEntries), 10_000)),
-		maxFiles:         int(positiveOr(int64(options.MaxFiles), 256)),
-		maxFileBytes:     positiveOr(options.MaxFileBytes, 4<<20),
-		maxTotalBytes:    positiveOr(options.MaxTotalBytes, 16<<20),
+		maxArchiveBytes:    positiveOr(options.MaxArchiveBytes, 32<<20),
+		maxExpandedBytes:   positiveOr(options.MaxExpandedBytes, 128<<20),
+		maxEntries:         int(positiveOr(int64(options.MaxEntries), 10_000)),
+		maxFiles:           int(positiveOr(int64(options.MaxFiles), 256)),
+		maxFileBytes:       positiveOr(options.MaxFileBytes, 4<<20),
+		maxTotalBytes:      positiveOr(options.MaxTotalBytes, 16<<20),
+		cloneRepository:    options.CloneRepository,
+		repositoryCacheDir: filepath.Clean(options.RepositoryCacheDir),
+		syncRepository:     options.SyncRepository,
 	}
+	if strings.TrimSpace(options.RepositoryCacheDir) == "" {
+		resolver.repositoryCacheDir = ""
+	}
+	if resolver.cloneRepository == nil {
+		resolver.cloneRepository = clonePublicGitHubRepository
+	}
+	if resolver.syncRepository == nil {
+		resolver.syncRepository = syncPublicGitHubRepository
+	}
+	return resolver
 }
 
 func (r *GitHubResolver) Resolve(ctx context.Context, item CatalogItem) (ResolvedSkill, error) {
@@ -93,12 +152,41 @@ func (r *GitHubResolver) Stage(ctx context.Context, item CatalogItem, stagingRoo
 	if !filepath.IsAbs(stagingRoot) {
 		return ResolvedSkill{}, "", fmt.Errorf("staging root must be absolute")
 	}
-	resolved, files, err := r.resolveWithFiles(ctx, item)
+	if err := os.MkdirAll(stagingRoot, 0o700); err != nil {
+		return ResolvedSkill{}, "", fmt.Errorf("create staging root: %w", err)
+	}
+	repository, ok := normalizeGitHubRepository(item.Repository)
+	if !ok {
+		return ResolvedSkill{}, "", fmt.Errorf("invalid GitHub repository %q", item.Repository)
+	}
+	checkoutPath, err := os.MkdirTemp(stagingRoot, ".marketplace-checkout-")
+	if err != nil {
+		return ResolvedSkill{}, "", fmt.Errorf("create GitHub checkout path: %w", err)
+	}
+	if err := os.Remove(checkoutPath); err != nil {
+		return ResolvedSkill{}, "", fmt.Errorf("prepare GitHub checkout path: %w", err)
+	}
+	defer func() { _ = os.RemoveAll(checkoutPath) }()
+	revision, err := r.materializeRepository(ctx, repository, checkoutPath)
 	if err != nil {
 		return ResolvedSkill{}, "", err
 	}
-	if err := os.MkdirAll(stagingRoot, 0o700); err != nil {
-		return ResolvedSkill{}, "", fmt.Errorf("create staging root: %w", err)
+	if !validRevision(revision) {
+		return ResolvedSkill{}, "", fmt.Errorf("GitHub clone returned invalid immutable revision")
+	}
+	members, err := r.readCheckoutMembers(checkoutPath)
+	if err != nil {
+		return ResolvedSkill{}, "", err
+	}
+	resolved, files, err := r.resolveArchive(
+		repository,
+		revision,
+		strings.TrimSpace(item.SkillID),
+		strings.TrimSpace(item.SourcePathHint),
+		members,
+	)
+	if err != nil {
+		return ResolvedSkill{}, "", err
 	}
 	stagedPath, err := os.MkdirTemp(stagingRoot, ".marketplace-skill-")
 	if err != nil {
@@ -131,6 +219,200 @@ func (r *GitHubResolver) Stage(ctx context.Context, item CatalogItem, stagingRoo
 	return resolved, stagedPath, nil
 }
 
+func (r *GitHubResolver) materializeRepository(ctx context.Context, repository, destination string) (string, error) {
+	if r.repositoryCacheDir == "" {
+		return r.cloneRepository(ctx, repository, destination)
+	}
+	r.cacheMu.Lock()
+	defer r.cacheMu.Unlock()
+	if err := os.MkdirAll(r.repositoryCacheDir, 0o700); err != nil {
+		return "", fmt.Errorf("create GitHub repository cache: %w", err)
+	}
+	cachePath := filepath.Join(r.repositoryCacheDir, repositoryCacheKey(repository))
+	revision := repositorySyncRevision(ctx, repository)
+	if revision == "" {
+		var err error
+		revision, err = r.syncRepository(ctx, repository, cachePath)
+		if err != nil {
+			return "", err
+		}
+		rememberRepositorySync(ctx, repository, revision)
+	}
+	if err := copyCachedRepository(cachePath, destination); err != nil {
+		return "", fmt.Errorf("materialize cached GitHub repository: %w", err)
+	}
+	return revision, nil
+}
+
+func repositoryCacheKey(repository string) string {
+	hash := sha256.Sum256([]byte(repository))
+	return hex.EncodeToString(hash[:8])
+}
+
+func syncPublicGitHubRepository(ctx context.Context, repository, cachePath string) (string, error) {
+	if _, err := os.Stat(filepath.Join(cachePath, ".git")); err == nil {
+		fetchCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		command := exec.CommandContext(fetchCtx, "git", "-c", "credential.helper=", "-C", cachePath, "fetch", "--depth", "1", "--no-tags", "origin")
+		command.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+		if _, fetchErr := command.CombinedOutput(); fetchErr == nil {
+			revision, resolveErr := gitOutput(fetchCtx, cachePath, "rev-parse", "FETCH_HEAD")
+			if resolveErr != nil {
+				return "", resolveErr
+			}
+			if output, resetErr := exec.CommandContext(fetchCtx, "git", "-C", cachePath, "reset", "--hard", "--quiet", revision).CombinedOutput(); resetErr != nil {
+				return "", fmt.Errorf("reset cached GitHub repository: %w: %s", resetErr, strings.TrimSpace(string(output)))
+			}
+			if output, cleanErr := exec.CommandContext(fetchCtx, "git", "-C", cachePath, "clean", "-ffd", "--quiet").CombinedOutput(); cleanErr != nil {
+				return "", fmt.Errorf("clean cached GitHub repository: %w: %s", cleanErr, strings.TrimSpace(string(output)))
+			}
+			return revision, nil
+		}
+		_ = os.RemoveAll(cachePath)
+	}
+	if err := os.MkdirAll(filepath.Dir(cachePath), 0o700); err != nil {
+		return "", err
+	}
+	return clonePublicGitHubRepository(ctx, repository, cachePath)
+}
+
+func gitOutput(ctx context.Context, repositoryPath string, args ...string) (string, error) {
+	commandArgs := append([]string{"-C", repositoryPath}, args...)
+	output, err := exec.CommandContext(ctx, "git", commandArgs...).CombinedOutput()
+	if err != nil {
+		return "", fmt.Errorf("inspect cached GitHub repository: %w: %s", err, strings.TrimSpace(string(output)))
+	}
+	return strings.TrimSpace(string(output)), nil
+}
+
+func copyCachedRepository(source, destination string) error {
+	return filepath.WalkDir(source, func(current string, entry os.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		relative, err := filepath.Rel(source, current)
+		if err != nil {
+			return err
+		}
+		if relative == "." {
+			return os.MkdirAll(destination, 0o700)
+		}
+		if relative == ".git" {
+			return filepath.SkipDir
+		}
+		target := filepath.Join(destination, relative)
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		switch {
+		case entry.IsDir():
+			return os.MkdirAll(target, 0o700)
+		case info.Mode().IsRegular():
+			return copyCachedFile(current, target, info.Mode().Perm())
+		case info.Mode()&os.ModeSymlink != 0:
+			link, err := os.Readlink(current)
+			if err != nil {
+				return err
+			}
+			return os.Symlink(link, target)
+		default:
+			return fmt.Errorf("unsupported cached repository entry: %s", relative)
+		}
+	})
+}
+
+func copyCachedFile(source, target string, mode os.FileMode) error {
+	input, err := os.Open(source)
+	if err != nil {
+		return err
+	}
+	defer input.Close()
+	output, err := os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(output, input); err != nil {
+		_ = output.Close()
+		return err
+	}
+	return output.Close()
+}
+
+func clonePublicGitHubRepository(ctx context.Context, repository, destination string) (string, error) {
+	cloneCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	command := exec.CommandContext(
+		cloneCtx,
+		"git", "-c", "credential.helper=", "clone", "--depth", "1", "--no-tags", "--single-branch", "--quiet",
+		"https://github.com/"+repository+".git", destination,
+	)
+	command.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	if output, err := command.CombinedOutput(); err != nil {
+		return "", fmt.Errorf("clone public GitHub repository: %w: %s", err, strings.TrimSpace(string(output)))
+	}
+	output, err := exec.CommandContext(cloneCtx, "git", "-C", destination, "rev-parse", "HEAD").Output()
+	if err != nil {
+		return "", fmt.Errorf("resolve cloned GitHub revision: %w", err)
+	}
+	return strings.TrimSpace(string(output)), nil
+}
+
+func (r *GitHubResolver) readCheckoutMembers(root string) ([]archiveMember, error) {
+	members := make([]archiveMember, 0)
+	var expanded int64
+	err := filepath.WalkDir(root, func(current string, entry os.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		relative, err := filepath.Rel(root, current)
+		if err != nil {
+			return err
+		}
+		if relative == "." {
+			return nil
+		}
+		relative = filepath.ToSlash(relative)
+		if relative == ".git" {
+			return filepath.SkipDir
+		}
+		if len(members) >= r.maxEntries {
+			return fmt.Errorf("GitHub checkout exceeds entry limit")
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		member := archiveMember{path: relative, size: info.Size()}
+		switch {
+		case entry.IsDir():
+			member.typeflag = tar.TypeDir
+		case info.Mode().IsRegular():
+			member.typeflag = tar.TypeReg
+			if info.Size() < 0 || info.Size() > r.maxExpandedBytes-expanded {
+				return fmt.Errorf("GitHub checkout exceeds expanded size limit")
+			}
+			expanded += info.Size()
+			if info.Size() <= r.maxFileBytes {
+				member.body, err = os.ReadFile(current)
+				if err != nil {
+					return err
+				}
+			}
+		case info.Mode()&os.ModeSymlink != 0:
+			member.typeflag = tar.TypeSymlink
+		default:
+			member.typeflag = tar.TypeFifo
+		}
+		members = append(members, member)
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("read GitHub checkout: %w", err)
+	}
+	return members, nil
+}
+
 func (r *GitHubResolver) resolveWithFiles(ctx context.Context, item CatalogItem) (ResolvedSkill, []archiveMember, error) {
 	repository, ok := normalizeGitHubRepository(item.Repository)
 	if !ok {
@@ -154,7 +436,13 @@ func (r *GitHubResolver) resolveWithFiles(ctx context.Context, item CatalogItem)
 	if err != nil {
 		return ResolvedSkill{}, nil, err
 	}
-	return r.resolveArchive(repository, commit.SHA, strings.TrimSpace(item.SkillID), members)
+	return r.resolveArchive(
+		repository,
+		commit.SHA,
+		strings.TrimSpace(item.SkillID),
+		strings.TrimSpace(item.SourcePathHint),
+		members,
+	)
 }
 
 func (r *GitHubResolver) getJSON(ctx context.Context, requestPath, operation string, target any) error {
@@ -248,7 +536,13 @@ func (r *GitHubResolver) request(ctx context.Context, requestPath string) (*http
 	return request, nil
 }
 
-func (r *GitHubResolver) resolveArchive(repository, revision, skillID string, members []archiveMember) (ResolvedSkill, []archiveMember, error) {
+func (r *GitHubResolver) resolveArchive(
+	repository string,
+	revision string,
+	skillID string,
+	sourcePathHint string,
+	members []archiveMember,
+) (ResolvedSkill, []archiveMember, error) {
 	if skillID == "" {
 		return ResolvedSkill{}, nil, fmt.Errorf("skill ID is required")
 	}
@@ -268,10 +562,20 @@ func (r *GitHubResolver) resolveArchive(repository, revision, skillID string, me
 		}
 		candidates = append(candidates, candidate{directory: path.Dir(member.path), frontmatter: frontmatter, document: string(member.body)})
 	}
-	exact := filterCandidates(candidates, func(value candidate) bool { return path.Base(value.directory) == skillID })
-	selected := exact
-	if len(selected) == 0 {
-		selected = filterCandidates(candidates, func(value candidate) bool { return value.frontmatter.Name == skillID })
+	selected := []candidate{}
+	if sourcePathHint != "" {
+		if !validSkillsShSourcePath(sourcePathHint, skillID) {
+			return ResolvedSkill{}, nil, fmt.Errorf("invalid exact Skill path %q", sourcePathHint)
+		}
+		selected = filterCandidates(candidates, func(value candidate) bool { return value.directory == sourcePathHint })
+		if len(selected) != 1 || selected[0].frontmatter.Name != skillID {
+			return ResolvedSkill{}, nil, fmt.Errorf("exact Skill path %q does not contain declared Skill %q", sourcePathHint, skillID)
+		}
+	} else {
+		selected = filterCandidates(candidates, func(value candidate) bool { return path.Base(value.directory) == skillID })
+		if len(selected) == 0 {
+			selected = filterCandidates(candidates, func(value candidate) bool { return value.frontmatter.Name == skillID })
+		}
 	}
 	if len(selected) == 0 {
 		return ResolvedSkill{}, nil, fmt.Errorf("Skill %q not found in GitHub repository", skillID)

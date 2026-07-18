@@ -53,6 +53,7 @@ type PlanRequest struct {
 	DocumentRaw         string
 	UpdateStrategy      domain.SkillUpdateStrategy
 	provenance          domain.SkillProvenance
+	originPluginID      string
 }
 
 func CreatePlan(options PlanOptions, request PlanRequest) (domain.Plan, error) {
@@ -397,6 +398,7 @@ func createCopyPlan(options PlanOptions, request PlanRequest, asset domain.Skill
 		return domain.Plan{}, err
 	}
 	request.provenance = asset.Provenance
+	request.originPluginID = asset.Source.PluginID
 	plan, err := newDraftPlan(options, request, sourcePath, targetPath, []string{"creates an independently managed copy of a Plugin Component"}, conflicts, []domain.PlanAction{action})
 	if err != nil {
 		return domain.Plan{}, err
@@ -1003,6 +1005,7 @@ func newDraftPlan(
 		Scope:               request.Scope,
 		ProjectContext:      projectContext,
 		Provenance:          request.provenance,
+		OriginPluginID:      request.originPluginID,
 		SourcePath:          sourcePath,
 		TargetPath:          targetPath,
 		ExpectedContentHash: request.ExpectedContentHash,

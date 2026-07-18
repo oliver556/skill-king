@@ -29,10 +29,11 @@ type SourceGroup struct {
 type SkillSourceGroup = SourceGroup
 
 type ScanSnapshot struct {
-	ID           string                   `json:"id"`
-	ScannedAt    time.Time                `json:"scannedAt"`
-	SourceGroups []SourceGroup            `json:"sourceGroups"`
-	Diagnostics  []domain.SkillDiagnostic `json:"diagnostics"`
+	ID                  string                   `json:"id"`
+	ScannedAt           time.Time                `json:"scannedAt"`
+	CatalogMatchPending bool                     `json:"catalogMatchPending"`
+	SourceGroups        []SourceGroup            `json:"sourceGroups"`
+	Diagnostics         []domain.SkillDiagnostic `json:"diagnostics"`
 }
 
 func Scan(options ScanOptions) ScanSnapshot {

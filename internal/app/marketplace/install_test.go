@@ -35,13 +35,15 @@ func (planner *fakeInstallPlanner) FindMarketplaceInstallation(lookup appskills.
 }
 
 type fakeInstallResolver struct {
-	resolved   ResolvedSkill
-	stagedPath string
-	err        error
-	stageCalls int
+	resolved     ResolvedSkill
+	stagedPath   string
+	err          error
+	resolveCalls int
+	stageCalls   int
 }
 
 func (resolver *fakeInstallResolver) Resolve(context.Context, CatalogItem) (ResolvedSkill, error) {
+	resolver.resolveCalls++
 	return resolver.resolved, resolver.err
 }
 
@@ -81,9 +83,12 @@ func TestServiceCreatesFreshInstallIntentWithoutHarnessTargets(t *testing.T) {
 	if response.Intent.CatalogItemID != item.ID || response.Intent.ExpiresAt != now.Add(15*time.Minute) {
 		t.Fatalf("response = %#v", response)
 	}
+	if resolver.stageCalls != 1 || resolver.resolveCalls != 0 {
+		t.Fatalf("resolver calls after Intent = stage %d, resolve %d; want stage 1, resolve 0", resolver.stageCalls, resolver.resolveCalls)
+	}
 }
 
-func TestServiceRevalidatesIntentAndStagesPlan(t *testing.T) {
+func TestServiceStagesOnceAndReusesIntentArtifactForPlan(t *testing.T) {
 	now := time.Date(2026, time.July, 17, 10, 0, 0, 0, time.UTC)
 	item := CatalogItem{ID: "skillssh:acme/skills:reviewer", CatalogSource: "skills.sh", Repository: "acme/skills", SkillID: "reviewer"}
 	resolved := ResolvedSkill{
@@ -93,8 +98,9 @@ func TestServiceRevalidatesIntentAndStagesPlan(t *testing.T) {
 	planner := &fakeInstallPlanner{plan: domain.Plan{ID: "plan-1", Kind: domain.PlanKindMarketplaceInstall}}
 	resolver := &fakeInstallResolver{resolved: resolved}
 	paths := platform.Paths{HomeDir: t.TempDir(), PlanDir: filepath.Join(t.TempDir(), "plans")}
+	catalog := &fakeCatalog{item: item}
 	service := NewServiceWithInstall(
-		&fakeCatalog{item: item}, resolver, NewCache(t.TempDir()),
+		catalog, resolver, NewCache(t.TempDir()),
 		InstallServiceOptions{Paths: paths, Planner: planner, Registry: harness.NewRegistry(), Intents: NewIntentStore(IntentStoreOptions{Now: func() time.Time { return now }})},
 	)
 	intent, err := service.CreateInstallIntent(context.Background(), item.ID)
@@ -105,8 +111,11 @@ func TestServiceRevalidatesIntentAndStagesPlan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if plan.ID != "plan-1" || resolver.stageCalls != 1 {
-		t.Fatalf("plan = %#v, stageCalls = %d", plan, resolver.stageCalls)
+	if plan.ID != "plan-1" || resolver.stageCalls != 1 || resolver.resolveCalls != 0 {
+		t.Fatalf("plan = %#v, resolver calls = stage %d, resolve %d", plan, resolver.stageCalls, resolver.resolveCalls)
+	}
+	if catalog.findCalls != 1 {
+		t.Fatalf("catalog FindItem calls = %d, want 1 across Intent and Plan", catalog.findCalls)
 	}
 	if planner.request.Identity != intent.Intent.MarketplaceIdentity || planner.request.StagedPath != resolver.stagedPath ||
 		planner.request.IntentExpiresAt != intent.Intent.ExpiresAt {
@@ -114,13 +123,81 @@ func TestServiceRevalidatesIntentAndStagesPlan(t *testing.T) {
 	}
 }
 
-func TestServiceInvalidatesIntentAndRemovesStageWhenSourceChanges(t *testing.T) {
+func TestServiceReusesCachedCatalogItemAcrossInstallAttempts(t *testing.T) {
+	item := CatalogItem{ID: "skillssh:acme/skills:reviewer", CatalogSource: "skills.sh", Repository: "acme/skills", SkillID: "reviewer", SourcePathHint: "skills/reviewer"}
+	resolved := ResolvedSkill{
+		Repository: item.Repository, Revision: strings.Repeat("a", 40), SourcePath: item.SourcePathHint,
+		ContentHash: "sha256:" + strings.Repeat("b", 64), ResolutionStatus: ResolutionResolved,
+	}
+	catalog := &fakeCatalog{item: item}
+	resolver := &fakeInstallResolver{resolved: resolved}
+	intents := NewIntentStore(IntentStoreOptions{})
+	service := NewServiceWithInstall(
+		catalog, resolver, NewCache(t.TempDir()),
+		InstallServiceOptions{
+			Paths:   platform.Paths{HomeDir: t.TempDir(), PlanDir: filepath.Join(t.TempDir(), "plans")},
+			Planner: &fakeInstallPlanner{}, Registry: harness.NewRegistry(), Intents: intents,
+		},
+	)
+
+	first, err := service.CreateInstallIntent(context.Background(), item.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	intents.Invalidate(first.Intent.ID)
+	second, err := service.CreateInstallIntent(context.Background(), item.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	intents.Invalidate(second.Intent.ID)
+	if catalog.findCalls != 1 {
+		t.Fatalf("catalog FindItem calls = %d, want 1", catalog.findCalls)
+	}
+}
+
+func TestServiceCleansStagingWhenIntentFindsExistingInstallation(t *testing.T) {
+	item := CatalogItem{ID: "skillssh:acme/skills:reviewer", CatalogSource: "skills.sh", Repository: "acme/skills", SkillID: "reviewer"}
+	resolved := ResolvedSkill{
+		Repository: item.Repository, Revision: strings.Repeat("a", 40), SourcePath: "skills/reviewer",
+		ContentHash: "sha256:" + strings.Repeat("b", 64), ResolutionStatus: ResolutionResolved,
+	}
+	resolver := &fakeInstallResolver{resolved: resolved}
+	intents := NewIntentStore(IntentStoreOptions{})
+	service := NewServiceWithInstall(
+		&fakeCatalog{item: item}, resolver, NewCache(t.TempDir()),
+		InstallServiceOptions{
+			Paths: platform.Paths{HomeDir: t.TempDir(), PlanDir: filepath.Join(t.TempDir(), "plans")},
+			Planner: &fakeInstallPlanner{
+				installation: appskills.MarketplaceInstallation{SkillID: "local-reviewer", WorkflowState: domain.WorkflowStateInUse},
+				found:        true,
+			},
+			Registry: harness.NewRegistry(), Intents: intents,
+		},
+	)
+
+	response, err := service.CreateInstallIntent(context.Background(), item.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if response.LocalSkillID != "local-reviewer" {
+		t.Fatalf("response = %#v", response)
+	}
+	if _, err := intents.Load(response.Intent.ID); !errors.Is(err, ErrInstallIntentNotFound) {
+		t.Fatalf("Load() error = %v, want invalidated Intent", err)
+	}
+	if _, err := os.Stat(resolver.stagedPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("staging Stat() error = %v", err)
+	}
+}
+
+func TestServiceExpiresIntentAndRemovesItsStagedArtifact(t *testing.T) {
 	now := time.Date(2026, time.July, 17, 10, 0, 0, 0, time.UTC)
+	clock := now
 	item := CatalogItem{ID: "skillssh:acme/skills:reviewer", CatalogSource: "skills.sh", Repository: "acme/skills", SkillID: "reviewer"}
 	resolved := ResolvedSkill{Repository: item.Repository, Revision: strings.Repeat("a", 40), SourcePath: "skills/reviewer", ContentHash: "sha256:" + strings.Repeat("b", 64)}
 	resolver := &fakeInstallResolver{resolved: resolved}
 	paths := platform.Paths{HomeDir: t.TempDir(), PlanDir: filepath.Join(t.TempDir(), "plans")}
-	intents := NewIntentStore(IntentStoreOptions{Now: func() time.Time { return now }})
+	intents := NewIntentStore(IntentStoreOptions{Now: func() time.Time { return clock }})
 	service := NewServiceWithInstall(&fakeCatalog{item: item}, resolver, NewCache(t.TempDir()), InstallServiceOptions{
 		Paths: paths, Planner: &fakeInstallPlanner{}, Registry: harness.NewRegistry(), Intents: intents,
 	})
@@ -128,9 +205,9 @@ func TestServiceInvalidatesIntentAndRemovesStageWhenSourceChanges(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	resolver.resolved.Revision = strings.Repeat("c", 40)
+	clock = now.Add(16 * time.Minute)
 
-	if _, err := service.CreateInstallPlan(context.Background(), response.Intent.ID, InstallPlanRequest{}); !errors.Is(err, ErrInstallSourceChanged) {
+	if _, err := service.CreateInstallPlan(context.Background(), response.Intent.ID, InstallPlanRequest{}); !errors.Is(err, ErrInstallIntentExpired) {
 		t.Fatalf("CreateInstallPlan() error = %v", err)
 	}
 	if _, err := intents.Load(response.Intent.ID); !errors.Is(err, ErrInstallIntentNotFound) {

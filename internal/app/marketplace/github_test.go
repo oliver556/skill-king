@@ -91,6 +91,32 @@ func TestGitHubResolverRejectsAmbiguousSkills(t *testing.T) {
 	}
 }
 
+func TestGitHubResolverUsesExactSourcePathHint(t *testing.T) {
+	archive := buildTarGz(t,
+		archiveEntry{name: "repo-deadbeef/skills/azure-ai/SKILL.md", body: "---\nname: azure-ai\n---\nroot copy\n", typeflag: tar.TypeReg},
+		archiveEntry{name: "repo-deadbeef/.github/plugins/azure-skills/skills/azure-ai/SKILL.md", body: "---\nname: azure-ai\n---\nplugin copy\n", typeflag: tar.TypeReg},
+		archiveEntry{name: "repo-deadbeef/.github/plugins/azure-skills/skills/azure-ai/references/guide.md", body: "guide\n", typeflag: tar.TypeReg},
+	)
+	server := githubFixtureServer(t, archive, false)
+	defer server.Close()
+	resolver := NewGitHubResolver(server.Client(), GitHubResolverOptions{APIBaseURL: server.URL})
+
+	resolved, err := resolver.Resolve(context.Background(), CatalogItem{
+		Repository:     "mode-io/skills",
+		SkillID:        "azure-ai",
+		SourcePathHint: ".github/plugins/azure-skills/skills/azure-ai",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resolved.SourcePath != ".github/plugins/azure-skills/skills/azure-ai" {
+		t.Fatalf("SourcePath = %q", resolved.SourcePath)
+	}
+	if len(resolved.Files) != 2 || resolved.Files[1].Path != "references/guide.md" {
+		t.Fatalf("Files = %#v", resolved.Files)
+	}
+}
+
 func TestGitHubResolverRejectsPrivateRepository(t *testing.T) {
 	server := githubFixtureServer(t, nil, true)
 	defer server.Close()
@@ -167,15 +193,13 @@ func TestGitHubResolverContentHashIsDeterministicAcrossArchiveOrder(t *testing.T
 }
 
 func TestGitHubResolverStagesOnlyValidatedSkillDirectory(t *testing.T) {
-	archive := buildTarGz(t,
-		archiveEntry{name: "repo-deadbeef/README.md", body: "not selected", typeflag: tar.TypeReg},
-		archiveEntry{name: "repo-deadbeef/skills/mode-switch/SKILL.md", body: "---\nname: mode-switch\n---\nBody\n", typeflag: tar.TypeReg},
-		archiveEntry{name: "repo-deadbeef/skills/mode-switch/references/guide.md", body: "Guide\n", typeflag: tar.TypeReg},
-		archiveEntry{name: "repo-deadbeef/skills/other/SKILL.md", body: "---\nname: other\n---\n", typeflag: tar.TypeReg},
-	)
-	server := githubFixtureServer(t, archive, false)
-	defer server.Close()
-	resolver := NewGitHubResolver(server.Client(), GitHubResolverOptions{APIBaseURL: server.URL})
+	resolver := NewGitHubResolver(nil, GitHubResolverOptions{CloneRepository: func(_ context.Context, _, destination string) (string, error) {
+		writeCheckoutFile(t, destination, "README.md", "not selected")
+		writeCheckoutFile(t, destination, "skills/mode-switch/SKILL.md", "---\nname: mode-switch\n---\nBody\n")
+		writeCheckoutFile(t, destination, "skills/mode-switch/references/guide.md", "Guide\n")
+		writeCheckoutFile(t, destination, "skills/other/SKILL.md", "---\nname: other\n---\n")
+		return "deadbeef", nil
+	}})
 	root := t.TempDir()
 
 	resolved, stagedPath, err := resolver.Stage(context.Background(), CatalogItem{
@@ -198,14 +222,121 @@ func TestGitHubResolverStagesOnlyValidatedSkillDirectory(t *testing.T) {
 	}
 }
 
-func TestGitHubResolverRemovesFailedStage(t *testing.T) {
-	archive := buildTarGz(t,
-		archiveEntry{name: "repo-deadbeef/skills/safe/SKILL.md", body: "---\nname: safe\n---\n", typeflag: tar.TypeReg},
-		archiveEntry{name: "repo-deadbeef/skills/safe/link", body: "../../outside", typeflag: tar.TypeSymlink},
-	)
-	server := githubFixtureServer(t, archive, false)
+func TestGitHubResolverStageUsesSingleShallowCloneSnapshot(t *testing.T) {
+	apiCalls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		apiCalls++
+		http.Error(w, "API must not run during Stage", http.StatusInternalServerError)
+	}))
 	defer server.Close()
-	resolver := NewGitHubResolver(server.Client(), GitHubResolverOptions{APIBaseURL: server.URL})
+	cloneCalls := 0
+	resolver := NewGitHubResolver(server.Client(), GitHubResolverOptions{
+		APIBaseURL: server.URL,
+		CloneRepository: func(_ context.Context, repository, destination string) (string, error) {
+			cloneCalls++
+			if repository != "mode-io/skills" {
+				t.Fatalf("repository = %q", repository)
+			}
+			writeCheckoutFile(t, destination, "skills/mode-switch/SKILL.md", "---\nname: mode-switch\ndescription: Switch modes.\n---\nBody\n")
+			writeCheckoutFile(t, destination, "skills/mode-switch/references/guide.md", "Guide\n")
+			writeCheckoutFile(t, destination, "skills/other/SKILL.md", "---\nname: other\n---\n")
+			return "deadbeef", nil
+		},
+	})
+
+	resolved, stagedPath, err := resolver.Stage(context.Background(), CatalogItem{
+		Repository: "mode-io/skills", SkillID: "mode-switch", SourcePathHint: "skills/mode-switch",
+	}, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cloneCalls != 1 || apiCalls != 0 {
+		t.Fatalf("clone calls = %d, API calls = %d", cloneCalls, apiCalls)
+	}
+	if resolved.Revision != "deadbeef" || resolved.SourcePath != "skills/mode-switch" {
+		t.Fatalf("resolved = %#v", resolved)
+	}
+	if got, err := os.ReadFile(filepath.Join(stagedPath, "references", "guide.md")); err != nil || string(got) != "Guide\n" {
+		t.Fatalf("guide = %q, %v", got, err)
+	}
+}
+
+func TestGitHubResolverStageRefreshesAndReusesRepositoryCache(t *testing.T) {
+	cacheRoot := t.TempDir()
+	syncCalls := 0
+	resolver := NewGitHubResolver(nil, GitHubResolverOptions{
+		RepositoryCacheDir: cacheRoot,
+		SyncRepository: func(_ context.Context, repository, cachePath string) (string, error) {
+			syncCalls++
+			if repository != "mode-io/skills" {
+				t.Fatalf("repository = %q", repository)
+			}
+			writeCheckoutFile(t, cachePath, "skills/mode-switch/SKILL.md", "---\nname: mode-switch\n---\nBody\n")
+			return "deadbeef", nil
+		},
+	})
+	item := CatalogItem{Repository: "mode-io/skills", SkillID: "mode-switch", SourcePathHint: "skills/mode-switch"}
+	for range 2 {
+		_, stagedPath, err := resolver.Stage(context.Background(), item, t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(filepath.Join(stagedPath, "SKILL.md")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if syncCalls != 2 {
+		t.Fatalf("sync calls = %d, want one refresh per install", syncCalls)
+	}
+	entries, err := os.ReadDir(cacheRoot)
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("cache entries = %#v, %v", entries, err)
+	}
+}
+
+func TestGitHubResolverSyncsRepositoryOnceWithinCatalogMatchBatch(t *testing.T) {
+	cacheRoot := t.TempDir()
+	syncCalls := 0
+	resolver := NewGitHubResolver(nil, GitHubResolverOptions{
+		RepositoryCacheDir: cacheRoot,
+		SyncRepository: func(_ context.Context, _ string, cachePath string) (string, error) {
+			syncCalls++
+			writeCheckoutFile(t, cachePath, "skills/one/SKILL.md", "---\nname: one\n---\n")
+			writeCheckoutFile(t, cachePath, "skills/two/SKILL.md", "---\nname: two\n---\n")
+			return strings.Repeat("a", 40), nil
+		},
+	})
+	ctx := newRepositorySyncSessionContext(context.Background())
+	for _, name := range []string{"one", "two"} {
+		if _, _, err := resolver.Stage(ctx, CatalogItem{Repository: "acme/skills", SkillID: name}, t.TempDir()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if syncCalls != 1 {
+		t.Fatalf("sync calls = %d, want one per catalog match batch", syncCalls)
+	}
+}
+
+func writeCheckoutFile(t *testing.T, root, relative, body string) {
+	t.Helper()
+	target := filepath.Join(root, filepath.FromSlash(relative))
+	if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(target, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestGitHubResolverRemovesFailedStage(t *testing.T) {
+	resolver := NewGitHubResolver(nil, GitHubResolverOptions{CloneRepository: func(_ context.Context, _, destination string) (string, error) {
+		writeCheckoutFile(t, destination, "skills/safe/SKILL.md", "---\nname: safe\n---\n")
+		link := filepath.Join(destination, "skills", "safe", "link")
+		if err := os.Symlink("../../outside", link); err != nil {
+			t.Fatal(err)
+		}
+		return "deadbeef", nil
+	}})
 	root := t.TempDir()
 
 	if _, _, err := resolver.Stage(context.Background(), CatalogItem{Repository: "mode-io/skills", SkillID: "safe"}, root); err == nil {

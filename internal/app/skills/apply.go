@@ -2,6 +2,7 @@ package skills
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -42,12 +43,7 @@ type ApplyOptions struct {
 	Rescan               func(context.Context) (ScanSnapshot, error)
 	CopyAdoptDirectory   func(sourcePath, targetPath string) error
 	CreateBindingSymlink func(sourcePath, targetPath string) error
-	MarketplaceValidator MarketplacePlanValidator
 	Now                  func() time.Time
-}
-
-type MarketplacePlanValidator interface {
-	ValidateMarketplacePlan(context.Context, domain.MarketplaceIdentity) error
 }
 
 type PlanApplyResult struct {
@@ -88,7 +84,7 @@ func ApplyPlan(ctx context.Context, options ApplyOptions, planID string) (PlanAp
 		}
 		return PlanApplyResult{}, err
 	}
-	if err := validateMarketplacePlan(ctx, options, plan); err != nil {
+	if err := validateMarketplacePlan(options, plan); err != nil {
 		if errors.Is(err, ErrApplySourceStale) {
 			cleanupMarketplaceStaging(options.Paths, plan)
 			return PlanApplyResult{}, errors.Join(err, expirePlan(options.PlanStore, plan))
@@ -176,7 +172,7 @@ func ApplyPlan(ctx context.Context, options ApplyOptions, planID string) (PlanAp
 	if err := validatePendingPlan(plan, now()); err != nil {
 		return fail(err, true)
 	}
-	if err := validateMarketplacePlan(ctx, options, plan); err != nil {
+	if err := validateMarketplacePlan(options, plan); err != nil {
 		if errors.Is(err, ErrApplySourceStale) {
 			expireErr := expirePlan(options.PlanStore, plan)
 			if expireErr == nil {
@@ -1118,14 +1114,17 @@ func validatePendingPlan(plan domain.Plan, now time.Time) error {
 	return nil
 }
 
-func validateMarketplacePlan(ctx context.Context, options ApplyOptions, plan domain.Plan) error {
+func validateMarketplacePlan(options ApplyOptions, plan domain.Plan) error {
 	if plan.Kind != domain.PlanKindMarketplaceInstall {
 		return nil
 	}
-	if plan.Marketplace == nil || !plan.Marketplace.Valid() || options.MarketplaceValidator == nil {
-		return fmt.Errorf("%w: marketplace validator or identity missing", ErrUnsafeApplyPlan)
+	if plan.Marketplace == nil || !plan.Marketplace.Valid() {
+		return fmt.Errorf("%w: marketplace identity missing", ErrUnsafeApplyPlan)
 	}
-	return options.MarketplaceValidator.ValidateMarketplacePlan(ctx, *plan.Marketplace)
+	if !filepath.IsAbs(plan.SourcePath) || !pathIsWithin(options.Paths.PlanDir, plan.SourcePath) {
+		return fmt.Errorf("%w: marketplace staging path", ErrUnsafeApplyPlan)
+	}
+	return nil
 }
 
 func validateApplySourceFresh(options ApplyOptions, plan domain.Plan) error {
@@ -1170,15 +1169,57 @@ func validateApplySourceFresh(options ApplyOptions, plan domain.Plan) error {
 	if plan.Kind == domain.PlanKindAdopt && plan.Marketplace != nil && canonicalPath(plan.SourcePath) == canonicalPath(plan.TargetPath) {
 		return nil
 	}
+	if plan.Kind == domain.PlanKindCopy && strings.TrimSpace(plan.OriginPluginID) != "" {
+		return nil
+	}
 	currentProvenance, _ := ResolveSkillProvenance(
 		ProvenanceOptions{HomeDir: options.Paths.HomeDir},
 		plan.SourcePath,
 		parsed,
 	)
+	if plan.Provenance.EvidenceKind == domain.SourceEvidenceCatalogMatch &&
+		currentProvenance.Kind == domain.ProvenanceKindLocalUnknown &&
+		validCatalogMatchProvenance(plan.Provenance) {
+		return nil
+	}
 	if !pinnedProvenanceMatches(plan.Provenance, currentProvenance) {
 		return ErrApplySourceStale
 	}
 	return nil
+}
+
+func validCatalogMatchProvenance(provenance domain.SkillProvenance) bool {
+	if provenance.Kind != domain.ProvenanceKindGitHub || !provenance.KnownRepository() {
+		return false
+	}
+	normalized, ok := provenanceFromGitHubReference(
+		provenance.RepositoryURL,
+		domain.ProvenanceKindGitHub,
+		domain.SourceEvidenceCatalogMatch,
+	)
+	if !ok || !strings.EqualFold(provenance.RepositoryID, normalized.RepositoryID) ||
+		!strings.EqualFold(provenance.RepositoryLabel, normalized.RepositoryLabel) {
+		return false
+	}
+	if provenance.Revision == "" && provenance.SourcePath == "" && provenance.SourceURL == "" {
+		return true
+	}
+	revision := strings.TrimSpace(provenance.Revision)
+	if (len(revision) != 40 && len(revision) != 64) || !validHex(revision) {
+		return false
+	}
+	sourcePath := strings.TrimSpace(strings.ReplaceAll(provenance.SourcePath, `\`, "/"))
+	if sourcePath == "" || path.IsAbs(sourcePath) || path.Clean(sourcePath) != sourcePath ||
+		sourcePath == "." || strings.HasPrefix(sourcePath, "../") {
+		return false
+	}
+	wantSourceURL := strings.TrimSuffix(normalized.RepositoryURL, "/") + "/tree/" + revision + "/" + sourcePath
+	return provenance.SourceURL == wantSourceURL
+}
+
+func validHex(value string) bool {
+	_, err := hex.DecodeString(value)
+	return err == nil
 }
 
 func validateMarketplaceInstallPlan(
@@ -1281,14 +1322,19 @@ func validateAdoptPlan(
 		}
 	}
 	managedSkill := store.ManagedSkill{
-		ID:            plan.SkillID,
-		Name:          parsed.Name,
-		CanonicalPath: filepath.Clean(plan.TargetPath),
-		ContentHash:   plan.ExpectedContentHash,
-		Provenance:    managedSkillProvenance(plan.Provenance),
+		ID:             plan.SkillID,
+		Name:           parsed.Name,
+		CanonicalPath:  filepath.Clean(plan.TargetPath),
+		ContentHash:    plan.ExpectedContentHash,
+		Provenance:     managedSkillProvenance(plan.Provenance),
+		OriginPluginID: plan.OriginPluginID,
 	}
 	if plan.Provenance.KnownRepository() {
-		managedSkill.UpstreamState = domain.SkillUpstreamTracked
+		if plan.Kind == domain.PlanKindCopy || plan.Provenance.EvidenceKind == domain.SourceEvidenceCatalogMatch {
+			managedSkill.UpstreamState = domain.SkillUpstreamDetached
+		} else {
+			managedSkill.UpstreamState = domain.SkillUpstreamTracked
+		}
 		managedSkill.CustomizationState = domain.SkillCustomizationClean
 		managedSkill.BaseContentHash = plan.ExpectedContentHash
 		managedSkill.UpstreamRevision = plan.Provenance.Revision

@@ -1332,7 +1332,7 @@ type SkillDetail struct {
 	ManagementState       SkillManagementState        `json:"managementState"`
 	Name                  string                      `json:"name"`
 
-	// OriginPluginId Owning Plugin ID when managementState is plugin_component.
+	// OriginPluginId Current or historical origin Plugin ID, retained when copied independently.
 	OriginPluginId    *string             `json:"originPluginId,omitempty"`
 	PhysicalLocations []PhysicalLocation  `json:"physicalLocations"`
 	Provenance        *SkillProvenance    `json:"provenance,omitempty"`
@@ -1535,10 +1535,12 @@ type SkillScanRequest = map[string]interface{}
 
 // SkillScanResponse defines model for SkillScanResponse.
 type SkillScanResponse struct {
-	Diagnostics  []SkillDiagnostic  `json:"diagnostics"`
-	ScannedAt    time.Time          `json:"scannedAt"`
-	SnapshotId   string             `json:"snapshotId"`
-	SourceGroups []SkillSourceGroup `json:"sourceGroups"`
+	// CatalogMatchPending True while silent background provenance matching is still running for this snapshot.
+	CatalogMatchPending *bool              `json:"catalogMatchPending,omitempty"`
+	Diagnostics         []SkillDiagnostic  `json:"diagnostics"`
+	ScannedAt           time.Time          `json:"scannedAt"`
+	SnapshotId          string             `json:"snapshotId"`
+	SourceGroups        []SkillSourceGroup `json:"sourceGroups"`
 }
 
 // SkillScope defines model for SkillScope.
@@ -1585,7 +1587,7 @@ type SkillSummary struct {
 	ManagementState    SkillManagementState     `json:"managementState"`
 	Name               string                   `json:"name"`
 
-	// OriginPluginId Owning Plugin ID when managementState is plugin_component.
+	// OriginPluginId Current or historical origin Plugin ID, retained when copied independently.
 	OriginPluginId   *string             `json:"originPluginId,omitempty"`
 	Provenance       *SkillProvenance    `json:"provenance,omitempty"`
 	SourceId         string              `json:"sourceId"`

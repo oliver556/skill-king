@@ -69,6 +69,38 @@ func TestSkillsShPopularHydratesDescriptionFromStructuredDetailMetadata(t *testi
 	}
 }
 
+func TestSkillsShPopularPaginatesOneCachedLeaderboardSnapshot(t *testing.T) {
+	homepageCalls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/" {
+			http.NotFound(w, r)
+			return
+		}
+		homepageCalls++
+		_, _ = w.Write([]byte(`<script>initialSkills=[
+{"source":"acme/skills","skillId":"one","name":"One","description":"First.","installs":2},
+{"source":"acme/skills","skillId":"two","name":"Two","description":"Second.","installs":1}
+]</script>`))
+	}))
+	defer server.Close()
+
+	adapter := NewSkillsShAdapter(server.Client(), server.URL)
+	first, err := adapter.Popular(context.Background(), PageRequest{Limit: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := adapter.Popular(context.Background(), PageRequest{Limit: 1, Offset: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.Items[0].Name != "One" || second.Items[0].Name != "Two" {
+		t.Fatalf("pages = %#v %#v", first.Items, second.Items)
+	}
+	if homepageCalls != 1 {
+		t.Fatalf("homepage calls = %d, want 1", homepageCalls)
+	}
+}
+
 func TestSkillsShDescriptionHydrationFallsBackWithoutBlankCards(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/" {
@@ -127,11 +159,20 @@ func TestSkillsShSearchRejectsShortQueries(t *testing.T) {
 	}
 }
 
-func TestSkillsShFindItemUsesNamespacedIDAndSearchesExactRecord(t *testing.T) {
+func TestSkillsShFindItemLoadsOnlyExactDetail(t *testing.T) {
+	searchCalls := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_ = json.NewEncoder(w).Encode(map[string]any{"skills": []map[string]any{
-			{"source": "mode-io/skills", "skillId": "mode-switch", "name": "Mode Switch", "installs": 8},
-		}})
+		if r.URL.Path == "/api/search" {
+			searchCalls++
+			http.Error(w, "search must not run", http.StatusInternalServerError)
+			return
+		}
+		if r.URL.Path != "/mode-io/skills/mode-switch" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write([]byte(`<script type="application/ld+json">{"@type":"SoftwareApplication","name":"Mode Switch","description":"Switch modes.","interactionStatistic":{"userInteractionCount":8}}</script>
+<a href="https://github.com/mode-io/skills/tree/main/skills/mode-switch">Source</a>`))
 	}))
 	defer server.Close()
 	adapter := NewSkillsShAdapter(server.Client(), server.URL)
@@ -142,8 +183,40 @@ func TestSkillsShFindItemUsesNamespacedIDAndSearchesExactRecord(t *testing.T) {
 	if item.Repository != "mode-io/skills" || item.SkillID != "mode-switch" {
 		t.Fatalf("item = %#v", item)
 	}
+	if item.Name != "Mode Switch" || item.Description != "Switch modes." || item.Installs != 8 ||
+		item.SourcePathHint != "skills/mode-switch" {
+		t.Fatalf("item metadata = %#v", item)
+	}
+	if searchCalls != 0 {
+		t.Fatalf("search calls = %d, want 0", searchCalls)
+	}
 	if _, err := adapter.FindItem(context.Background(), "other:mode-io/skills:mode-switch"); !errors.Is(err, ErrMarketplaceItemNotFound) {
 		t.Fatalf("invalid namespace error = %v", err)
+	}
+}
+
+func TestSkillsShFindItemResolvesExactSourcePath(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/microsoft/azure-skills/azure-ai":
+			_, _ = w.Write([]byte(`<script type="application/ld+json">{"@type":"SoftwareApplication","name":"azure-ai","description":"Azure AI services.","interactionStatistic":{"userInteractionCount":458982}}</script>
+<a href="https://github.com/other/repo/blob/main/skills/azure-ai/README.md">ignore</a>
+<a href="https://github.com/microsoft/azure-skills/blob/HEAD/.github/plugins/azure-skills/skills/azure-ai/references/sdk/python.md">Python</a>`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	item, err := NewSkillsShAdapter(server.Client(), server.URL).FindItem(
+		context.Background(),
+		"skillssh:microsoft/azure-skills:azure-ai",
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if item.SourcePathHint != ".github/plugins/azure-skills/skills/azure-ai" {
+		t.Fatalf("SourcePathHint = %q", item.SourcePathHint)
 	}
 }
 

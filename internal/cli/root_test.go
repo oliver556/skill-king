@@ -3,6 +3,8 @@ package cli
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -54,6 +56,11 @@ func TestDoctorCommandReportsResolvedPaths(t *testing.T) {
 }
 
 func TestServeCommandInjectsServiceUsingResolvedPaths(t *testing.T) {
+	catalog := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"skills":[]}`))
+	}))
+	defer catalog.Close()
+	t.Setenv("SKILL_KING_SKILLS_SH_BASE_URL", catalog.URL)
 	home := filepath.Join(t.TempDir(), "home")
 	dataDir := filepath.Join(t.TempDir(), "data")
 	t.Setenv("HOME", home)

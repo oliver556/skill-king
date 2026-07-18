@@ -100,6 +100,7 @@ func (builder *mergeBuilder) addPlugin(
 		id:              owner.InstallationID + ":" + filepath.ToSlash(owner.Path),
 		workflowState:   domain.WorkflowStateInUse,
 		managementState: domain.ManagementStatePluginComponent,
+		originPluginID:  owner.PluginID,
 		source: domain.SkillSource{
 			ID:       sourceID,
 			Kind:     domain.SkillSourceKindPlugin,
@@ -146,12 +147,16 @@ func (builder *mergeBuilder) addManaged(
 		baseContentHash:       managed.BaseContentHash,
 		upstreamRevision:      managed.UpstreamRevision,
 		marketplace:           managed.Marketplace,
+		originPluginID:        managed.OriginPluginID,
 	})
 }
 
 func managedUpstreamState(managed store.ManagedSkill, provenance domain.SkillProvenance) domain.SkillUpstreamState {
 	if managed.UpstreamState.Valid() {
 		return managed.UpstreamState
+	}
+	if provenance.EvidenceKind == domain.SourceEvidenceCatalogMatch {
+		return domain.SkillUpstreamDetached
 	}
 	if provenance.KnownRepository() {
 		return domain.SkillUpstreamTracked
@@ -215,6 +220,7 @@ type assetIdentity struct {
 	baseContentHash       string
 	upstreamRevision      string
 	marketplace           *domain.MarketplaceIdentity
+	originPluginID        string
 }
 
 func (builder *mergeBuilder) addPendingMarketplace(
@@ -285,6 +291,7 @@ func (builder *mergeBuilder) addAsset(
 			Diagnostics:           diagnostics,
 			Bindings:              []domain.SkillBinding{},
 			Marketplace:           identity.marketplace,
+			OriginPluginID:        identity.originPluginID,
 		}
 		for index := range asset.Diagnostics {
 			asset.Diagnostics[index].SkillID = id

@@ -26,6 +26,26 @@ type serviceTestExecutor struct {
 	planID string
 }
 
+type serviceTestCatalogMatcher struct {
+	match   CatalogMatch
+	started chan struct{}
+	release chan struct{}
+}
+
+func (matcher serviceTestCatalogMatcher) Match(_ context.Context, inputs []CatalogMatchInput) (map[string]CatalogMatch, error) {
+	if matcher.started != nil {
+		close(matcher.started)
+	}
+	if matcher.release != nil {
+		<-matcher.release
+	}
+	matches := make(map[string]CatalogMatch, len(inputs))
+	for _, input := range inputs {
+		matches[input.ID] = matcher.match
+	}
+	return matches, nil
+}
+
 func (executor *serviceTestExecutor) Apply(
 	_ context.Context,
 	planID string,
@@ -70,6 +90,57 @@ func TestServiceListLazilyScansUserScopeAndFiltersViews(t *testing.T) {
 	})
 	if review.ID != managed.ID {
 		t.Fatalf("lazy lists used different snapshots: %q != %q", review.ID, managed.ID)
+	}
+}
+
+func TestServiceGroupsUnknownSkillsUsingSilentCatalogMatches(t *testing.T) {
+	paths := testServicePaths(t)
+	firstPath := filepath.Join(paths.HomeDir, ".agents", "skills", "caveman")
+	secondPath := filepath.Join(paths.HomeDir, ".agents", "skills", "caveman-help")
+	writeTestFile(t, filepath.Join(firstPath, "SKILL.md"), "---\nname: caveman\n---\n")
+	writeTestFile(t, filepath.Join(secondPath, "SKILL.md"), "---\nname: caveman-help\n---\n")
+
+	started := make(chan struct{})
+	release := make(chan struct{})
+	service := NewServiceWithOptions(paths, ServiceOptions{CatalogMatcher: serviceTestCatalogMatcher{
+		match: CatalogMatch{
+			RepositoryID: "github:juliusbrussee/caveman", RepositoryLabel: "juliusbrussee/caveman",
+			RepositoryURL: "https://github.com/juliusbrussee/caveman",
+		},
+		started: started,
+		release: release,
+	}})
+
+	review, err := service.List(ListViewReview)
+	if err != nil {
+		t.Fatalf("List(review) error = %v", err)
+	}
+	if len(review.SourceGroups) != 2 {
+		t.Fatalf("initial SourceGroups = %#v, want local scan before remote matching", review.SourceGroups)
+	}
+	if !review.CatalogMatchPending {
+		t.Fatal("initial CatalogMatchPending = false, want background match pending")
+	}
+	<-started
+	close(release)
+	var enriched ScanSnapshot
+	for range 100 {
+		time.Sleep(10 * time.Millisecond)
+		enriched, err = service.List(ListViewReview)
+		if err == nil && len(enriched.SourceGroups) == 1 {
+			break
+		}
+	}
+	if len(enriched.SourceGroups) != 1 || len(enriched.SourceGroups[0].Skills) != 2 {
+		t.Fatalf("enriched SourceGroups = %#v, want one repository group with two Skills", enriched.SourceGroups)
+	}
+	if enriched.CatalogMatchPending {
+		t.Fatal("enriched CatalogMatchPending = true, want completed match")
+	}
+	group := enriched.SourceGroups[0]
+	if group.Source.RepositoryLabel != "juliusbrussee/caveman" ||
+		group.Source.RepositoryURL != "https://github.com/juliusbrussee/caveman" {
+		t.Fatalf("group.Source = %#v", group.Source)
 	}
 }
 

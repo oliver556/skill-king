@@ -777,7 +777,7 @@ export interface components {
             /** @description Aggregate availability across bindings returned for this Skill. */
             availabilityState: components["schemas"]["SkillAvailabilityState"];
             sourceId: string;
-            /** @description Owning Plugin ID when managementState is plugin_component. */
+            /** @description Current or historical origin Plugin ID, retained when copied independently. */
             originPluginId?: string;
             contentHash: string;
             upstreamState?: components["schemas"]["SkillUpstreamState"];
@@ -846,6 +846,8 @@ export interface components {
             snapshotId: string;
             /** Format: date-time */
             scannedAt: string;
+            /** @description True while silent background provenance matching is still running for this snapshot. */
+            catalogMatchPending?: boolean;
             sourceGroups: components["schemas"]["SkillSourceGroup"][];
             diagnostics: components["schemas"]["SkillDiagnostic"][];
         };

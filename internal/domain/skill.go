@@ -96,6 +96,7 @@ const (
 	SourceEvidencePluginManifest    SourceEvidenceKind = "plugin_manifest"
 	SourceEvidenceManagerMetadata   SourceEvidenceKind = "manager_metadata"
 	SourceEvidenceSkillKingManifest SourceEvidenceKind = "skill_king_manifest"
+	SourceEvidenceCatalogMatch      SourceEvidenceKind = "catalog_match"
 )
 
 type DiagnosticSeverity string
@@ -230,6 +231,7 @@ type SkillAsset struct {
 	Diagnostics           []SkillDiagnostic       `json:"diagnostics"`
 	Bindings              []SkillBinding          `json:"bindings"`
 	Marketplace           *MarketplaceIdentity    `json:"marketplace,omitempty"`
+	OriginPluginID        string                  `json:"originPluginId,omitempty"`
 }
 
 func ReduceAvailabilityState(observations ...DiscoveryObservation) AvailabilityState {

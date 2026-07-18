@@ -17,23 +17,9 @@ import (
 	"github.com/oliver556/skill-king/internal/store"
 )
 
-type marketplacePlanValidatorFunc func(context.Context, domain.MarketplaceIdentity) error
-
-func (validate marketplacePlanValidatorFunc) ValidateMarketplacePlan(ctx context.Context, identity domain.MarketplaceIdentity) error {
-	return validate(ctx, identity)
-}
-
 func TestApplyMarketplaceInstallCreatesManagedSkillWithoutBindings(t *testing.T) {
 	fixture := newApplyFixture(t)
 	plan := fixture.marketplaceInstallPlan(t, "reviewer")
-	validatorCalls := 0
-	fixture.options.MarketplaceValidator = marketplacePlanValidatorFunc(func(_ context.Context, identity domain.MarketplaceIdentity) error {
-		validatorCalls++
-		if plan.Marketplace == nil || identity != *plan.Marketplace {
-			t.Fatalf("identity = %#v", identity)
-		}
-		return nil
-	})
 	fixture.options.Rescan = func(context.Context) (ScanSnapshot, error) {
 		manifest := fixture.loadManifest(t)
 		return Scan(ScanOptions{Paths: fixture.paths, Manifest: manifest}), nil
@@ -42,9 +28,6 @@ func TestApplyMarketplaceInstallCreatesManagedSkillWithoutBindings(t *testing.T)
 	result, err := ApplyPlan(context.Background(), fixture.options, plan.ID)
 	if err != nil {
 		t.Fatalf("ApplyPlan() error = %v", err)
-	}
-	if validatorCalls != 2 {
-		t.Fatalf("validator calls = %d, want 2", validatorCalls)
 	}
 	if result.Operation.Status != domain.OperationStatusSucceeded || result.Operation.RolledBack {
 		t.Fatalf("operation = %#v", result.Operation)
@@ -82,7 +65,6 @@ func TestApplyMarketplaceInstallCreatesManagedSkillWithoutBindings(t *testing.T)
 func TestApplyAdoptsLegacyPendingMarketplaceCandidateWithoutBinding(t *testing.T) {
 	fixture := newApplyFixture(t)
 	installPlan := fixture.marketplaceInstallPlan(t, "reviewer")
-	fixture.options.MarketplaceValidator = marketplacePlanValidatorFunc(func(context.Context, domain.MarketplaceIdentity) error { return nil })
 	if err := activateAdoptDirectory(installPlan.SourcePath, installPlan.TargetPath, installPlan.ExpectedContentHash, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +116,6 @@ func TestApplyAdoptsLegacyPendingMarketplaceCandidateWithoutBinding(t *testing.T
 func TestApplyMarketplaceInstallRollsBackCopyFailure(t *testing.T) {
 	fixture := newApplyFixture(t)
 	plan := fixture.marketplaceInstallPlan(t, "reviewer")
-	fixture.options.MarketplaceValidator = marketplacePlanValidatorFunc(func(context.Context, domain.MarketplaceIdentity) error { return nil })
 	fixture.options.CopyAdoptDirectory = func(_, _ string) error {
 		return errors.New("injected pending copy failure")
 	}
@@ -162,17 +143,10 @@ func TestApplyMarketplaceInstallRollsBackCopyFailure(t *testing.T) {
 	}
 }
 
-func TestApplyMarketplaceInstallExpiresAndCleansStagingWhenSourceChangesAfterLock(t *testing.T) {
+func TestApplyMarketplaceInstallExpiresAndCleansTamperedStagingWithoutRemoteValidator(t *testing.T) {
 	fixture := newApplyFixture(t)
 	plan := fixture.marketplaceInstallPlan(t, "reviewer")
-	validatorCalls := 0
-	fixture.options.MarketplaceValidator = marketplacePlanValidatorFunc(func(context.Context, domain.MarketplaceIdentity) error {
-		validatorCalls++
-		if validatorCalls == 2 {
-			return ErrApplySourceStale
-		}
-		return nil
-	})
+	writeTestFile(t, filepath.Join(plan.SourcePath, "SKILL.md"), "---\nname: reviewer\ndescription: tampered\n---\nchanged\n")
 
 	_, err := ApplyPlan(context.Background(), fixture.options, plan.ID)
 	if !errors.Is(err, ErrApplySourceStale) {
@@ -325,6 +299,12 @@ func TestApplyPlanCopiesPluginComponentAsIndependentSkill(t *testing.T) {
 	plan := fixture.adoptPlan(t, "reviewer")
 	plan.ID = "plan-copy-reviewer"
 	plan.Kind = domain.PlanKindCopy
+	plan.OriginPluginID = "plugin-one"
+	plan.Provenance = domain.SkillProvenance{
+		Kind: domain.ProvenanceKindPlugin, RepositoryID: "github:acme/plugin",
+		RepositoryLabel: "acme/plugin", RepositoryURL: "https://github.com/acme/plugin",
+		Revision: strings.Repeat("a", 40), SourcePath: "skills/reviewer",
+	}
 	plan.PlanHash = fixture.planHash(t, plan)
 	if err := fixture.planStore.Save(plan); err != nil {
 		t.Fatalf("PlanStore.Save(copy) error = %v", err)
@@ -338,7 +318,9 @@ func TestApplyPlanCopiesPluginComponentAsIndependentSkill(t *testing.T) {
 		t.Fatalf("copied hash = %q, want %q", parsed.ContentHash, plan.ExpectedContentHash)
 	}
 	managed := fixture.loadManifest(t).Skills
-	if len(managed) != 1 || managed[0].ID != plan.SkillID || managed[0].CanonicalPath != plan.TargetPath {
+	if len(managed) != 1 || managed[0].ID != plan.SkillID || managed[0].CanonicalPath != plan.TargetPath ||
+		managed[0].OriginPluginID != "plugin-one" || managed[0].UpstreamState != domain.SkillUpstreamDetached ||
+		managed[0].Provenance == nil || managed[0].Provenance.RepositoryID != "github:acme/plugin" {
 		t.Fatalf("manifest Skills = %#v, want independent copied Skill", managed)
 	}
 }
@@ -542,6 +524,56 @@ func TestApplyPlanPersistsPinnedProvenanceAndManagedScanUsesManifestEvidence(t *
 	want.EvidenceKind = domain.SourceEvidenceSkillKingManifest
 	if !reflect.DeepEqual(managed.Provenance, want) {
 		t.Fatalf("managed provenance = %#v, want %#v", managed.Provenance, want)
+	}
+}
+
+func TestValidateApplySourceFreshAcceptsDisplayOnlyCatalogMatch(t *testing.T) {
+	sourcePath := filepath.Join(t.TempDir(), "reviewer")
+	writeTestFile(t, filepath.Join(sourcePath, "SKILL.md"), "---\nname: reviewer\n---\n")
+	parsed := ParseSkillDirectory(sourcePath)
+	plan := domain.Plan{
+		Kind: domain.PlanKindAdopt, SourcePath: sourcePath, ExpectedContentHash: parsed.ContentHash,
+		Provenance: domain.SkillProvenance{
+			Kind: domain.ProvenanceKindGitHub, RepositoryID: "github:acme/skills",
+			RepositoryLabel: "acme/skills", RepositoryURL: "https://github.com/acme/skills",
+			Revision: strings.Repeat("a", 40), SourcePath: "skills/reviewer",
+			SourceURL:    "https://github.com/acme/skills/tree/" + strings.Repeat("a", 40) + "/skills/reviewer",
+			EvidenceKind: domain.SourceEvidenceCatalogMatch,
+		},
+	}
+
+	if err := validateApplySourceFresh(ApplyOptions{Paths: platform.Paths{HomeDir: t.TempDir()}}, plan); err != nil {
+		t.Fatalf("validateApplySourceFresh() error = %v", err)
+	}
+}
+
+func TestApplyPlanPersistsCatalogMatchAsDetachedProvenance(t *testing.T) {
+	fixture := newApplyFixture(t)
+	plan := fixture.adoptPlan(t, "reviewer")
+	plan.Provenance = domain.SkillProvenance{
+		Kind: domain.ProvenanceKindGitHub, RepositoryID: "github:acme/skills",
+		RepositoryLabel: "acme/skills", RepositoryURL: "https://github.com/acme/skills",
+		Revision: strings.Repeat("a", 40), SourcePath: "skills/reviewer",
+		SourceURL:    "https://github.com/acme/skills/tree/" + strings.Repeat("a", 40) + "/skills/reviewer",
+		EvidenceKind: domain.SourceEvidenceCatalogMatch,
+	}
+	plan.PlanHash = fixture.planHash(t, plan)
+	fixture.replacePlan(t, plan)
+
+	if _, err := ApplyPlan(context.Background(), fixture.options, plan.ID); err != nil {
+		t.Fatalf("ApplyPlan(catalog match) error = %v", err)
+	}
+	manifest := fixture.loadManifest(t)
+	if len(manifest.Skills) != 1 || manifest.Skills[0].Provenance == nil {
+		t.Fatalf("manifest Skills = %#v", manifest.Skills)
+	}
+	managed := manifest.Skills[0]
+	if managed.UpstreamState != domain.SkillUpstreamDetached ||
+		managed.Provenance.RepositoryID != "github:acme/skills" ||
+		managed.Provenance.EvidenceKind != domain.SourceEvidenceCatalogMatch ||
+		managed.Provenance.Revision != strings.Repeat("a", 40) ||
+		managed.Provenance.SourcePath != "skills/reviewer" {
+		t.Fatalf("managed Skill = %#v", managed)
 	}
 }
 

@@ -10,10 +10,16 @@ import (
 )
 
 const (
-	popularCacheTTL = time.Hour
-	searchCacheTTL  = 15 * time.Minute
-	detailCacheTTL  = 24 * time.Hour
+	popularCacheTTL     = time.Hour
+	searchCacheTTL      = 15 * time.Minute
+	detailCacheTTL      = 24 * time.Hour
+	catalogItemCacheTTL = 24 * time.Hour
 )
+
+type cachedCatalogItem struct {
+	Item           CatalogItem `json:"item"`
+	SourcePathHint string      `json:"sourcePathHint,omitempty"`
+}
 
 type CatalogAdapter interface {
 	Popular(context.Context, PageRequest) (CatalogPage, error)
@@ -97,7 +103,7 @@ func (s *Service) Detail(ctx context.Context, itemID string) (MarketplaceDetail,
 		cached.CacheStatus = CacheFresh
 		return s.decorateDetail(cached)
 	}
-	item, err := s.catalog.FindItem(ctx, itemID)
+	item, err := s.findCatalogItem(ctx, itemID)
 	if err == nil {
 		var resolved ResolvedSkill
 		resolved, err = s.resolver.Resolve(ctx, item)
@@ -113,6 +119,20 @@ func (s *Service) Detail(ctx context.Context, itemID string) (MarketplaceDetail,
 		return s.decorateDetail(cached)
 	}
 	return MarketplaceDetail{}, err
+}
+
+func (s *Service) findCatalogItem(ctx context.Context, itemID string) (CatalogItem, error) {
+	var cached cachedCatalogItem
+	if record, ok := s.cache.Read("catalog-items", itemID, catalogItemCacheTTL, &cached); ok && record.Fresh {
+		cached.Item.SourcePathHint = cached.SourcePathHint
+		return cached.Item, nil
+	}
+	item, err := s.catalog.FindItem(ctx, itemID)
+	if err != nil {
+		return CatalogItem{}, err
+	}
+	_ = s.cache.Write("catalog-items", itemID, cachedCatalogItem{Item: item, SourcePathHint: item.SourcePathHint})
+	return item, nil
 }
 
 func (s *Service) decoratePage(page CatalogPage) (CatalogPage, error) {

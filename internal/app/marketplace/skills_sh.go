@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"path"
 	"regexp"
 	"strconv"
 	"strings"
@@ -17,15 +18,21 @@ import (
 
 const defaultSkillsShBaseURL = "https://skills.sh"
 
+const skillsShPopularSnapshotTTL = time.Hour
+
 var (
 	githubOwnerPattern = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$`)
 	githubRepoPattern  = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,100}$`)
+	githubSourceLink   = regexp.MustCompile(`https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/(?:tree|blob)/[^\s"'<>\\]+`)
 )
 
 type SkillsShAdapter struct {
-	client  *http.Client
-	baseURL string
-	now     func() time.Time
+	client            *http.Client
+	baseURL           string
+	now               func() time.Time
+	popularMu         sync.Mutex
+	popularSnapshot   []CatalogItem
+	popularSnapshotAt time.Time
 }
 
 type skillsShPayloadItem struct {
@@ -34,6 +41,15 @@ type skillsShPayloadItem struct {
 	Name        string          `json:"name"`
 	Description string          `json:"description"`
 	Installs    json.RawMessage `json:"installs"`
+}
+
+type skillsShDetailMetadata struct {
+	Type        string `json:"@type"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Interaction struct {
+		UserInteractionCount int64 `json:"userInteractionCount"`
+	} `json:"interactionStatistic"`
 }
 
 func NewSkillsShAdapter(client *http.Client, baseURL string) *SkillsShAdapter {
@@ -49,17 +65,33 @@ func NewSkillsShAdapter(client *http.Client, baseURL string) *SkillsShAdapter {
 
 func (a *SkillsShAdapter) Popular(ctx context.Context, request PageRequest) (CatalogPage, error) {
 	request = normalizePageRequest(request)
-	body, err := a.get(ctx, "/", "load skills.sh popular catalog")
+	items, err := a.popularItems(ctx)
 	if err != nil {
 		return CatalogPage{}, err
 	}
-	items, err := parseSkillsShHomepage(body)
-	if err != nil {
-		return CatalogPage{}, &UpstreamError{Operation: "parse skills.sh popular catalog", URL: a.baseURL, Err: err}
-	}
-	page := a.page(a.normalizeCatalogURLs(items), request, false)
+	page := a.page(items, request, false)
 	a.hydrateDescriptions(ctx, &page)
 	return page, nil
+}
+
+func (a *SkillsShAdapter) popularItems(ctx context.Context) ([]CatalogItem, error) {
+	a.popularMu.Lock()
+	defer a.popularMu.Unlock()
+	now := a.now().UTC()
+	if len(a.popularSnapshot) > 0 && now.Sub(a.popularSnapshotAt) >= 0 && now.Sub(a.popularSnapshotAt) < skillsShPopularSnapshotTTL {
+		return a.popularSnapshot, nil
+	}
+	body, err := a.get(ctx, "/", "load skills.sh popular catalog")
+	if err != nil {
+		return nil, err
+	}
+	items, err := parseSkillsShHomepage(body)
+	if err != nil {
+		return nil, &UpstreamError{Operation: "parse skills.sh popular catalog", URL: a.baseURL, Err: err}
+	}
+	a.popularSnapshot = a.normalizeCatalogURLs(items)
+	a.popularSnapshotAt = now
+	return a.popularSnapshot, nil
 }
 
 func (a *SkillsShAdapter) Search(ctx context.Context, query string, request PageRequest) (CatalogPage, error) {
@@ -69,24 +101,32 @@ func (a *SkillsShAdapter) Search(ctx context.Context, query string, request Page
 	}
 	request = normalizePageRequest(request)
 	fetchLimit := request.Offset + request.Limit
-	values := url.Values{"q": {query}, "limit": {strconv.Itoa(fetchLimit)}}
-	body, err := a.get(ctx, "/api/search?"+values.Encode(), "search skills.sh")
+	items, err := a.searchCandidates(ctx, query, fetchLimit)
 	if err != nil {
 		return CatalogPage{}, err
+	}
+	page := a.page(items, request, len(items) >= fetchLimit)
+	a.hydrateDescriptions(ctx, &page)
+	return page, nil
+}
+
+func (a *SkillsShAdapter) searchCandidates(ctx context.Context, query string, limit int) ([]CatalogItem, error) {
+	values := url.Values{"q": {query}, "limit": {strconv.Itoa(limit)}}
+	body, err := a.get(ctx, "/api/search?"+values.Encode(), "search skills.sh")
+	if err != nil {
+		return nil, err
 	}
 	var payload struct {
 		Skills json.RawMessage `json:"skills"`
 	}
 	if err := json.Unmarshal(body, &payload); err != nil {
-		return CatalogPage{}, &UpstreamError{Operation: "parse skills.sh search", URL: a.baseURL, Err: err}
+		return nil, &UpstreamError{Operation: "parse skills.sh search", URL: a.baseURL, Err: err}
 	}
 	var rawItems []skillsShPayloadItem
 	if len(payload.Skills) == 0 || json.Unmarshal(payload.Skills, &rawItems) != nil {
-		return CatalogPage{}, &UpstreamError{Operation: "parse skills.sh search", URL: a.baseURL, Err: fmt.Errorf("skills must be an array")}
+		return nil, &UpstreamError{Operation: "parse skills.sh search", URL: a.baseURL, Err: fmt.Errorf("skills must be an array")}
 	}
-	page := a.page(a.normalizeCatalogURLs(normalizeSkillsShItems(rawItems)), request, len(rawItems) >= fetchLimit)
-	a.hydrateDescriptions(ctx, &page)
-	return page, nil
+	return a.normalizeCatalogURLs(normalizeSkillsShItems(rawItems)), nil
 }
 
 func (a *SkillsShAdapter) hydrateDescriptions(ctx context.Context, page *CatalogPage) {
@@ -117,25 +157,28 @@ func (a *SkillsShAdapter) hydrateDescriptions(ctx context.Context, page *Catalog
 }
 
 func parseSkillsShDescription(document []byte) string {
+	return parseSkillsShDetailMetadata(document).Description
+}
+
+func parseSkillsShDetailMetadata(document []byte) skillsShDetailMetadata {
 	const opening = `<script type="application/ld+json">`
 	remaining := string(document)
 	for {
 		start := strings.Index(remaining, opening)
 		if start < 0 {
-			return ""
+			return skillsShDetailMetadata{}
 		}
 		remaining = remaining[start+len(opening):]
 		end := strings.Index(remaining, "</script>")
 		if end < 0 {
-			return ""
+			return skillsShDetailMetadata{}
 		}
-		var metadata struct {
-			Type        string `json:"@type"`
-			Description string `json:"description"`
-		}
+		var metadata skillsShDetailMetadata
 		if json.Unmarshal([]byte(remaining[:end]), &metadata) == nil &&
 			metadata.Type == "SoftwareApplication" {
-			return strings.TrimSpace(html.UnescapeString(metadata.Description))
+			metadata.Name = strings.TrimSpace(html.UnescapeString(metadata.Name))
+			metadata.Description = strings.TrimSpace(html.UnescapeString(metadata.Description))
+			return metadata
 		}
 		remaining = remaining[end+len("</script>"):]
 	}
@@ -156,16 +199,95 @@ func (a *SkillsShAdapter) FindItem(ctx context.Context, itemID string) (CatalogI
 	if !ok || strings.ContainsAny(skillID, "/\\") {
 		return CatalogItem{}, ErrMarketplaceItemNotFound
 	}
-	page, err := a.Search(ctx, skillID, PageRequest{Limit: 60})
+	detailPath := "/" + repository + "/" + url.PathEscape(skillID)
+	body, err := a.get(ctx, detailPath, "load skills.sh Skill source metadata")
 	if err != nil {
+		var upstream *UpstreamError
+		if AsUpstreamError(err, &upstream) && upstream.StatusCode == http.StatusNotFound {
+			return CatalogItem{}, ErrMarketplaceItemNotFound
+		}
 		return CatalogItem{}, err
 	}
-	for _, item := range page.Items {
-		if item.Repository == repository && item.SkillID == skillID {
-			return item, nil
+	metadata := parseSkillsShDetailMetadata(body)
+	name := metadata.Name
+	if name == "" {
+		name = skillID
+	}
+	return CatalogItem{
+		ID: itemID, Name: name, Description: metadata.Description,
+		Repository: repository, RepositoryURL: "https://github.com/" + repository,
+		SkillID: skillID, CatalogURL: a.baseURL + detailPath, CatalogSource: "skills.sh",
+		Installs: max(metadata.Interaction.UserInteractionCount, 0), TrustLevel: TrustIndexed,
+		ResolutionStatus: ResolutionUnresolved, ScanStatus: ScanNotScanned,
+		SourcePathHint: parseSkillsShSourcePath(body, repository, skillID),
+	}, nil
+}
+
+func parseSkillsShSourcePath(document []byte, repository, skillID string) string {
+	treePaths := map[string]struct{}{}
+	blobPaths := map[string]struct{}{}
+	for _, rawLink := range githubSourceLink.FindAllString(html.UnescapeString(string(document)), -1) {
+		parsed, err := url.Parse(rawLink)
+		if err != nil {
+			continue
+		}
+		segments := strings.Split(strings.Trim(parsed.Path, "/"), "/")
+		if len(segments) < 6 || !strings.EqualFold(segments[0]+"/"+segments[1], repository) {
+			continue
+		}
+		mode := segments[2]
+		sourceSegments := segments[4:]
+		candidate := ""
+		switch mode {
+		case "tree":
+			candidate = strings.Join(sourceSegments, "/")
+		case "blob":
+			for index := len(sourceSegments) - 2; index >= 0; index-- {
+				if sourceSegments[index] == skillID {
+					candidate = strings.Join(sourceSegments[:index+1], "/")
+					break
+				}
+			}
+		}
+		if !validSkillsShSourcePath(candidate, skillID) {
+			continue
+		}
+		if mode == "tree" {
+			treePaths[candidate] = struct{}{}
+		} else {
+			blobPaths[candidate] = struct{}{}
 		}
 	}
-	return CatalogItem{}, ErrMarketplaceItemNotFound
+	if candidate, ok := onlySourcePath(treePaths); ok {
+		return candidate
+	}
+	if len(treePaths) != 0 {
+		return ""
+	}
+	candidate, _ := onlySourcePath(blobPaths)
+	return candidate
+}
+
+func validSkillsShSourcePath(candidate, skillID string) bool {
+	if candidate == "" || strings.HasPrefix(candidate, "/") || path.Clean(candidate) != candidate {
+		return false
+	}
+	for _, segment := range strings.Split(candidate, "/") {
+		if segment == "" || segment == "." || segment == ".." {
+			return false
+		}
+	}
+	return path.Base(candidate) == skillID
+}
+
+func onlySourcePath(paths map[string]struct{}) (string, bool) {
+	if len(paths) != 1 {
+		return "", false
+	}
+	for candidate := range paths {
+		return candidate, true
+	}
+	return "", false
 }
 
 func (a *SkillsShAdapter) page(items []CatalogItem, request PageRequest, maybeMore bool) CatalogPage {
@@ -177,8 +299,9 @@ func (a *SkillsShAdapter) page(items []CatalogItem, request PageRequest, maybeMo
 		next := end
 		nextOffset = &next
 	}
+	pageItems := append([]CatalogItem(nil), items[start:end]...)
 	return CatalogPage{
-		Items: items[start:end], NextOffset: nextOffset, HasMore: hasMore,
+		Items: pageItems, NextOffset: nextOffset, HasMore: hasMore,
 		FetchedAt: a.now().UTC(), CacheStatus: CacheFresh,
 	}
 }

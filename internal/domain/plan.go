@@ -129,6 +129,7 @@ type Plan struct {
 	ProjectContext      *ProjectContext      `json:"projectContext,omitempty"`
 	Provenance          SkillProvenance      `json:"provenance,omitzero"`
 	Marketplace         *MarketplaceIdentity `json:"marketplace,omitempty"`
+	OriginPluginID      string               `json:"originPluginId,omitempty"`
 	BindingTargets      []SkillBindingTarget `json:"bindingTargets,omitempty"`
 	SourcePath          string               `json:"sourcePath"`
 	TargetPath          string               `json:"targetPath"`

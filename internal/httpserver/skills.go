@@ -275,7 +275,8 @@ func writePlanError(w http.ResponseWriter, err error) {
 		writeAPIError(w, http.StatusNotFound, "not_found", "Skill was not found", "")
 	case errors.Is(err, appskills.ErrStaleExpectedContentHash):
 		writeAPIError(w, http.StatusUnprocessableEntity, "stale_content", "Skill content no longer matches the reviewed snapshot", err.Error())
-	case errors.Is(err, appskills.ErrInvalidBindingRequest), errors.Is(err, appskills.ErrUnsafeSkillName):
+	case errors.Is(err, appskills.ErrInvalidBindingRequest),
+		errors.Is(err, appskills.ErrUnsafeSkillName):
 		writeAPIError(w, http.StatusBadRequest, "invalid_request", "Plan request is invalid", err.Error())
 	case errors.Is(err, appskills.ErrSkillNotCandidate),
 		errors.Is(err, appskills.ErrSkillNotManaged),
@@ -666,6 +667,7 @@ func decodeScanRequest(r *http.Request) (skillScanRequestDTO, error) {
 }
 
 func scanResponse(snapshot appskills.ScanSnapshot) openapi.SkillScanResponse {
+	catalogMatchPending := snapshot.CatalogMatchPending
 	groups := make([]openapi.SkillSourceGroup, 0, len(snapshot.SourceGroups))
 	for _, group := range snapshot.SourceGroups {
 		skills := make([]openapi.SkillSummary, 0, len(group.Skills))
@@ -678,10 +680,11 @@ func scanResponse(snapshot appskills.ScanSnapshot) openapi.SkillScanResponse {
 		})
 	}
 	return openapi.SkillScanResponse{
-		SnapshotId:   snapshot.ID,
-		ScannedAt:    snapshot.ScannedAt,
-		SourceGroups: groups,
-		Diagnostics:  skillDiagnostics(snapshot.Diagnostics),
+		SnapshotId:          snapshot.ID,
+		ScannedAt:           snapshot.ScannedAt,
+		CatalogMatchPending: &catalogMatchPending,
+		SourceGroups:        groups,
+		Diagnostics:         skillDiagnostics(snapshot.Diagnostics),
 	}
 }
 
@@ -695,7 +698,7 @@ func skillSummary(skill domain.SkillAsset) openapi.SkillSummary {
 		ManagementState:   openapi.SkillManagementState(skill.ManagementState),
 		AvailabilityState: openapi.SkillAvailabilityState(skill.AvailabilityState),
 		SourceId:          skill.Source.ID,
-		OriginPluginId:    optionalString(skill.Source.PluginID),
+		OriginPluginId:    optionalString(skill.OriginPluginID),
 		ContentHash:       skill.ContentHash,
 		Provenance:        mapSkillProvenance(skill.Provenance),
 		Bindings:          skillBindings(skill.Bindings),
@@ -723,7 +726,7 @@ func skillDetail(skill domain.SkillAsset) openapi.SkillDetail {
 		ManagementState:       openapi.SkillManagementState(skill.ManagementState),
 		AvailabilityState:     openapi.SkillAvailabilityState(skill.AvailabilityState),
 		SourceId:              skill.Source.ID,
-		OriginPluginId:        optionalString(skill.Source.PluginID),
+		OriginPluginId:        optionalString(skill.OriginPluginID),
 		ContentHash:           skill.ContentHash,
 		Provenance:            mapSkillProvenance(skill.Provenance),
 		Source:                skillSource(skill.Source),
