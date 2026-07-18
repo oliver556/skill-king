@@ -3,7 +3,7 @@ import { computed, onScopeDispose, shallowRef, watch } from "vue";
 import { useRouter } from "vue-router";
 
 import { useCommonCopy } from "@/i18n";
-import { X } from "lucide-vue-next";
+import { Trash2, X } from "lucide-vue-next";
 
 import { Button } from "@/components/ui/button";
 import { useClientsQuery } from "@/features/clients/queries";
@@ -190,9 +190,14 @@ function planErrorMessage(error: unknown, fallback: string): string {
   return error instanceof Error && error.message ? error.message : fallback;
 }
 
-async function createAdoptPlan() {
+function requestAdoptPlan() {
   const skill = selectedSkill.value;
   if (adoptPending.value || !skill || skill.managementState !== "candidate") return;
+  void createAdoptPlan(skill);
+}
+
+async function createAdoptPlan(skill: SkillRecord) {
+  if (adoptPending.value || skill.managementState !== "candidate") return;
 
   try {
     const plan = await createAdoptPlanMutation.mutateAsync({
@@ -522,9 +527,9 @@ onScopeDispose(() => {
 
     <div v-if="state === 'in-use' && selectedIds.size > 0" class="fixed bottom-5 left-[calc(var(--sidebar-width)+(100vw-var(--sidebar-width))/2)] z-40 flex -translate-x-1/2 items-center gap-2 rounded-[var(--radius-lg)] border border-[var(--border-strong)] bg-[color-mix(in_srgb,var(--panel)_94%,transparent)] py-[9px] pr-2.5 pl-3.5 shadow-[0_18px_46px_rgba(3,7,13,.34)] backdrop-blur-[18px] max-[680px]:bottom-3 max-[680px]:left-1/2 max-[680px]:w-[calc(100vw-24px)] max-[680px]:flex-wrap max-[680px]:justify-center max-[680px]:[&_[data-slot=button]]:min-h-11" role="toolbar" :aria-label="copy.skillWorkspace.bulk.selected(selectedIds.size)">
       <strong class="whitespace-nowrap pr-1.5 text-[13px]">{{ copy.skillWorkspace.bulk.selected(selectedIds.size) }}</strong>
-      <Button variant="primary" @click="runBulkAction">{{ copy.skillWorkspace.bulk.enableMissing }}</Button>
-      <Button @click="runBulkAction">{{ copy.skillWorkspace.bulk.disable }}</Button>
-      <Button variant="destructive" @click="runBulkAction">{{ copy.skillWorkspace.bulk.remove }}</Button>
+      <Button variant="primary" @click="runBulkAction">{{ copy.skillWorkspace.bulk.enableAll }}</Button>
+      <Button @click="runBulkAction">{{ copy.skillWorkspace.bulk.disableAll }}</Button>
+      <Button size="icon" variant="ghost" class="text-[var(--destructive)] hover:text-[var(--destructive)]" :aria-label="copy.skillWorkspace.bulk.deleteSelected" :title="copy.skillWorkspace.bulk.deleteSelected" @click="runBulkAction"><Trash2 class="size-4" aria-hidden="true" /></Button>
       <Button size="icon" class="text-[var(--muted)]" :aria-label="copy.skillWorkspace.bulk.clear" @click="selectedIds = new Set()"><X class="size-4" aria-hidden="true" /></Button>
     </div>
 
@@ -540,7 +545,7 @@ onScopeDispose(() => {
       :delete-pending="createDeletePlanMutation.isPending.value || applyPlanMutation.isPending.value"
       @close="closeSkillDialog"
       @notify="showToast"
-      @adopt="createAdoptPlan"
+      @adopt="requestAdoptPlan"
       @binding-request="createBindingPlan"
       @save-document="saveManagedDocument"
       @copy-independent="copyPluginSkill"

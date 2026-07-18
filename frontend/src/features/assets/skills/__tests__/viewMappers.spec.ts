@@ -34,6 +34,9 @@ const scan: SkillScanModel = {
           contentHash: "sha256:skill",
           provenance: {
             kind: "github",
+            repositoryId: "github:mattpocock/skills",
+            repositoryLabel: "mattpocock/skills",
+            repositoryUrl: "https://github.com/mattpocock/skills",
             sourcePath: "skills/reviewer",
             sourceUrl: "https://github.com/openai/skill-king/tree/main/skills/reviewer",
           },
@@ -76,19 +79,20 @@ describe("Skill view mappers", () => {
     const skill = sources[0]?.skills[0];
 
     expect(sources[0]).toMatchObject({
-      id: "canonical-source",
-      name: "Skill King shared",
-      repositoryLabel: "openai/skill-king",
-      repositoryUrl: "https://github.com/openai/skill-king",
+      id: "github:mattpocock/skills",
+      kind: "external",
+      name: "mattpocock/skills",
+      repositoryLabel: "mattpocock/skills",
+      repositoryUrl: "https://github.com/mattpocock/skills",
     });
     expect(skill).toMatchObject({
       id: "reviewer",
       managementState: "managed",
       contentHash: "sha256:skill",
-      sourceName: "Skill King shared",
-      sourceKind: "canonical",
-      repositoryLabel: "openai/skill-king",
-      repositoryUrl: "https://github.com/openai/skill-king",
+      sourceName: "mattpocock/skills",
+      sourceKind: "external",
+      repositoryLabel: "mattpocock/skills",
+      repositoryUrl: "https://github.com/mattpocock/skills",
       provenance: expect.objectContaining({
         sourceUrl: "https://github.com/openai/skill-king/tree/main/skills/reviewer",
       }),
@@ -104,6 +108,55 @@ describe("Skill view mappers", () => {
     expect(skillBindingCoverage(skill!)).toEqual({ enabled: 1, actionable: 2 });
     expect(skill).not.toHaveProperty("sourcePath");
     expect(bindingVisualState(skill!, [skill!.bindings![0]!])).toBe("enabled");
+  });
+
+  it("keeps a native managed Skill in the canonical group", () => {
+    const nativeScan: SkillScanModel = {
+      ...scan,
+      sourceGroups: [{
+        ...scan.sourceGroups[0]!,
+        skills: [{
+          ...scan.sourceGroups[0]!.skills[0]!,
+          provenance: { kind: "local_unknown" },
+        }],
+      }],
+    };
+
+    expect(mapSkillScanToSources(nativeScan)[0]).toMatchObject({
+      id: "canonical-source",
+      kind: "canonical",
+      name: "Skill King shared",
+    });
+  });
+
+  it("merges managed Skills from the same repository and splits different repositories", () => {
+    const first = scan.sourceGroups[0]!.skills[0]!;
+    const grouped = mapSkillScanToSources({
+      ...scan,
+      sourceGroups: [{
+        ...scan.sourceGroups[0]!,
+        skills: [
+          first,
+          { ...first, id: "reviewer-two", name: "reviewer-two" },
+          {
+            ...first,
+            id: "azure-ai",
+            name: "azure-ai",
+            provenance: {
+              ...first.provenance!,
+              repositoryId: "github:microsoft/azure-skills",
+              repositoryLabel: "microsoft/azure-skills",
+              repositoryUrl: "https://github.com/microsoft/azure-skills",
+            },
+          },
+        ],
+      }],
+    });
+
+    expect(grouped.map((source) => [source.id, source.skills.length])).toEqual([
+      ["github:mattpocock/skills", 2],
+      ["github:microsoft/azure-skills", 1],
+    ]);
   });
 
   it("keeps candidate availability external without counting it as enabled", () => {

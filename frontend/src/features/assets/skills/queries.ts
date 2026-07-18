@@ -5,13 +5,18 @@ import { queryKeys } from "@/api/queryKeys";
 
 import { getSkill, listSkills, scanSkills } from "./api";
 import { mapSkillDetail, mapSkillScan } from "./mappers";
-import type { SkillListView } from "./types";
+import type { SkillListView, SkillScanModel } from "./types";
+
+export function catalogMatchRefetchInterval(data: Pick<SkillScanModel, "catalogMatchPending"> | undefined) {
+  return data?.catalogMatchPending ? 1_500 : false;
+}
 
 export function useSkillsQuery(view: MaybeRefOrGetter<SkillListView>) {
   const resolvedView = computed(() => toValue(view));
   return useQuery({
     queryKey: computed(() => queryKeys.skills.list(resolvedView.value)),
     queryFn: async () => mapSkillScan(await listSkills(resolvedView.value)),
+    refetchInterval: (query) => catalogMatchRefetchInterval(query.state.data),
   });
 }
 

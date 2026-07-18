@@ -1,4 +1,4 @@
-import { fireEvent, screen } from "@testing-library/vue";
+import { fireEvent, screen, within } from "@testing-library/vue";
 import { defineComponent, shallowRef } from "vue";
 import { createMemoryHistory, createRouter } from "vue-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -33,7 +33,7 @@ async function renderSidebar() {
   });
 }
 
-describe("Sidebar refresh", () => {
+describe("Sidebar", () => {
   beforeEach(() => {
     mocks.scanPending = shallowRef(false);
     mocks.scanMutateAsync.mockReset();
@@ -56,5 +56,33 @@ describe("Sidebar refresh", () => {
 
     expect(screen.getByRole("button", { name: "Refresh" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Refresh" })).toHaveAttribute("aria-busy", "true");
+  });
+
+  it("groups local assets and marketplace sources in the agreed order", async () => {
+    await renderSidebar();
+
+    const navigation = screen.getByRole("navigation", { name: "Primary navigation" });
+    const assetGroup = screen.getByRole("button", { name: "Assets" }).parentElement!;
+    const marketplaceGroup = screen.getByRole("button", { name: "Marketplace" }).parentElement!;
+
+    expect(within(assetGroup).getAllByRole("link").map((link) => link.textContent?.trim())).toEqual([
+      "Skill0",
+      "Plugin",
+      "MCP server",
+      "Slash command",
+      "CLI",
+    ]);
+    expect(within(marketplaceGroup).getAllByRole("link").map((link) => link.textContent?.trim())).toEqual([
+      "Skill",
+      "Plugin",
+      "MCP",
+      "CLI",
+    ]);
+    expect(Array.from(navigation.children).map((item) => item.textContent?.replace(/\s+/g, "").trim())).toEqual([
+      "Overview",
+      "AssetsSkill0PluginMCPserverSlashcommandCLI",
+      "MarketplaceSkillPluginMCPCLI",
+      "Logs",
+    ]);
   });
 });

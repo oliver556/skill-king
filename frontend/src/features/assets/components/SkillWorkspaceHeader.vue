@@ -27,11 +27,9 @@ const copy = useAssetsCopy();
 </script>
 
 <template>
-  <header class="mb-[18px] flex items-end justify-between gap-5 max-[680px]:mb-[19px] max-[680px]:flex-col max-[680px]:items-stretch">
+  <header class="mb-[18px] flex items-center justify-between gap-5 max-[680px]:mb-[19px] max-[680px]:flex-col max-[680px]:items-stretch">
     <div class="min-w-0">
-      <h1 class="text-2xl leading-[1.08] font-[760] text-[var(--ink)] [text-wrap:balance]">{{ copy.skillWorkspace.title }}</h1>
-      <p class="mt-2 max-w-[72ch] text-sm text-[var(--muted)] [text-wrap:pretty]">{{ copy.skillWorkspace.description }}</p>
-      <div class="mt-2.5 flex flex-wrap gap-1.5">
+      <div class="flex flex-wrap gap-1.5">
         <template v-if="state === 'in-use'">
           <Badge variant="success">{{ copy.skillWorkspace.stats.inUse(skillCount) }}</Badge>
           <Badge variant="warning">{{ copy.skillWorkspace.stats.partial(partialCount) }}</Badge>

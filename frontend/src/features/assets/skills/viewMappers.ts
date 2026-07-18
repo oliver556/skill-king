@@ -19,13 +19,6 @@ function words(value: string): string {
   return value.replaceAll("_", " ").replace(/^./, (character) => character.toUpperCase());
 }
 
-function sourceMark(source: SkillSourceModel): string {
-  if (source.kind === "canonical") return "SK";
-  if (source.kind === "plugin") return "PL";
-  const initials = source.name.match(/[A-Za-z0-9]+/g)?.map((part) => part[0]).join("") ?? "EX";
-  return initials.slice(0, 3).toUpperCase();
-}
-
 function sourceAction(source: SkillSourceModel): SkillSourceAction | undefined {
   return source.kind === "plugin" && source.pluginId ? "plugin" : undefined;
 }
@@ -86,15 +79,43 @@ function mapSkillRecord(
 function mapSource(source: SkillSourceModel, skills: readonly SkillRecord[]): SkillSource {
   return {
     id: source.id,
-    mark: sourceMark(source),
+    kind: source.kind,
     name: source.name,
     repositoryLabel: source.repositoryLabel,
     repositoryUrl: source.repositoryUrl,
-    badge: `${words(source.kind)} source`,
     badgeTone: sourceBadgeTone(source),
     action: sourceAction(source),
     pluginId: source.pluginId,
     skills,
+  };
+}
+
+function presentationSource(source: SkillSourceModel, skill: SkillSummaryModel): SkillSourceModel {
+  if (source.kind !== "canonical") return source;
+
+  const provenance = skill.provenance;
+  if (skill.originPluginId) {
+    return {
+      id: `plugin:${skill.originPluginId}`,
+      kind: "plugin",
+      name: skill.originPluginId,
+      pluginId: skill.originPluginId,
+      repositoryId: provenance?.repositoryId,
+      repositoryLabel: provenance?.repositoryLabel,
+      repositoryUrl: provenance?.repositoryUrl,
+    };
+  }
+
+  const repositoryIdentity = provenance?.repositoryId ?? provenance?.repositoryUrl;
+  if (!repositoryIdentity) return source;
+
+  return {
+    id: repositoryIdentity,
+    kind: "external",
+    name: provenance?.repositoryLabel ?? provenance?.repositoryUrl ?? source.name,
+    repositoryId: provenance?.repositoryId,
+    repositoryLabel: provenance?.repositoryLabel,
+    repositoryUrl: provenance?.repositoryUrl,
   };
 }
 
@@ -139,10 +160,24 @@ export function skillBindingCoverage(skill: SkillRecord): { enabled: number; act
 export function mapSkillScanToSources(scan: SkillScanModel | undefined): readonly SkillSource[] {
   if (!scan) return [];
   let updatedRank = scan.sourceGroups.reduce((total, group) => total + group.skills.length, 0);
-  return scan.sourceGroups.map((group) => {
-    const skills = group.skills.map((skill) => mapSkillRecord(skill, group.source, updatedRank--));
-    return mapSource(group.source, skills);
-  });
+  const grouped = new Map<string, { source: SkillSourceModel; skills: SkillRecord[] }>();
+
+  for (const group of scan.sourceGroups) {
+    for (const skill of group.skills) {
+      const source = presentationSource(group.source, skill);
+      const existing = grouped.get(source.id);
+      if (existing) {
+        existing.skills.push(mapSkillRecord(skill, existing.source, updatedRank--));
+      } else {
+        grouped.set(source.id, {
+          source,
+          skills: [mapSkillRecord(skill, source, updatedRank--)],
+        });
+      }
+    }
+  }
+
+  return [...grouped.values()].map((group) => mapSource(group.source, group.skills));
 }
 
 export function mapSkillDetailToRecord(detail: SkillDetailModel): SkillRecord {

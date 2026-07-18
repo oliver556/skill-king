@@ -102,6 +102,7 @@ export interface SkillSourceGroupModel {
 export interface SkillScanModel {
   snapshotId: SkillScanDto["snapshotId"];
   scannedAt: SkillScanDto["scannedAt"];
+  catalogMatchPending?: SkillScanDto["catalogMatchPending"];
   sourceGroups: readonly SkillSourceGroupModel[];
   diagnostics: readonly SkillDiagnosticModel[];
 }

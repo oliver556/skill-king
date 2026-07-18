@@ -79,11 +79,10 @@ export interface SkillRecord {
 
 export interface SkillSource {
   id: string;
-  mark: string;
+  kind: SkillSourceModel["kind"];
   name: string;
   repositoryLabel?: string;
   repositoryUrl?: string;
-  badge: string;
   badgeTone: SkillBadgeTone;
   action?: SkillSourceAction;
   pluginId?: string;

@@ -1,22 +1,106 @@
-import { screen } from "@testing-library/vue";
+import { fireEvent, screen } from "@testing-library/vue";
 import { describe, expect, it } from "vitest";
 
+import { createLocalePlugin, LOCALE_STORAGE_KEY } from "@/i18n";
 import { render } from "@/test/render";
 import type { SkillSource } from "../../types";
 import SkillSourceGroup from "../SkillSourceGroup.vue";
 
 const source: SkillSource = {
   id: "shared",
-  mark: "SK",
+  kind: "canonical",
   name: "Skill King shared",
   repositoryLabel: "openai/skill-king",
   repositoryUrl: "https://github.com/openai/skill-king",
-  badge: "Managed source",
   badgeTone: "accent",
   skills: [],
 };
 
 describe("SkillSourceGroup", () => {
+  it("renders source identity instead of a generated letter mark", async () => {
+    const rendered = render(SkillSourceGroup, {
+      props: {
+        source,
+        layout: "list",
+        showHeader: true,
+        collapsed: false,
+        selectedIds: new Set<string>(),
+      },
+    });
+
+    expect(rendered.container.querySelector('[data-source-logo="canonical"]')).toBeInTheDocument();
+    expect(screen.queryByText("SK", { exact: true })).not.toBeInTheDocument();
+
+    await rendered.rerender({
+      source: { ...source, kind: "external" },
+      layout: "list",
+      showHeader: true,
+      collapsed: false,
+      selectedIds: new Set<string>(),
+    });
+
+    const avatar = rendered.container.querySelector<HTMLImageElement>('[data-source-logo="github-avatar"]');
+    expect(avatar).toHaveAttribute("src", "https://github.com/openai.png?size=80");
+    expect(rendered.container.querySelector('[data-source-logo="github-fallback"]')).toBeInTheDocument();
+
+    await fireEvent.load(avatar!);
+    expect(rendered.container.querySelector('[data-source-logo="github-fallback"]')).not.toBeInTheDocument();
+
+    await fireEvent.error(avatar!);
+    expect(rendered.container.querySelector('[data-source-logo="github-fallback"]')).toBeInTheDocument();
+
+    await rendered.rerender({
+      source: { ...source, kind: "external", repositoryLabel: undefined, repositoryUrl: undefined },
+      layout: "list",
+      showHeader: true,
+      collapsed: false,
+      selectedIds: new Set<string>(),
+    });
+    expect(rendered.container.querySelector('[data-source-logo="local"]')).toBeInTheDocument();
+
+    await rendered.rerender({
+      source: { ...source, kind: "plugin", pluginId: "sites" },
+      layout: "list",
+      showHeader: true,
+      collapsed: false,
+      selectedIds: new Set<string>(),
+    });
+    expect(rendered.container.querySelector('[data-source-logo="plugin"]')).toBeInTheDocument();
+  });
+
+  it("uses semantic surfaces for the source-group hierarchy", () => {
+    const { container } = render(SkillSourceGroup, {
+      props: {
+        source: {
+          ...source,
+          skills: [{
+            id: "reviewer",
+            name: "reviewer",
+            description: "Reviews changes.",
+            sourceId: source.id,
+            sourceName: source.name,
+            managementState: "managed",
+            contentHash: "sha256:reviewer",
+            badge: "Managed",
+            badgeTone: "accent",
+            harnesses: [],
+            bindings: [],
+            updatedRank: 1,
+          }],
+        },
+        layout: "list",
+        showHeader: true,
+        collapsed: false,
+        selectedIds: new Set<string>(),
+      },
+    });
+
+    expect(container.querySelector("section")).toHaveClass("border-[var(--skill-group-line)]", "bg-[var(--skill-group)]");
+    expect(container.querySelector("header")).toHaveClass("border-[var(--skill-group-divider)]", "bg-[var(--skill-group-head)]");
+    expect(container.querySelector("header + div")).toHaveClass("bg-[var(--skill-group-items)]");
+    expect(container.querySelector("article")).toHaveClass("border-[var(--skill-row-line)]", "bg-[var(--skill-row)]");
+  });
+
   it("links the repository and omits local paths and fake folder actions", () => {
     render(SkillSourceGroup, {
       props: {
@@ -53,8 +137,8 @@ describe("SkillSourceGroup", () => {
     expect(screen.getByLabelText("Codex · Not detected")).toHaveAttribute("data-logo", "codex-logo.svg");
   });
 
-  it("uses one centered SVG chevron for expanded and collapsed states", async () => {
-    const { rerender } = render(SkillSourceGroup, {
+  it("uses the full header as an icon-only up/down disclosure control", async () => {
+    const rendered = render(SkillSourceGroup, {
       props: {
         source,
         layout: "list",
@@ -64,11 +148,17 @@ describe("SkillSourceGroup", () => {
       },
     });
 
-    const expandedIcon = screen.getByRole("button", { name: "Collapse" }).querySelector('[data-slot="source-accordion-icon"]');
+    const disclosure = screen.getByRole("button", { name: "Collapse" });
+    const expandedIcon = disclosure.querySelector('[data-slot="source-accordion-icon"]');
+    expect(disclosure).toHaveClass("absolute", "inset-0");
+    expect(disclosure).not.toHaveTextContent("Collapse");
     expect(expandedIcon).toBeInstanceOf(SVGElement);
-    expect(expandedIcon).not.toHaveClass("-rotate-90");
+    expect(expandedIcon).toHaveClass("rotate-180");
 
-    await rerender({
+    await fireEvent.click(disclosure);
+    expect(rendered.emitted("toggleGroup")).toEqual([[source.id]]);
+
+    await rendered.rerender({
       source,
       layout: "list",
       showHeader: true,
@@ -76,7 +166,28 @@ describe("SkillSourceGroup", () => {
       selectedIds: new Set<string>(),
     });
 
-    expect(screen.getByRole("button", { name: "Expand" }).querySelector('[data-slot="source-accordion-icon"]')).toHaveClass("-rotate-90");
+    const collapsedDisclosure = screen.getByRole("button", { name: "Expand" });
+    expect(collapsedDisclosure).not.toHaveTextContent("Expand");
+    expect(collapsedDisclosure.querySelector('[data-slot="source-accordion-icon"]')).not.toHaveClass("rotate-180");
+  });
+
+  it("localizes the external source badge", () => {
+    window.localStorage.setItem(LOCALE_STORAGE_KEY, "zh-CN");
+
+    render(SkillSourceGroup, {
+      props: {
+        source: { ...source, kind: "external" },
+        layout: "list",
+        showHeader: true,
+        collapsed: false,
+        selectedIds: new Set<string>(),
+      },
+      global: { plugins: [createLocalePlugin()] },
+    });
+    window.localStorage.removeItem(LOCALE_STORAGE_KEY);
+
+    expect(screen.getByText("外部来源")).toBeInTheDocument();
+    expect(screen.queryByText("External source")).not.toBeInTheDocument();
   });
 
   it("routes Plugin-owned Skills through their owning Plugin", () => {
@@ -195,5 +306,38 @@ describe("SkillSourceGroup", () => {
     expect(container.querySelector('[data-slot="skill-card-title"]')).toHaveClass("pr-8");
     expect(container.querySelector('[data-slot="skill-card-candidate-evidence"]')).toHaveClass("w-full");
     expect(container.querySelector('[data-slot="skill-card-description"]')).toHaveClass("w-full");
+  });
+
+  it("uses a compact two-line description for managed Skill cards", () => {
+    const { container } = render(SkillSourceGroup, {
+      props: {
+        source: {
+          ...source,
+          skills: [{
+            id: "managed-card",
+            name: "managed-card",
+            description: "A long managed Skill description that should use two lines before truncating the remaining text in card layout.",
+            sourceId: source.id,
+            sourceName: source.name,
+            managementState: "managed",
+            contentHash: "sha256:managed-card",
+            badge: "Managed",
+            badgeTone: "accent",
+            harnesses: ["codex"],
+            bindings: [{ harness: "codex", scope: "user", availabilityState: "direct", bindingState: "direct_enabled", targetPath: "/home/test/.agents/skills/managed-card" }],
+            updatedRank: 1,
+          }],
+        },
+        layout: "card",
+        showHeader: true,
+        collapsed: false,
+        selectedIds: new Set<string>(),
+      },
+    });
+
+    expect(container.querySelector("article")).not.toHaveClass("min-h-[204px]");
+    expect(container.querySelector("article")).toHaveClass("grid-rows-[auto_auto]");
+    expect(container.querySelector('[data-slot="skill-card-description"]')).toHaveClass("line-clamp-2", "whitespace-normal");
+    expect(container.querySelector('[data-slot="skill-card-description"]')).not.toHaveClass("whitespace-nowrap");
   });
 });

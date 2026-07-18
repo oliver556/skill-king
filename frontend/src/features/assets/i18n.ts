@@ -30,7 +30,7 @@ const englishAssetsCopy = {
       errorCopy: "The Skill inventory request failed.",
     },
     controls: {
-      searchPlaceholder: "Search Skill name, description, or source",
+      searchPlaceholder: "Search by name, description, or source",
       searchAria: "Search local Skills",
       display: "View",
       list: "List",
@@ -57,6 +57,11 @@ const englishAssetsCopy = {
     },
     source: {
       skillCount: (count: number) => `${count} ${count === 1 ? "Skill" : "Skills"}`,
+      kind: {
+        canonical: "Canonical source",
+        external: "External source",
+        plugin: "Plugin source",
+      },
       checkUpdates: "Check updates",
       viewPlugin: "View Plugin",
       collapse: "Collapse",
@@ -218,9 +223,9 @@ const englishAssetsCopy = {
     },
     bulk: {
       selected: (count: number) => `${count} selected`,
-      enableMissing: "Enable missing",
-      disable: "Disable selected",
-      remove: "Remove",
+      enableAll: "Enable all",
+      disableAll: "Disable all",
+      deleteSelected: "Delete selected",
       clear: "Clear selection",
     },
     messages: {
@@ -339,7 +344,7 @@ export const assetsCopy = {
         errorCopy: "Skill 清单请求失败。",
       },
       controls: {
-        searchPlaceholder: "搜索 Skill 名称、描述或来源",
+        searchPlaceholder: "按名称、描述或来源搜索",
         searchAria: "搜索本地 Skill",
         display: "展示",
         list: "列表",
@@ -366,6 +371,11 @@ export const assetsCopy = {
       },
       source: {
         skillCount: (count: number) => `${count} 个 Skill`,
+        kind: {
+          canonical: "规范来源",
+          external: "外部来源",
+          plugin: "Plugin 来源",
+        },
         checkUpdates: "检查更新",
         viewPlugin: "查看 Plugin",
         collapse: "收起",
@@ -527,9 +537,9 @@ export const assetsCopy = {
       },
       bulk: {
         selected: (count: number) => `已选择 ${count} 个`,
-        enableMissing: "启用缺失项",
-        disable: "停用所选",
-        remove: "移除",
+        enableAll: "全部启用",
+        disableAll: "全部停用",
+        deleteSelected: "删除所选",
         clear: "清除选择",
       },
       messages: {

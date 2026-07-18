@@ -120,6 +120,7 @@ export function mapSkillScan(dto: SkillScanDto): SkillScanModel {
   return {
     snapshotId: dto.snapshotId,
     scannedAt: dto.scannedAt,
+    catalogMatchPending: dto.catalogMatchPending,
     sourceGroups: dto.sourceGroups.map((group) => ({
       source: mapSkillSource(group.source),
       skills: group.skills.map(mapSkillSummary),

@@ -26,36 +26,27 @@
         </RouterLink>
       </div>
 
-      <div :class="[navSectionClass, 'max-[680px]:mb-1 max-[680px]:!p-[8.5px]']">
-        <RouterLink :class="[navLinkClass, route.path === '/tools' && activeNavLinkClass]" to="/tools" :aria-label="glossary.aiTools" @click="emit('closeMobileNav')">
-          <Cpu class="size-4" aria-hidden="true" /><span :class="navLabelClass">{{ glossary.aiTools }}</span>
-        </RouterLink>
-        <RouterLink :class="[navLinkClass, route.path === '/logs' && activeNavLinkClass]" to="/logs" :aria-label="copy.routeTitles.logs" @click="emit('closeMobileNav')">
-          <ScrollText class="size-4" aria-hidden="true" /><span :class="navLabelClass">{{ copy.routeTitles.logs }}</span>
-        </RouterLink>
-      </div>
-
       <div :class="[navGroupClass, isAssetGroupActive && activeNavGroupClass]">
         <Button variant="ghost" size="sm" :class="navGroupHeadClass" :aria-expanded="groupOpen.assets" :aria-label="common.nav.assets" @click="toggleGroup('assets')">
-          <Boxes class="size-4" aria-hidden="true" /><span :class="navLabelClass">{{ common.nav.assets }}</span><span :class="navCountClass">{{ totalSkillCount }}</span><ChevronDown class="size-3.5 justify-self-center text-[var(--subtle)] transition-transform duration-200 max-[1080px]:hidden max-[680px]:block" :class="{ '-rotate-90': !groupOpen.assets }" aria-hidden="true" />
+          <Boxes class="size-4" aria-hidden="true" /><span :class="navLabelClass">{{ common.nav.assets }}</span><ChevronDown class="size-3.5 justify-self-center text-[var(--subtle)] transition-transform duration-200 max-[1080px]:hidden max-[680px]:block" :class="{ '-rotate-90': !groupOpen.assets }" aria-hidden="true" />
         </Button>
         <div v-if="groupOpen.assets" class="relative z-[1] grid gap-1 pl-3.5 max-[1080px]:pl-0 max-[680px]:gap-[5px] max-[680px]:pl-3">
           <RouterLink :class="[navSubLinkClass, isAsset('skills') && activeSubLinkClass]" :to="assetTo('skills')" :aria-label="glossary.skill" @click="emit('closeMobileNav')">
             <span class="block size-1.5 rounded-full bg-current opacity-70"></span><span :class="navLabelClass">{{ glossary.skill }}</span><span :class="navCountClass">{{ totalSkillCount }}</span>
           </RouterLink>
-          <RouterLink :class="[navSubLinkClass, isAsset('slash-commands') && activeSubLinkClass]" :to="assetTo('slash-commands')" :aria-label="glossary.slashCommand" @click="emit('closeMobileNav')">
-            <span class="block size-1.5 rounded-full bg-current opacity-70"></span><span :class="navLabelClass">{{ glossary.slashCommand }}</span>
+          <RouterLink :class="[navSubLinkClass, isAsset('plugins') && activeSubLinkClass]" :to="assetTo('plugins')" :aria-label="glossary.plugin" @click="emit('closeMobileNav')">
+            <span class="block size-1.5 rounded-full bg-current opacity-70"></span><span :class="navLabelClass">{{ glossary.plugin }}</span>
           </RouterLink>
           <RouterLink :class="[navSubLinkClass, isAsset('mcp') && activeSubLinkClass]" :to="assetTo('mcp')" :aria-label="glossary.mcpServer" @click="emit('closeMobileNav')">
             <span class="block size-1.5 rounded-full bg-current opacity-70"></span><span :class="navLabelClass">{{ glossary.mcpServer }}</span>
           </RouterLink>
+          <RouterLink :class="[navSubLinkClass, isAsset('slash-commands') && activeSubLinkClass]" :to="assetTo('slash-commands')" :aria-label="glossary.slashCommand" @click="emit('closeMobileNav')">
+            <span class="block size-1.5 rounded-full bg-current opacity-70"></span><span :class="navLabelClass">{{ glossary.slashCommand }}</span>
+          </RouterLink>
+          <RouterLink :class="[navSubLinkClass, isAsset('cli') && activeSubLinkClass]" :to="assetTo('cli')" :aria-label="glossary.cli" @click="emit('closeMobileNav')">
+            <span class="block size-1.5 rounded-full bg-current opacity-70"></span><span :class="navLabelClass">{{ glossary.cli }}</span>
+          </RouterLink>
         </div>
-      </div>
-
-      <div :class="[navSectionClass, 'max-[680px]:mb-1 max-[680px]:!p-[8.5px]']">
-        <RouterLink :class="[navLinkClass, route.path.startsWith('/plugins') && activeNavLinkClass]" to="/plugins" :aria-label="glossary.plugins" @click="emit('closeMobileNav')">
-          <Plug class="size-4" aria-hidden="true" /><span :class="navLabelClass">{{ glossary.plugins }}</span>
-        </RouterLink>
       </div>
 
       <div :class="[navGroupClass, isMarketplaceGroupActive && activeNavGroupClass]">
@@ -66,13 +57,22 @@
           <RouterLink :class="[navSubLinkClass, isMarketplace('skills') && activeSubLinkClass]" :to="marketplaceTo('skills')" :aria-label="glossary.skill" @click="emit('closeMobileNav')">
             <span class="block size-1.5 rounded-full bg-current opacity-70"></span><span :class="navLabelClass">{{ glossary.skill }}</span>
           </RouterLink>
-          <RouterLink :class="[navSubLinkClass, isMarketplace('mcp') && activeSubLinkClass]" :to="marketplaceTo('mcp')" :aria-label="glossary.mcp" @click="emit('closeMobileNav')">
-            <span class="block size-1.5 rounded-full bg-current opacity-70"></span><span :class="navLabelClass">{{ glossary.mcp }}</span>
-          </RouterLink>
           <RouterLink :class="[navSubLinkClass, isMarketplace('plugins') && activeSubLinkClass]" :to="marketplaceTo('plugins')" :aria-label="glossary.plugin" @click="emit('closeMobileNav')">
             <span class="block size-1.5 rounded-full bg-current opacity-70"></span><span :class="navLabelClass">{{ glossary.plugin }}</span>
           </RouterLink>
+          <RouterLink :class="[navSubLinkClass, isMarketplace('mcp') && activeSubLinkClass]" :to="marketplaceTo('mcp')" :aria-label="glossary.mcp" @click="emit('closeMobileNav')">
+            <span class="block size-1.5 rounded-full bg-current opacity-70"></span><span :class="navLabelClass">{{ glossary.mcp }}</span>
+          </RouterLink>
+          <RouterLink :class="[navSubLinkClass, isMarketplace('cli') && activeSubLinkClass]" :to="marketplaceTo('cli')" :aria-label="glossary.cli" @click="emit('closeMobileNav')">
+            <span class="block size-1.5 rounded-full bg-current opacity-70"></span><span :class="navLabelClass">{{ glossary.cli }}</span>
+          </RouterLink>
         </div>
+      </div>
+
+      <div :class="[navSectionClass, 'max-[680px]:mb-1 max-[680px]:!p-[8.5px]']">
+        <RouterLink :class="[navLinkClass, route.path === '/logs' && activeNavLinkClass]" to="/logs" :aria-label="copy.routeTitles.logs" @click="emit('closeMobileNav')">
+          <ScrollText class="size-4" aria-hidden="true" /><span :class="navLabelClass">{{ copy.routeTitles.logs }}</span>
+        </RouterLink>
       </div>
     </nav>
 
@@ -115,7 +115,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, shallowRef, useTemplateRef, watch } from "vue";
 import { RouterLink, useRoute } from "vue-router";
-import { Boxes, Check, ChevronDown, Cpu, Languages, Plug, RefreshCw, ScrollText, Settings, Store, SunMoon, X } from "lucide-vue-next";
+import { Boxes, Check, ChevronDown, Languages, RefreshCw, ScrollText, Settings, Store, SunMoon, X } from "lucide-vue-next";
 
 import { Button } from "@/components/ui/button";
 import { useCommonCopy, useGlossary, useLocale, type Locale } from "@/i18n";
@@ -126,8 +126,8 @@ import { skillHarnesses } from "@/features/assets/types";
 import { useShellCopy } from "./i18n";
 
 type NavGroupKey = "assets" | "marketplace";
-type AssetKind = "skills" | "slash-commands" | "mcp";
-type MarketplaceKind = "skills" | "mcp" | "plugins";
+type AssetKind = "skills" | "plugins" | "mcp" | "slash-commands" | "cli";
+type MarketplaceKind = "skills" | "plugins" | "mcp" | "cli";
 
 const emit = defineEmits<{
   closeMobileNav: [];
@@ -167,14 +167,16 @@ const activeNavLinkClass = "bg-[color-mix(in_srgb,var(--accent-soft)_64%,var(--p
 const activeSubLinkClass = "bg-[color-mix(in_srgb,var(--accent-soft)_74%,var(--panel-2))] text-[var(--ink)] max-[680px]:border max-[680px]:border-[var(--accent-line)] max-[680px]:bg-[color-mix(in_srgb,var(--accent-soft)_72%,var(--panel-2))]";
 const navGroupClass = `${navSectionClass} relative rounded-[var(--radius-md)] py-0.5 pb-1 max-[1080px]:p-0 max-[680px]:gap-2 max-[680px]:p-2.5`;
 const activeNavGroupClass = "bg-[color-mix(in_srgb,var(--panel-2)_24%,transparent)] ring-1 ring-inset ring-[var(--border)]";
-const navGroupHeadClass = "relative z-[1] grid min-h-9 w-full grid-cols-[18px_minmax(0,1fr)_auto_14px] items-center gap-2.5 rounded-[var(--radius-sm)] border border-transparent bg-transparent px-2.5 text-left font-[680] text-[var(--ink)] hover:border-[var(--border)] hover:bg-[var(--panel-2)] max-[1080px]:grid-cols-[18px] max-[1080px]:justify-center max-[680px]:min-h-11 max-[680px]:grid-cols-[18px_minmax(0,1fr)_auto_14px] max-[680px]:justify-stretch";
+const navGroupHeadClass = "relative z-[1] grid min-h-9 w-full grid-cols-[18px_minmax(0,1fr)_14px] items-center gap-2.5 rounded-[var(--radius-sm)] border border-transparent bg-transparent px-2.5 text-left font-[680] text-[var(--ink)] hover:border-[var(--border)] hover:bg-[var(--panel-2)] max-[1080px]:grid-cols-[18px] max-[1080px]:justify-center max-[680px]:min-h-11 max-[680px]:grid-cols-[18px_minmax(0,1fr)_14px] max-[680px]:justify-stretch";
 const navCountClass = "min-w-[22px] rounded-full border border-[var(--border)] px-1.5 py-0.5 text-center font-[var(--font-mono)] text-[11px] text-[var(--subtle)] max-[1080px]:hidden max-[680px]:inline-flex max-[680px]:items-center max-[680px]:justify-center";
 const navLabelClass = "max-[1080px]:hidden max-[680px]:block";
 const sideButtonClass = "grid min-h-[38px] w-full grid-cols-[18px_minmax(0,1fr)_auto] items-center gap-2.5 rounded-[var(--radius-sm)] border border-transparent bg-transparent px-2.5 text-left text-[var(--muted)] hover:bg-[var(--panel-2)] hover:text-[var(--ink)] max-[1080px]:grid-cols-[18px] max-[1080px]:justify-center max-[680px]:min-h-11 max-[680px]:grid-cols-[18px_minmax(0,1fr)] max-[680px]:justify-stretch max-[680px]:border-[var(--border)] max-[680px]:bg-[color-mix(in_srgb,var(--panel)_72%,transparent)]";
-const isAssetGroupActive = computed(() => route.path === "/assets");
+const isAssetGroupActive = computed(() => route.path === "/assets" || route.path === "/tools" || route.path.startsWith("/plugins"));
 const isMarketplaceGroupActive = computed(() => route.path === "/marketplace");
 
 function assetTo(kind: AssetKind) {
+  if (kind === "plugins") return { path: "/plugins" };
+  if (kind === "cli") return { path: "/tools" };
   return { path: "/assets", query: { kind, state: "in-use" } };
 }
 
@@ -183,6 +185,8 @@ function marketplaceTo(kind: MarketplaceKind) {
 }
 
 function isAsset(kind: AssetKind) {
+  if (kind === "plugins") return route.path.startsWith("/plugins");
+  if (kind === "cli") return route.path === "/tools";
   return route.path === "/assets" && (route.query.kind ?? "skills") === kind;
 }
 

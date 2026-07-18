@@ -242,6 +242,24 @@ describe("SkillWorkspace queries", () => {
     expect(screen.getByRole("button", { name: "Needs review 2" })).toBeInTheDocument();
   });
 
+  it("uses all-state labels and an icon-only delete action in the bulk toolbar", async () => {
+    window.localStorage.setItem(LOCALE_STORAGE_KEY, "zh-CN");
+
+    render(SkillWorkspace, {
+      props: { state: "in-use", importRequested: false },
+      global: { plugins: [createLocalePlugin()] },
+    });
+
+    await fireEvent.click(screen.getByRole("checkbox", { name: "选择 real-skill" }));
+
+    const toolbar = screen.getByRole("toolbar", { name: "已选择 1 个" });
+    expect(within(toolbar).getByRole("button", { name: "全部启用" })).toBeInTheDocument();
+    expect(within(toolbar).getByRole("button", { name: "全部停用" })).toBeInTheDocument();
+    const deleteButton = within(toolbar).getByRole("button", { name: "删除所选" });
+    expect(deleteButton.querySelector("svg")).toBeInTheDocument();
+    expect(deleteButton).not.toHaveTextContent(/移除|删除/);
+  });
+
   it("does not render a fake folder action for a source without a real opener", () => {
     render(SkillWorkspace, {
       props: { state: "in-use", importRequested: false },
@@ -390,7 +408,7 @@ describe("SkillWorkspace queries", () => {
     });
   });
 
-  it("adopts a candidate directly without a second Plan dialog", async () => {
+  it("adopts a local-unknown candidate without asking for source input", async () => {
     mocks.reviewData!.value = {
       ...scan,
       sourceGroups: [{
@@ -425,6 +443,42 @@ describe("SkillWorkspace queries", () => {
       expect(screen.queryByRole("dialog", { name: "Review adopt Plan" })).not.toBeInTheDocument();
       expect(screen.queryByRole("dialog", { name: "real-skill" })).not.toBeInTheDocument();
       expect(screen.getByRole("status")).toHaveTextContent("Adopted real-skill");
+    });
+  });
+
+  it("adopts a candidate with authoritative repository evidence directly", async () => {
+    mocks.reviewData!.value = {
+      ...scan,
+      sourceGroups: [{
+        ...scan.sourceGroups[0]!,
+        skills: [{ ...scan.sourceGroups[0]!.skills[0]!, managementState: "candidate", workflowState: "needs_review" }],
+      }],
+    };
+    mocks.detailData!.value = {
+      ...detail,
+      managementState: "candidate",
+      workflowState: "needs_review",
+      provenance: {
+        kind: "github",
+        repositoryId: "github:obra/superpowers",
+        repositoryLabel: "obra/superpowers",
+        repositoryUrl: "https://github.com/obra/superpowers",
+        revision: "main",
+        sourcePath: "skills/real-skill",
+      },
+    };
+    mocks.detailPending!.value = false;
+    mocks.adoptMutateAsync.mockResolvedValue(plan);
+    mocks.applyMutateAsync.mockResolvedValue({ applied: true });
+
+    render(SkillWorkspace, { props: { state: "review", importRequested: false } });
+
+    await fireEvent.click(screen.getByRole("button", { name: "Open real-skill" }));
+    await fireEvent.click(await screen.findByRole("button", { name: "Adopt Skill" }));
+
+    expect(mocks.adoptMutateAsync).toHaveBeenCalledWith({
+      skillId: "real-skill",
+      request: { expectedContentHash: "sha256:real" },
     });
   });
 
