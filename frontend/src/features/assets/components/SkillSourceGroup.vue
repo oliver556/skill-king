@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { ChevronDown, ChevronRight, ExternalLink } from "lucide-vue-next";
+import { ChevronRight, ExternalLink } from "lucide-vue-next";
 
+import CollapsibleSourceGroup from "@/components/app/CollapsibleSourceGroup.vue";
 import { useCommonCopy } from "@/i18n";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -57,35 +58,30 @@ function stateLabel(state: SkillBindingVisualState): string {
 </script>
 
 <template>
-  <section :class="showHeader ? 'overflow-hidden rounded-[var(--radius-lg)] border border-[var(--skill-group-line)] bg-[var(--skill-group)]' : 'contents'">
-    <header v-if="showHeader" class="relative grid min-h-[76px] cursor-pointer grid-cols-[42px_minmax(0,1fr)_auto] items-center gap-3 bg-[var(--skill-group-head)] px-3.5 py-3 pr-14 max-[680px]:grid-cols-[38px_minmax(0,1fr)]" :class="{ 'border-b border-[var(--skill-group-divider)]': !collapsed }">
-      <Button
-        variant="ghost"
-        class="group absolute inset-0 z-0 h-auto w-full cursor-pointer rounded-[var(--radius-lg)] p-0 hover:translate-y-0 hover:bg-transparent"
-        :aria-expanded="!collapsed"
-        :aria-controls="`skill-source-${source.id}`"
-        :aria-label="collapsed ? copy.skillWorkspace.source.expand : copy.skillWorkspace.source.collapse"
-        @click="emit('toggleGroup', source.id)"
-      >
-        <ChevronDown data-slot="source-accordion-icon" class="absolute top-1/2 right-4 size-4 -translate-y-1/2 text-[var(--muted)] transition-[transform,color] duration-150 group-hover:text-[var(--ink)]" :class="{ 'rotate-180': !collapsed }" aria-hidden="true" />
-      </Button>
-      <SkillSourceLogo class="pointer-events-none relative z-10" :source="source" />
-      <div class="pointer-events-none relative z-10 min-w-0">
-        <div class="flex min-w-0 flex-wrap items-center gap-2">
-          <h2 class="text-[15px] font-[780]">
-            <a v-if="source.repositoryUrl" class="pointer-events-auto inline-flex items-center gap-1.5 text-[var(--ink)] hover:text-[var(--accent)]" :href="source.repositoryUrl" target="_blank" rel="noreferrer noopener">{{ source.repositoryLabel ?? source.name }}<ExternalLink class="size-3.5" aria-hidden="true" /></a>
-            <template v-else>{{ source.repositoryLabel ?? source.name }}</template>
-          </h2>
-          <Badge :variant="source.badgeTone === 'accent' ? 'success' : source.badgeTone === 'warning' ? 'warning' : 'default'">{{ copy.skillWorkspace.source.kind[source.kind] }}</Badge>
-          <Badge>{{ copy.skillWorkspace.source.skillCount(source.skills.length) }}</Badge>
-        </div>
+  <CollapsibleSourceGroup
+    :content-id="`skill-source-${source.id}`"
+    :collapsed="collapsed"
+    :show-header="showHeader"
+    :expand-label="copy.skillWorkspace.source.expand"
+    :collapse-label="copy.skillWorkspace.source.collapse"
+    :content-class="layout === 'card' ? 'grid grid-cols-3 gap-2.5 bg-[var(--skill-group-items)] px-2.5 pt-2.5 pb-[11px] max-[1200px]:grid-cols-2 max-[680px]:grid-cols-1' : 'grid grid-cols-1 gap-2 bg-[var(--skill-group-items)] px-2.5 pt-2.5 pb-[11px]'"
+    @toggle="emit('toggleGroup', source.id)"
+  >
+    <template #leading><SkillSourceLogo :source="source" /></template>
+    <template #main>
+      <div class="flex min-w-0 flex-wrap items-center gap-2">
+        <h2 class="text-[15px] font-[780]">
+          <a v-if="source.repositoryUrl" class="pointer-events-auto inline-flex items-center gap-1.5 text-[var(--ink)] hover:text-[var(--accent)]" :href="source.repositoryUrl" target="_blank" rel="noreferrer noopener">{{ source.repositoryLabel ?? source.name }}<ExternalLink class="size-3.5" aria-hidden="true" /></a>
+          <template v-else>{{ source.repositoryLabel ?? source.name }}</template>
+        </h2>
+        <Badge :variant="source.badgeTone === 'accent' ? 'success' : source.badgeTone === 'warning' ? 'warning' : 'default'">{{ copy.skillWorkspace.source.kind[source.kind] }}</Badge>
+        <Badge>{{ copy.skillWorkspace.source.skillCount(source.skills.length) }}</Badge>
       </div>
-      <div v-if="source.action === 'plugin'" class="pointer-events-none relative z-10 flex items-center gap-2 max-[680px]:col-span-full max-[680px]:flex-wrap max-[680px]:justify-start max-[680px]:[&_[data-slot=button]]:min-h-11">
-        <Button class="pointer-events-auto" @click="emit('sourceAction', source.action, source)">{{ copy.skillWorkspace.source.viewPlugin }}</Button>
-      </div>
-    </header>
+    </template>
+    <template #actions v-if="source.action === 'plugin'">
+      <Button class="pointer-events-auto max-[680px]:min-h-11" @click="emit('sourceAction', source.action, source)">{{ copy.skillWorkspace.source.viewPlugin }}</Button>
+    </template>
 
-    <div :id="`skill-source-${source.id}`" v-show="!collapsed || !showHeader" :class="!showHeader ? 'contents' : layout === 'card' ? 'grid grid-cols-3 gap-2.5 bg-[var(--skill-group-items)] px-2.5 pt-2.5 pb-[11px] max-[1200px]:grid-cols-2 max-[680px]:grid-cols-1' : 'grid grid-cols-1 gap-2 bg-[var(--skill-group-items)] px-2.5 pt-2.5 pb-[11px]'">
       <article
         v-for="skill in source.skills"
         :key="skill.id"
@@ -158,6 +154,5 @@ function stateLabel(state: SkillBindingVisualState): string {
         </div>
         <Button data-slot="skill-card-open" variant="ghost" size="icon" class="grid size-7 place-items-center rounded-lg border-transparent text-[var(--subtle)] transition-[transform,color,border-color,background] duration-150 group-hover:translate-x-0.5" :class="layout === 'card' ? 'absolute top-3 right-3' : skill.managementState === 'candidate' ? 'col-start-3 row-start-1' : undefined" :aria-label="`${common.actions.open} ${skill.name}`" @click.stop="emit('openSkill', skill.id)"><ChevronRight class="size-4" aria-hidden="true" /></Button>
       </article>
-    </div>
-  </section>
+  </CollapsibleSourceGroup>
 </template>

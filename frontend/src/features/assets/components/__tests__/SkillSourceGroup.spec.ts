@@ -99,6 +99,7 @@ describe("SkillSourceGroup", () => {
     expect(container.querySelector("header")).toHaveClass("border-[var(--skill-group-divider)]", "bg-[var(--skill-group-head)]");
     expect(container.querySelector("header + div")).toHaveClass("bg-[var(--skill-group-items)]");
     expect(container.querySelector("article")).toHaveClass("border-[var(--skill-row-line)]", "bg-[var(--skill-row)]");
+    expect(container.querySelector('[data-slot="collapsible-source-group"]')).toBeInTheDocument();
   });
 
   it("links the repository and omits local paths and fake folder actions", () => {
