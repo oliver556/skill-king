@@ -21,7 +21,7 @@
 | 产品形态 | Web UI | React 管理台，由 CLI 拉起 | Vue 管理台，由 CLI 拉起 | 替换 | 目标偏 Vue；Web UI 仍保留为可视化入口 |
 | 产品形态 | 桌面 App | 当前没有桌面 App | 暂不做 | 后置 | 当前方向是 CLI 启动本地 Web UI，不做桌面壳 |
 | 核心策略 | Local-first | 本地读写配置，本机保存状态 | 保留并加强 | 一致 | AI 工具配置天然在本机 |
-| 核心策略 | Canonical store | 统一 Skill/MCP/Slash 规范库存 | 扩成独立资产库存 + Plugin Package/Installation/Component 所有权 | 调整 | Plugin 是包含多个组件的安装包，不能与 Skill/MCP 共用一层生命周期模型 |
+| 核心策略 | Canonical store | 统一 Skill/MCP/Slash 规范库存 | 保留独立资产规范库存；Plugin 只记录宿主 Installation、状态和 Component 归属 | 调整 | 普通 Plugin Package 由 Harness/Marketplace 管理，Skill King 不复制或接管 Package |
 | 核心策略 | Adapter per harness | Codex/Claude/Cursor/OpenCode/Hermes/OpenClaw 各自适配 | 保留，适配范围扩大 | 一致 | 每个 AI 工具配置格式不同，必须隔离 |
 | 核心策略 | Plan/apply | 已有 review、mutation、部分原子写 | 强化为统一 `scan -> diff -> plan -> review -> backup -> apply -> audit` | 加强 | 防止误写用户配置，支持 dry-run 和 rollback |
 
@@ -34,7 +34,7 @@
 | 后端 | 服务运行 | Uvicorn | Go 内置 HTTP server | 替换 | Go 不需要额外 ASGI server |
 | 后端 | 依赖装配 | `BackendContainer` 手动组装 service | Go app composition，显式构造 service | 一致思路 | 保留清晰依赖边界，不引入重 DI 框架 |
 | 后端 | 业务层 | `application/*` service | `internal/app` use case service | 一致思路 | CLI、HTTP、未来桌面都调用同一业务层 |
-| 后端 | 领域模型 | 分散在 skills/mcp/slash_commands 子模块 | `internal/domain` 定义 Asset/Binding/Plan/Operation，并独立定义 PluginPackage/PluginComponent/PluginInstallation | 调整 | Plugin 是安装包和组件所有者，不是普通 AssetKind |
+| 后端 | 领域模型 | 分散在 skills/mcp/slash_commands 子模块 | `internal/domain` 定义 Asset/Binding/Plan/Operation，并独立定义 PluginRecord/PluginComponent/PluginInstallationEvidence | 调整 | Plugin 不是普通 AssetKind，但普通 Package 所有权仍归 Harness/Marketplace |
 | 后端 | Harness 定义 | `skill_manager/harness/catalog.py` 静态定义 | `internal/harness` registry + adapter | 一致思路 | 保留 catalog 思想，Go 重写实现 |
 | 后端 | 文件写入 | Python 原子写、file lock | Go 原子写、file lock、backup、audit | 加强 | 本地配置管理必须以安全写入为核心 |
 | 后端 | 并发 | Python 常规同步逻辑为主 | Go context + goroutine，用在扫描和 probe | 调整 | Go 更适合并发扫描多个 harness |
@@ -72,7 +72,7 @@
 | 模块 | 技术点 | skill-manager 当前做法 | skill-king 方向 | 结论 | 原因 |
 |---|---|---|---|---|---|
 | 数据 | SQLite | 主要存 LLM scan config | 存操作历史、audit log、scan report、索引、LLM scan provider config | 加强 | 关系查询、历史记录、审计追踪、LLM scan 配置适合 SQLite |
-| 数据 | Manifest | JSON manifest 保存 Skill/MCP/Slash 状态 | JSON manifest 保存资产库存、projection state、Plugin installation 和 ownership manifest | 调整 | Plugin 卸载与修复必须知道每个组件、文件和配置投影的所有者 |
+| 数据 | Manifest | JSON manifest 保存 Skill/MCP/Slash 状态 | JSON manifest 保存独立资产库存和 projection state；Plugin 保存扫描快照、Plan 与 Operation | 调整 | Plugin 生命周期通过宿主 adapter 控制，不建立 King Package ownership manifest |
 | 数据 | 共享库存 | `Application Support/skill-manager/shared` | macOS: `$HOME/Library/Application Support/skill-king/shared`；其他平台走平台数据目录 | 一致思路 | 这是本机统一资产库存，对应截图里的 Skill Manager 存储概念 |
 | 数据 | Settings | `settings.json` | `settings.json` | 一致 | 简单配置用 JSON 足够 |
 | 数据 | Runtime state | `runtime.json`、`server.log` | `runtime.json`、`server.log` | 一致 | `start/stop/status` 需要 |
@@ -130,9 +130,9 @@
 | 资产 | MCP | 一等能力 | 一等能力 | 一致 | 核心资产 |
 | 资产 | Slash command / Prompt | 一等能力 | 合并进 Prompt/Command 资产 | 调整 | 不同工具叫法不同，本质是可复用 prompt |
 | 资产 | Hook | README 里列为后续 | V2 做，优先级 P1；不是 Skill，也不是 Skill 之前的基础前置 | 新增后置 | Hook 是工具生命周期触发器/脚本/工作流配置；Skill 已在 MVP 作为核心资产先做 |
-| Package | Plugin | README 里列为后续 | 现在定义独立 Package 模型；MVP 只读发现；P2 完整管理 | 调整并前置建模 | Plugin 可包含 Skill、MCP、Command、Hook、Agent、App，不能当普通 AssetKind |
+| Package | Plugin | README 里列为后续 | 定义独立宿主生命周期模型；只管理已安装 Plugin 的发现、启停、更新、卸载与查看 | 调整并前置建模 | Plugin 可包含多种组件；新 Plugin 安装与分发仍由 Harness/Marketplace 负责 |
 | 关系 | Plugin Component | 当前无统一模型 | 保存 `origin_plugin_id`、组件类型、相对路径、内容 hash、管理归属 | 新增 | 防止 Plugin 内 Skill/MCP 被误识别成独立安装资产 |
-| 关系 | Plugin Installation | 当前无统一模型 | 按 Harness 和 scope 保存版本、路径、启用状态、ownership manifest、配置投影和健康状态 | 新增 | 同一 Plugin 可在不同工具和作用域产生不同安装实例 |
+| 关系 | Plugin Installation | 当前无统一模型 | 按 Harness 和 scope 保存 selector、版本、路径、启用状态、能力和健康证据 | 新增 | 同一 Plugin 可在不同工具和作用域产生不同安装实例，不表示 King 接管 Package |
 | 资产 | Agent | 当前不是主线 | V2 做，优先级 P3 | 新增后置 | 子 Agent、角色配置、工作流会变多，但跨工具抽象更不稳定 |
 | AI Tool | CLI tool | marketplace 只预览 | 商城保留 CLI 发现与安装；AI 工具页只管理已适配 Adapter 的工具 | 调整 | 安装能力与深度管理能力分层，通用 CLI 不自动成为 Harness |
 | AI Client | 客户端产品清单 | 当前无统一模型 | 统一按产品记录 App、CLI 等安装形态；任一能消费资产的形态存在即判定产品已安装 | 新增 | Skill、Plugin 和 AI 工具共用同一客户端存在性事实，不能再用资产目录冒充客户端检测 |
@@ -181,8 +181,8 @@
 | MVP | `apply` | 模块各自 mutation | 做统一 apply 服务，由 Web UI 调用；CLI `apply` 进 V1 高级命令 | 调整 | 安全写入主线保留，CLI 不是第一操作入口 |
 | MVP | `rollback` | 不突出 | 做回滚能力和操作历史；CLI `rollback` 进 V1 高级命令 | 新增 | 本地配置管理底线，Web UI 和 CLI 都应能恢复 |
 | MVP | `start` | 核心启动方式 | 保留为主要启动入口 | 一致 | CLI 启动本地 Web UI |
-| MVP | Marketplace | 一等页面 | 后置；先提供 Skill/MCP/Plugin 只读浏览，不做安装管理 | 后置 | MVP 先管本机资产，避免引入远程分发和信任问题 |
-| MVP | Plugin discovery | 当前只在 README 后置 | 扫描 Plugin manifest、安装目录和内含组件，只读展示来源和所有权 | 新增 | 必须在独立资产扫描前建立所有权，避免错误去重和重复计数 |
+| MVP | Marketplace | 一等页面 | Skill/MCP 远程商城后置；Plugin 不进入 Skill King Marketplace | 调整 | Plugin 分发和新安装由 Harness 及其已配置 Marketplace 负责 |
+| MVP | Plugin lifecycle | 当前只在 README 后置 | 扫描已安装 Plugin 的 manifest、运行目录和组件，并提供启停、更新、卸载与查看 | 新增 | 统一控制已安装 Plugin 的宿主生命周期，不承担新 Plugin 发现与安装 |
 | MVP | LLM Scan | 一等功能 | MVP 完整做，一等功能 | 新增 | 这是产品差异点；需要完整扫描、报告、脱敏、历史记录 |
 | MVP | 桌面 App | 无 | 后置 | 后置 | 避免过早绑定 UI 壳 |
 
@@ -201,8 +201,8 @@
 | 桌面 App | 暂不做 |
 | 数据策略 | SQLite + manifest + backup + audit |
 | Manifest | JSON |
-| Plugin 模型 | PluginPackage + PluginComponent + PluginInstallation；不归入普通 AssetKind |
-| 扩展商城类型 | Skill + MCP + Plugin + CLI；CLI 可安装不等于已适配管理 |
+| Plugin 模型 | PluginRecord + PluginComponent + PluginInstallationEvidence；不归入普通 AssetKind，不接管普通 Package |
+| 扩展商城类型 | Skill + MCP + CLI；Plugin 不进入 Skill King Marketplace |
 | 共享库存路径 | macOS: `$HOME/Library/Application Support/skill-king/shared` |
 | CLI 框架 | Cobra |
 | API 类型生成 | OpenAPI schema-first + `oapi-codegen` + `openapi-typescript` |
@@ -232,12 +232,12 @@
 | 6 | 更新 | 不内置自动更新；走 GitHub Release、npm wrapper、Homebrew tap；版本检查只提示 |
 | 7 | Hook 与 Skill | Hook 不是 Skill，也不是 Skill 前置基础；Skill 是 MVP 一等资产，Hook 是 V2 资产 |
 | 8 | LLM provider config | MVP 允许编辑，但限定为 LLM Scan 配置，不升级成通用 provider 资产管理 |
-| 9 | Plugin | 现在定义 Package、Component、Installation 和 ownership；MVP 只读发现，P2 完整生命周期 |
+| 9 | Plugin | 定义宿主 Plugin、Component、Installation evidence；只管理已安装 Plugin 的启停、更新、卸载和查看，不做商城、新安装或 Package 复制 |
 
 ## 后置决策
 
 | 编号 | 问题 | 当前状态 |
 |---|---|---|
-| 1 | V2 组件优先级 | 暂写 Hook P1、Agent P3；Plugin 已前置完成建模并进入 MVP 只读发现、P2 完整管理 |
+| 1 | V2 组件优先级 | 暂写 Hook P1、Agent P3；Plugin 生命周期按 Harness adapter 逐项实现，不设置接管阶段 |
 | 2 | 第二批 Harness | 做到第二批再定 |
 | 3 | Windows binding mode | Windows 阶段再定 `symlink/junction/copy` 细节 |

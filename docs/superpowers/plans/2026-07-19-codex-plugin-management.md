@@ -1,5 +1,9 @@
 # Codex Plugin Management Implementation Plan
 
+> **Superseded scope:** This plan predates the 2026-07-21 decision to manage only Plugins already installed in Codex. Plugin takeover, a Skill King Plugin Marketplace, available-Plugin discovery, and new-Plugin installation are no longer product scope. Use `2026-07-19-codex-plugin-lifecycle-management.md` and its remaining-work section for current execution.
+
+> Superseded: this takeover-based plan is retained only as implementation history. Current requirements use host lifecycle management; see `docs/superpowers/specs/2026-07-19-codex-plugin-management-design.md`.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Replace Plugin mocks with a real Codex user-scope management flow covering discovery, detail, full takeover, managed update, uninstall, rollback, and responsive UI.

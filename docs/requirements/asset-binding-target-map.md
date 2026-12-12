@@ -18,7 +18,7 @@ Skill 路径事实与产品策略以 [`skill-path-policy.md`](../reference/skill
 | 后置 | OpenCode | 先固定目标地图；第五步不启用 adapter，后续批次先只读扫描再开放写入 |
 | 后置 | OpenClaw | 先固定目标地图；第五步不启用 adapter，后续批次先只读扫描再开放写入 |
 
-MVP 对已识别 Plugin 格式只做只读发现：扫描 manifest、安装根目录、版本、作用域和组件所有权。Plugin 写入能力统一后置到 P2，并按 Harness adapter 分别实现。
+Plugin 先只读扫描 manifest、安装根目录、版本、作用域和组件所有权；写入能力按 Harness adapter 逐项开放。普通 Plugin 管理只控制宿主生命周期，不接管 Package 所有权。
 
 ## 核心模型
 
@@ -69,8 +69,7 @@ Plugin 是 Package，不是普通 Asset。Plugin Component 可以形成 Binding�
 | MCP | `<SK_DATA>/shared/mcp/servers/<name>.json` |
 | Prompt / Command | `<SK_DATA>/shared/prompts/<name>/source.md` |
 | Instruction / Rule | `<SK_DATA>/shared/instructions/<name>/source.md` |
-| Plugin Package | `<SK_DATA>/plugins/packages/<plugin-id>/<version>/` |
-| Plugin Installation ownership | `<SK_DATA>/plugins/installations/<installation-id>.json` |
+| Plugin inventory / operation | `<SK_DATA>/plugins/` 下的快照、Plan 与 Operation 记录；不保存普通 Plugin Package 副本 |
 
 规范源不可因单个 Harness 关闭而删除。删除规范源属于单独的“删除资产”操作。
 
@@ -98,35 +97,24 @@ UI 不能把“无直接绑定”简单显示成“关闭”。必须以扫描�
 4. 位于 Plugin 所有目录内，或被 manifest 声明的组件，标记为 `managed_by=plugin` 和 `origin_plugin_id=<plugin-id>`。
 5. Plugin Component 不创建独立安装记录。
 
-### 接管模式
+### 生命周期状态
 
-Plugin 的接管模式与安装、启用和健康状态分开保存。`纳管安装`、`迁入包源` 是两种管理模式，不是启停状态：
-
-| 管理模式 | 建议值 | 适用来源 | Package 归属 | Skill King 行为 |
-|---|---|---|---|---|
-| 未接管 | `observed` | 扫描发现但用户尚未确认接管 | 保持原来源 | 只读展示来源、安装证据、组件和风险，不执行写入 |
-| 纳管安装 | `installation_managed` | 远程 Marketplace 安装的普通 Plugin | 原 Marketplace 继续提供 Package | Skill King 管理安装记录、Plan、启停、更新、卸载、漂移检测和审计，不复制 Package 到自己的规范源 |
-| 迁入包源 | `package_managed` | 本地、自研、Fork、需要离线保留或脱离原 Marketplace 的 Plugin | Skill King 成为 Package 规范源 | 将完整 Plugin Package 复制到 `<SK_DATA>/plugins/packages/<plugin-id>/<version>/`，再通过对应 Harness 的官方 Marketplace / 安装流程投放 |
-
-默认选择：
-
-- 远程 Marketplace Plugin 默认只允许“纳管安装”，保留原 Marketplace 的版本、更新和可信来源链。
-- 本地、自研或 Fork Plugin 推荐“迁入包源”。
-- 远程 Plugin 只有在用户明确选择版本冻结、离线保存、Fork 或脱离上游时，才转换为“迁入包源”；转换后不得继续伪装成原 Marketplace 的自动更新来源。
-- Codex、Claude Code 等 Harness 的安装 cache 是 Harness 生成物，不是 Skill King Package 规范源，不得直接改成软连接，也不得把 cache 目录作为长期接管源。
+普通 Plugin 始终保留原 Marketplace 和宿主安装身份。Skill King 不要求用户确认接管，也不复制 Package 或迁移 Selector。
 
 状态必须正交保存，禁止用一个 `status` 混合表达：
 
 ```text
-management_mode:   observed | installation_managed | package_managed
-installation_state: installed | uninstalled
+installation_state: available | installed | absent
 enabled_state:      enabled | disabled
+update_state:       current | update_available | auto_managed | unknown
 health_state:       healthy | drifted | broken
 ```
 
-“纳管安装”至少记录原 Marketplace、Plugin selector、版本、安装路径或 cache 路径、manifest、内容 hash、启用状态和接管时基线。后续安装、更新和卸载必须调用 Harness 官方 adapter，不直接删除 Harness cache。
+来源类型只用于展示和更新策略，不决定是否允许安装、启停或卸载。能力由 Harness adapter 和实际操作结果决定。
 
-“迁入包源”必须执行：扫描并锁定源 hash、备份、复制到临时目录、校验完整 Plugin manifest 和组件、原子进入 Package Store、通过 Skill King 受管 Marketplace 重新安装、复扫 Harness cache 和启用状态、写入 ownership manifest。只有重新安装和复扫成功后，才能由用户选择删除旧源码；失败时保留旧源码并回滚注册与安装变更。
+Skill King 至少记录 Marketplace、Plugin selector、版本、安装/cache 路径、manifest、内容 hash、启用状态、能力和诊断。安装、更新和卸载必须调用 Harness 官方 adapter；启停只修改已公开的稳定配置节点。不得直接写入或删除 Harness cache。
+
+本地开发、Fork、离线保存和版本冻结属于未来独立工作流，不进入普通 Plugin 管理。
 
 ### 同名组件
 
@@ -149,14 +137,13 @@ plugin b
 
 ### 写入边界
 
-- MVP 只读扫描 Plugin，不创建、修改或删除 Plugin 安装。
-- P2 才允许 Plugin 安装、配置、启停、更新、回滚、卸载和修复。
+- Plugin 能力按 Harness adapter 独立开放：发现、安装、启用、停用、更新、卸载、修复。
 - Plugin 写入目标由各 Harness adapter 定义，不建立跨 Harness 通用 Plugin 目录假设。
-- `installation_managed` 保留原 Package 来源；`package_managed` 才写入 Skill King Plugin Package Store。
 - Plugin 安装和卸载优先调用 Harness 官方命令或稳定 API，不直接写入、删除或软连接 Harness cache。
 - Plugin 启停只有在 Harness 提供稳定命令、API 或已公开配置节点时才允许自动写入；不能根据本机内部实现猜测配置 key。
-- 每次写入保存 ownership manifest，至少记录 Plugin、版本、组件、目标路径、配置投影和内容 hash。
-- 卸载只能删除 ownership manifest 确认属于当前 Plugin Installation 的内容。
+- 普通 Plugin 不创建 Skill King canonical Package、受管 Marketplace 或 Selector 迁移记录。
+- 每次写入保存 Plan、配置备份、Operation 和复扫证据。
+- 卸载只调用宿主卸载能力；Skill King 不直接删除 Package 或 cache 内容。
 - 同名独立资产、其他 Plugin 组件和外部修改内容不得随 Plugin 卸载删除。
 
 ## Skills 目标地图
@@ -365,5 +352,7 @@ scan -> diff -> plan -> review -> lock -> backup -> atomic write -> rescan -> au
 - Plugin manifest、安装根目录和内含组件能被只读扫描。
 - Plugin Component 不会被误记成独立安装资产。
 - 同名独立 Skill 与 Plugin Skill 能分别显示来源、管理归属和实际生效状态。
+- Plugin 安装、启用、停用、更新和卸载不复制 Package、不创建 King Marketplace、不迁移 Selector。
+- Plugin 启停只修改宿主公开配置节点，并保留安装记录与 cache。
 - 所有写入都有计划、备份、原子落盘、复扫和审计记录。
 - 第五步对后置 Harness 返回 `deferred`，不启用扫描或写入；后续批次首先只读扫描。

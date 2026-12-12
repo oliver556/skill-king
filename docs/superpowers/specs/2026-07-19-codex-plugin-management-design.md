@@ -1,98 +1,101 @@
-# Codex Plugin Management Design
+# Codex Plugin Lifecycle Management Design
 
 ## Goal
 
-Replace the Plugin management mocks with a real Codex user-scope vertical slice. Users can inspect installed Codex Plugins, distinguish managed, adoptable, and system-owned packages, fully adopt an eligible existing Plugin into Skill King, inspect its components and Installation, check for updates, and uninstall it through Codex's official Plugin commands.
+Skill King acts as a control plane for Plugins already installed in Codex. It discovers host-owned Plugin state and manages supported lifecycle operations: enable, disable, update, uninstall, inspect, and rescan.
+
+Skill King does not take ownership of ordinary Plugin Packages. Codex remains responsible for Marketplace registration, installation records, versioned cache copies, runtime loading, and host-specific behavior.
 
 ## Scope
 
 Included:
 
 - Codex user-scope Plugin discovery and detail.
-- Skill King canonical Plugin Package storage.
-- A Skill King local Codex Marketplace.
-- Full takeover of eligible existing Codex Plugins.
-- Managed Plugin update checks and safe reinstall-based updates when supported.
-- Managed Plugin uninstall.
-- Components, source, Installation, diagnostics, restart state, and operation history in the existing Plugin UI.
+- Installed Plugin inventory from Codex.
+- Enable and disable through Codex's published Plugin configuration node.
+- Update through Marketplace refresh plus official reinstall when supported.
+- Uninstall through the official Codex Plugin CLI.
+- Marketplace source, installed path, version, enabled state, components, diagnostics, and operation history.
+- Plugin Component ownership so bundled Skills, MCP servers, and Apps are not treated as independent installations.
 
 Excluded:
 
-- Claude Code, Cursor, or other Harness mutation.
-- Plugin Marketplace browsing and remote discovery.
-- Arbitrary folder import.
-- Independent mutation of Plugin Components.
-- Direct writes to Codex private cache.
-- Plugin hardlinks.
-- Independent enable/disable controls until Codex exposes a stable official command or documented configuration contract.
-- Taking over Codex bundled, system, or otherwise immutable Plugins.
+- Copying an installed Plugin into a Skill King canonical Package store.
+- A Skill King Plugin Marketplace.
+- Discovering or installing new Plugins.
+- An available-Plugin catalog, store, or installation entry point.
+- Plugin takeover, selector migration, or replacing the original Marketplace.
+- Direct writes, deletions, or symlinks inside Codex's Plugin cache.
+- Editing Plugin files or Plugin Components in place.
+- Offline preservation, version freezing, or Plugin forking.
+- Claude Code, Cursor, or other Harness mutation in this Codex slice.
+
+Offline preservation, local development, and forking may become a separate advanced workflow later. They are not normal Plugin management actions.
 
 ## Decisions
 
-1. Skill King owns the canonical Plugin Package; Codex owns its runtime installation record and cache copy.
-2. Codex receives managed Plugins through a Skill King local Marketplace and official `codex plugin` commands.
-3. The first implementation supports Codex user scope only because the current Codex Plugin CLI does not expose a scope option.
-4. Installed cache content is evidence and a possible takeover source, not the canonical store.
-5. Every mutation uses Plan, Apply, Backup, Operation, and post-apply rescan.
-6. Hardlinks are forbidden. Symlinks are not used for Codex because Codex installs and loads a cache copy.
-7. Unsupported lifecycle actions remain absent from the UI. The product does not simulate enable/disable by deleting paths or editing undocumented keys.
-8. Current Plugin page layout and detail panels remain. Mock data and mock success toasts are removed.
+1. Codex owns installed Plugin Packages and runtime cache copies.
+2. Skill King owns only its inventory snapshot, operation records, diagnostics, and optional UI preferences.
+3. Marketplace name does not decide whether a Plugin can be managed. Official, bundled, runtime, curated, and third-party sources use the same capability-driven lifecycle model.
+4. Update and uninstall use official Codex commands. Skill King never simulates these operations by changing cache files.
+5. Enable and disable modify only the published `[plugins."<selector>"].enabled` configuration value. Package files, Marketplace registration, and cache copies remain installed.
+6. The installed cache path is inspected as runtime evidence. It is not copied into Skill King and is not presented as Skill King ownership.
+7. Unsupported operations are hidden or disabled with a concrete reason returned by the adapter.
+8. Every mutation uses Plan, Apply, Operation, and post-apply rescan. Configuration writes also create an atomic backup.
 
 ## Alternatives Considered
 
-### Link Skill King Packages Into Codex Cache
+### Full Package Takeover
 
-Rejected. Codex owns the cache layout and may rebuild it. A link would bypass Codex installation metadata and could disappear during Codex updates.
+Rejected for ordinary Plugin management. It duplicates Packages, creates a second Marketplace, migrates selectors, complicates updates and rollback, and competes with the host's native lifecycle.
 
-### Copy Directly Into Codex Cache
+### Direct Cache Management
 
-Rejected. Files alone do not create a valid Codex Plugin installation. This also couples Skill King to private cache details.
+Rejected. Codex owns the cache layout and may rebuild it. Cache files alone do not define a valid installation or enabled state.
 
-### Local Marketplace Plus Official Codex Commands
+### Host Lifecycle Control
 
-Selected. Skill King controls the source package while Codex creates and removes its own installation through supported commands.
+Selected. Skill King orchestrates the native Codex lifecycle while preserving the original Marketplace and installation identity.
 
-## Ownership Model
+## Host Model
 
 ```text
-Skill King canonical package
-  <SK_DATA>/plugins/packages/<plugin-id>/<version>/
+Marketplace source or snapshot
+        |
+        v  codex plugin add
+Codex installation registration
+        |
+        +-- enabled state in ~/.codex/config.toml
         |
         v
-Skill King local Codex Marketplace
-  <SK_DATA>/plugins/.agents/plugins/marketplace.json
+Codex versioned cache copy
         |
         v
-codex plugin add <plugin>@skill-king
-        |
-        v
-Codex installation record and runtime cache
-  <CODEX_HOME>/plugins/cache/skill-king/<plugin>/<runtime-version>/
+Plugin Components loaded by Codex
 ```
 
-The canonical version directory is immutable. A managed update creates another version directory and changes the local Marketplace entry before the target Installation is switched.
+Skill King reads and controls this chain. It does not insert a canonical Package layer between Marketplace and Codex.
 
-The Codex cache path returned by discovery is stored as `runtimePath`. It is never presented as the Skill King package path.
+## State Model
 
-## Management States
+State is orthogonal. One field must not mix installation, enabled state, update state, and health.
 
-Each Plugin list item has one management state:
+```text
+installationState: installed | uninstalling
+enabledState:      enabled | disabled | unknown
+updateState:       current | update_available | auto_managed | unknown
+healthState:       healthy | drifted | broken | operation_failed
+```
 
-- `managed`: canonical Package and Skill King Installation manifest both exist, and Codex reports the Skill King selector installed.
-- `adoptable`: Codex reports an installed non-system Plugin with a complete resolvable package and restorable source.
-- `system`: bundled, system-owned, immutable, or otherwise ineligible for takeover; read-only.
-- `incomplete`: evidence exists but identity, package, or installation state is insufficient; requires review.
+Source ownership is descriptive metadata:
 
-Operational status is separate:
+```text
+sourceKind: bundled | primary_runtime | curated | marketplace | local
+```
 
-- `healthy`
-- `update_available`
-- `permission_review`
-- `restart_required`
-- `drifted`
-- `operation_failed`
+`sourceKind` does not grant or deny lifecycle operations. Adapter capabilities and the actual Codex result decide whether an operation is available.
 
-Component conflicts remain a separate diagnostic and do not change Package ownership.
+The UI must not use `managed`, `adoptable`, `system`, or `takeover available` as normal Plugin lifecycle states.
 
 ## Identity
 
@@ -102,333 +105,214 @@ Observed Codex identity is source-qualified:
 codex:<marketplace>:<plugin-name>
 ```
 
-Two Plugins with the same name from different Marketplaces remain different observed records. Takeover creates a stable Skill King Package ID while retaining the original Marketplace, selector, version, and content hash as provenance. Name-only matching is forbidden.
+The operational selector remains `<plugin>@<marketplace>`. Two Plugins with the same name from different Marketplaces remain different records. Name-only matching is forbidden.
 
 ## Codex Adapter
-
-Create a dedicated Codex Plugin Adapter behind an interface. Production uses the existing sanitized runtime command runner. Tests use a fake runner.
 
 Read operations:
 
 ```text
 codex plugin marketplace list --json
-codex plugin list --available --json
+codex plugin list --json
 ```
 
-Mutation operations:
+Mutation operations used for management:
 
 ```text
-codex plugin marketplace add <SK_DATA>/plugins
-codex plugin add <plugin>@skill-king --json
 codex plugin remove <plugin>@<marketplace> --json
+codex plugin marketplace upgrade [marketplace] --json
 ```
 
-Rules:
+`codex plugin add` may be used internally only as the reinstall step of an approved update. It is not exposed as a new-Plugin installation action.
 
-- Commands use executable plus argument arrays, never shell strings.
-- Plugin and Marketplace selectors come from parsed Codex output or validated Skill King manifests, never raw request text.
-- JSON is parsed into internal types; raw CLI output is not an API contract.
-- A missing Codex executable, unsupported command, malformed JSON, timeout, or failing Marketplace is returned as a diagnostic.
-- One broken configured Marketplace must not be converted into an empty successful Plugin list.
-- Command output passes through existing redaction and bounded-output handling.
+Enable and disable use the published Codex Plugin configuration node:
 
-The adapter exposes capabilities. For the current CLI they are:
-
-```text
-discover       true
-install        true
-remove         true
-update         reinstall
-enableDisable  false
-hotReload      false
-scope          user
+```toml
+[plugins."<plugin>@<marketplace>"]
+enabled = true | false
 ```
+
+Configuration writes must parse TOML structurally, acquire the Codex configuration lock, preserve unrelated content, create a backup, write atomically, rescan, and verify the requested state. A lock or parse failure aborts without writing.
+
+Codex Desktop keeps Plugin state in its running app-server and can later overwrite direct file changes with its in-memory value. Skill King therefore rejects Plugin mutations while `<CODEX_HOME>/ipc/ipc.sock` is active. The user must quit Codex Desktop, apply the operation in Skill King, then restart Codex. Skill King must never report a mutation as successful while a running Codex Desktop can overwrite it.
+
+Commands use executable plus argument arrays, never shell strings. Selectors come from server-side discovery, not arbitrary request text.
 
 ## Discovery
 
-Discovery combines three evidence classes:
+Discovery combines:
 
-1. Official Codex CLI JSON: installed selector, Marketplace, version, and installation state.
-2. Marketplace metadata: source root, package manifest, category, and mutability.
-3. Filesystem evidence: cache path, manifest, components, and content hash.
+1. Official Codex CLI JSON for installed state, selector, Marketplace, version, enabled state, and policy metadata.
+2. Marketplace metadata for source grouping and update evidence for an installed Plugin.
+3. Filesystem evidence from the installed cache for manifest, declared components, and content hash.
+4. Codex configuration for the explicit enabled value and user-scope location.
 
-CLI evidence determines installed state. A cache directory alone remains `cached`, never `managed` or installed.
+CLI evidence determines whether a Plugin is installed. A cache directory alone never becomes an installed record.
 
-The scanner parses `.codex-plugin/plugin.json` and only declared component paths. Every component path must remain inside its Package root. Skills found inside a Plugin stay Plugin Components and do not become standalone Skill candidates.
+For an installed Plugin, manifest and component inspection use the versioned cache copy Codex loads. Marketplace content is source/update evidence only.
 
-Takeover eligibility is conservative:
+Skills, MCP servers, Apps, Commands, Hooks, and Agents declared by a Plugin remain Plugin Components. They do not become standalone managed assets.
 
-- The installed selector and source Marketplace must be known.
-- A complete package with a valid manifest must be resolvable.
-- The original Installation must have a restorable selector or a temporary rollback Marketplace can be generated from the captured package.
-- Bundled, system, ambiguous, malformed, or conflicting sources are not eligible.
-- Unknown eligibility defaults to read-only.
+## New Plugin Installation
 
-## Local Marketplace
+Out of scope. Skill King does not provide a Plugin catalog, an available-Plugin view, or a user-facing install action. New Plugin installation remains the responsibility of Codex and its configured Marketplaces.
 
-Skill King owns one Codex local Marketplace rooted at:
+## Enable And Disable
 
-```text
-<SK_DATA>/plugins/
-```
+Enable and disable do not install or uninstall anything. They change only the Plugin's `enabled` value.
 
-Its catalog is:
+Both operations retain Marketplace registration, Plugin installation, versioned cache copy, operation history, and component inventory. A fresh Codex scan verifies the result. The UI shows that a new Codex session or restart may be required.
 
-```text
-<SK_DATA>/plugins/.agents/plugins/marketplace.json
-```
+Enable and disable are accepted only while Codex Desktop is stopped. Inventory reads remain available while Codex is running.
 
-Package entries use bounded relative paths:
+## Update
 
-```text
-./packages/<plugin-id>/<version>
-```
+An update is available only when Codex or Marketplace evidence identifies a newer installable version.
 
-The catalog name is stable: `skill-king`. Updates are atomic and preserve unrelated managed Plugin entries. The adapter registers the Marketplace idempotently before the first install.
+1. Refresh the applicable Marketplace when supported.
+2. Rescan and compare installed and available versions.
+3. Create a reinstall Plan using the original selector.
+4. Preserve the current enabled state.
+5. Remove and add through official Codex commands when no dedicated update command exists.
+6. Verify the new version and restore the enabled state.
+7. On failure, attempt official restoration and record the actual result.
+
+Current Codex CLI cannot pin `codex plugin add` to the previously installed version. Restoration therefore retries only through the original Selector. `rolledBack` is `true` only when fresh discovery proves the original version and enabled state; otherwise the operation records `rollback_failed` and leaves `rolledBack=false`. Skill King never copies the old cache directory to simulate recovery.
+
+For bundled or runtime Plugins updated automatically by Codex, show `auto_managed` and do not invent a manual update action without a supported adapter path.
+
+## Uninstall
+
+1. Create an uninstall Plan from the current discovered selector.
+2. Run `codex plugin remove <selector> --json`.
+3. Rescan and confirm the selector is absent.
+4. Record the Operation.
+
+Skill King does not delete Marketplace snapshots or cache directories directly. If Codex automatically restores a Plugin, verification fails and the inventory continues to show it as installed.
 
 ## Data Model
 
-### Plugin Package
+### Plugin Record
 
 ```text
 id
+selector
 name
-version
-format
-source
-sourceMarketplace
-sourceSelector
-canonicalPath
-manifestPath
-contentHash
-permissions
+description
+marketplaceName
+sourceKind
+sourcePath
+runtimePath
+installedVersion
+availableVersion
+installationState
+enabledState
+updateState
+healthState
 components
-managementState
-createdAt
+capabilities
+diagnostics
 ```
 
-### Plugin Installation
+### Plugin Operation
 
 ```text
 id
 pluginId
-harness              codex
-scope                user
-installedVersion
-distributionAdapter  codex_plugin_cli
-deploymentMode       official_marketplace
-marketplaceId         skill-king
-installationRef      <plugin>@skill-king
-runtimePath
-ownershipManifest
-healthStatus
-requiresRestart
-installedAt
-updatedAt
+selector
+kind                 enable | disable | update | uninstall | scan
+status
+planId
+failure
+rolledBack
+startedAt
+completedAt
+events
 ```
 
-### Takeover Evidence
-
-Stored inside the Plan and completed Operation:
-
-```text
-originalMarketplace
-originalSelector
-originalVersion
-originalRuntimePath
-originalContentHash
-originalPackageBackupRef
-```
+No canonical Plugin Package or Skill King Plugin Installation ownership manifest is created for ordinary host-managed Plugins.
 
 ## API
-
-Add schema-first Plugin endpoints:
 
 ```text
 GET  /api/plugins
 POST /api/plugins/scan
 GET  /api/plugins/{pluginId}
-POST /api/plugins/{pluginId}/takeover-plans
-POST /api/plugins/{pluginId}/update-plans
-POST /api/plugins/{pluginId}/uninstall-plans
-```
-
-The existing Plan Apply endpoint executes approved mutations:
-
-```text
+POST /api/plugins/{pluginId}/plans/enable
+POST /api/plugins/{pluginId}/plans/disable
+POST /api/plugins/{pluginId}/plans/update
+POST /api/plugins/{pluginId}/plans/uninstall
 POST /api/plans/{planId}/apply
+GET  /api/plugin-operations
 ```
 
-List response contains summary counts plus real Plugin rows. Detail returns Package, components, Codex Installation, source evidence, diagnostics, available operations, and recent operations.
-
-Mutation requests do not accept arbitrary paths, commands, Marketplace names, or Plugin selectors. They identify a server-side discovered Plugin and include its expected content hash to reject stale state.
-
-## Takeover Flow
-
-Plan creation:
-
-1. Rescan the selected Codex Plugin.
-2. Confirm `adoptable` state and expected identity.
-3. Resolve and stage the complete installed package.
-4. Validate manifest, component paths, file types, bounds, and content hash.
-5. Capture original selector, Marketplace, version, scope, runtime path, and package backup.
-6. Build canonical destination, local Marketplace change, official Codex actions, verification actions, and rollback actions.
-
-Apply:
-
-1. Lock the Plugin identity and recheck expected state.
-2. Write the immutable canonical Package atomically.
-3. Update the Skill King local Marketplace atomically.
-4. Ensure Codex has the Skill King Marketplace registered.
-5. Transfer the Installation through official Codex commands.
-6. Rescan Codex and require `<plugin>@skill-king` to be installed from the expected package.
-7. Persist the Skill King Installation and ownership manifest.
-8. Record the completed Operation and mark restart required.
-
-The implementation must first test Codex behavior in an isolated `CODEX_HOME` to determine whether the Skill King selector can be installed before the original selector is removed.
-
-- If Codex allows add-before-remove, install and verify the Skill King selector first, then remove the original selector.
-- If Codex requires remove-before-add, create a temporary rollback Marketplace from the captured original package. On failure, remove the incomplete Skill King selector and reinstall the original selector through the official CLI.
-
-At no point does rollback restore a Plugin by manually copying files into Codex cache.
-
-## Managed Update
-
-Update check compares the managed Package source against a resolvable incoming version. The first slice supports only sources that provide a stable version and complete package. Unknown or mutable-only sources show `Update unavailable` rather than guessing.
-
-Apply creates a new immutable Package version, changes the local Marketplace entry, then switches the Codex Installation through supported official commands. Because the current Codex CLI exposes no standalone Plugin update command, the adapter uses a remove/add reinstall transaction with rollback. The old canonical version remains until the new Installation verifies successfully.
-
-The operation ends with `requiresRestart=true` because hot reload is not guaranteed.
-
-## Uninstall
-
-Uninstall removes one Codex Installation, not the Package unconditionally:
-
-1. Create a Plan from the current managed Installation.
-2. Run `codex plugin remove <plugin>@skill-king --json`.
-3. Rescan and confirm the selector is absent.
-4. Remove the Skill King Installation manifest.
-5. Remove the local Marketplace entry only when no Codex Installation uses it.
-6. Keep canonical Package versions for rollback/history by default. Package cleanup is a separate future action.
-
-An uninstall failure keeps the Installation record and marks it `operation_failed`; it must not report success from missing cache evidence alone.
+Mutation requests identify a server-side discovered Plugin and include expected state/hash data. They do not accept arbitrary paths, commands, Marketplace names, or selectors.
 
 ## UI
 
 ### Plugin List
 
-Keep the current dense list layout. Replace mocks with query data.
+Group installed Plugins by Marketplace. Each row shows Plugin name, description, installed version, available update version when known, enabled state, component counts, health/update state, and capability-driven actions.
 
-Header summaries:
+Actions:
 
-- Managed Plugin count.
-- Takeover-eligible count.
-- Requires-attention count, excluding healthy system Plugins.
-- Total component count.
+- Installed and enabled: `Disable`, `Update` when available, `Uninstall`, `View`.
+- Installed and disabled: `Enable`, `Update` when available, `Uninstall`, `View`.
+- Broken: `Review`, plus only safe adapter operations.
 
-Views:
-
-- `Managed`: Skill King managed Packages and Codex Installations.
-- `Detected`: adoptable, system, incomplete, drifted, permission, and failed Codex Plugins.
-
-Row content:
-
-- Plugin name and true source Marketplace.
-- Management badge: `Managed`, `Can take over`, or `System managed`.
-- Package version and Codex user-scope Installation.
-- Component type counts.
-- Operational status.
-
-Row actions:
-
-- Managed: `Manage`; `Check updates` when supported.
-- Adoptable: `View`; `Take over`.
-- System: `View` only.
-- Failed/drifted: `Review`.
-
-Remove the fake `skill-king/plugins/packages/...` path from unmanaged rows. Show a canonical path only after takeover. Do not expose private cache paths in the main list.
-
-The current `Import folder` command is out of scope and hidden. `Browse Plugin Marketplace` remains hidden until the Plugin Marketplace has real data.
+Remove `Take over`, `Managed`, `Can take over`, and fake Skill King ownership labels.
 
 ### Plugin Detail
 
-Reuse existing panels with real data:
+Overview shows the host lifecycle chain:
 
-- Overview: source, ownership, version, hash, health.
-- Components: only components owned by this Package.
-- Target: Codex, user scope, Installation selector, runtime state, restart requirement.
-- Permissions/configuration: parsed manifest data; read-only unless an official mutation exists.
-- Versions: current managed version and verified incoming version.
-- Operations: takeover, update, uninstall, scan, success, failure, and rollback events.
+```text
+Marketplace Plugin directory
+  -> Codex installed copy
+  -> active selector and enabled state
+```
 
-Primary actions follow server-provided capabilities. Frontend code does not infer action availability from badges.
-
-### Interaction
-
-Takeover, update, and uninstall open review dialogs backed by real Plan data. Confirming applies the Plan, shows the real pending/result state, invalidates Plugin and Skill queries, and navigates back to refreshed real state. Mock timers and success-only toasts are removed.
+No Skill King canonical Package step appears. Tabs retain components and operation history. Mutations open Plan-backed review dialogs.
 
 ## Error Handling
 
-- Codex missing or too old: read-only diagnostic with required capability.
-- Broken Marketplace configuration: show the exact affected Marketplace; do not erase known state.
-- Malformed CLI JSON: preserve last valid snapshot and mark scan failed.
-- Stale Plugin/hash: reject Plan or Apply and require rescan.
-- Package path escape, symlink, or special file: reject takeover.
-- Original source cannot be restored: block takeover before mutation.
-- Official command timeout/failure: run rollback actions and retain an Operation record.
-- Verification mismatch: rollback even when the Codex command exited successfully.
-- Restart required: operation succeeds but UI shows pending restart.
-
-## Component Boundaries
-
-- `internal/domain`: Plugin Package, Component, Installation, capability, status, and Plan action types.
-- `internal/pluginadapter`: Codex CLI contract, JSON parsing, capability detection, and command construction.
-- `internal/app/plugins`: discovery composition, takeover/update/uninstall planning, apply orchestration, and verification.
-- `internal/store`: canonical Package writes, local Marketplace catalog, Installation manifests, backups, and operation persistence.
-- `internal/httpserver`: thin schema-generated Plugin handlers.
-- `frontend/src/features/plugins`: API, queries, real view models, list/detail orchestration, and operation dialogs.
-- Existing Skill scanner: consumes Plugin ownership snapshot so Plugin Skills remain components.
+- Codex missing or too old: read-only diagnostic.
+- Broken Marketplace: show the affected Marketplace and preserve the last valid snapshot.
+- Missing installed cache: mark `broken`; do not call it uninstalled.
+- Invalid TOML or configuration lock failure: abort enable/disable without writing.
+- Official command failure: record the exact action and sanitized stderr.
+- Verification mismatch: operation fails even when the command exits successfully.
+- Auto-restored Plugin after uninstall: report installed state and failed verification.
+- Restart required: operation may succeed, but the UI keeps the restart/new-session notice.
 
 ## Testing
 
-Backend unit and integration tests cover:
+Backend tests cover CLI parsing/arguments, installed versus cache-only evidence, enabled-state TOML mutation, locking and atomic writes, enable/disable verification, update reinstall behavior, uninstall verification, auto-restored Plugins, component ownership, stale-state rejection, and error envelopes.
 
-- Codex CLI JSON parsing and command argument construction.
-- Installed versus cached evidence.
-- Managed, adoptable, system, and incomplete classification.
-- Bundled/system takeover refusal.
-- Package manifest and component path bounds.
-- Atomic canonical Package and local Marketplace writes.
-- Marketplace registration idempotency.
-- Takeover add-before-remove and remove-before-add behaviors using isolated `CODEX_HOME` fixtures.
-- Original Installation restoration after injected failures.
-- Managed reinstall update and rollback.
-- Uninstall verification and retained Package versions.
-- Plugin Component ownership in the Skill scanner.
-- API contracts, stale hashes, and error envelopes.
+Frontend tests cover Marketplace grouping; installed, enabled, disabled, update, broken, loading, empty, and error states; capability-driven actions; all supported mutation dialogs; detail lifecycle chain; and query invalidation.
 
-Frontend tests cover:
-
-- Real query loading, error, empty, managed, review, and restart states.
-- Correct row actions by server capability.
-- No fake canonical path for unmanaged/system rows.
-- Takeover, update, and uninstall Plan dialogs.
-- Detail panels with real Package, components, Installation, and operation data.
-- Query invalidation after Apply.
-
-Browser verification covers desktop and mobile Plugin list, detail, takeover review, failed rollback, update, uninstall, empty state, no horizontal overflow, and no console errors.
+Browser verification covers desktop and mobile list/detail flows, every mutation review state, failed operations, no horizontal overflow, accessibility, and no console errors.
 
 ## Acceptance Criteria
 
-1. `/plugins` contains no `buildPluginMocks` data path.
-2. Codex installed Plugins come from official CLI state; cache-only entries are not called installed.
-3. Eligible existing Plugin can be adopted into Skill King and reinstalled as `<plugin>@skill-king` through official Codex commands.
-4. After takeover, Skill King canonical Package and Codex runtime path are distinct and correctly displayed.
-5. Bundled/system Plugins are read-only and never show fake Skill King ownership.
-6. Plugin Components remain owned by their Plugin and do not become standalone managed Skills.
-7. Managed update creates a new canonical version and either verifies the new Codex Installation or restores the old one.
-8. Managed uninstall uses `codex plugin remove`, verifies absence, and retains canonical Package history.
-9. Any failed mutation leaves a visible Operation and restores the previous working Installation when mutation began.
-10. Unsupported enable/disable and folder import actions do not appear.
-11. Current Codex processes are not claimed to hot reload; changed Installations show restart required.
+1. Plugin inventory comes from real Codex CLI/configuration state; no mock data path remains.
+2. Marketplace name never hard-codes takeover or lifecycle eligibility.
+3. No normal Plugin row or detail contains takeover or Skill King Package ownership.
+4. No Plugin Marketplace, available-Plugin view, or new-Plugin install action appears in Skill King.
+5. Enable and disable only change the Plugin's published `enabled` value and preserve installation/cache.
+6. Update preserves the original selector and enabled state and uses only supported Marketplace/CLI operations.
+7. Uninstall uses `codex plugin remove` and verifies absence.
+8. Skill King never directly writes, deletes, or symlinks Codex Plugin cache contents.
+9. Plugin Components remain owned by their Plugin and do not become standalone installations.
+10. Official, bundled, runtime, curated, local, and third-party sources share the same capability-driven state model.
+11. Unsupported actions show a concrete reason rather than a fabricated success state.
 12. Desktop and mobile Plugin list/detail flows pass component, API, and browser verification.
+
+## Completion Status
+
+Completed on 2026-07-21:
+
+1. Enable, disable, update, and uninstall are verified against a temporary isolated `CODEX_HOME`; the integration test also verifies the user's real Codex config digest is unchanged.
+2. Failed reinstall recovery uses official Codex operations and sets `rolledBack` only after the original version and enabled state are rediscovered; current Codex version-pinning limits are recorded explicitly.
+3. Operation history records action start/success/failure events, rollback outcome, and concrete backend error details.
+4. Plugin Marketplace, Available/Install UI, install API route, install Plan kind, and related transitional tests/copy are removed.
