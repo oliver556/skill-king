@@ -1,11 +1,10 @@
 import { useLocalizedCopy, type CopyShape, type LocalizedCopy } from "@/i18n";
 
 const englishMarketplaceCopy = {
-  title: { skills: "Skill Marketplace", plugins: "Plugin Marketplace", mcp: "Marketplace MCP", cli: "CLI Marketplace" },
+  title: { skills: "Skill Marketplace", mcp: "Marketplace MCP", cli: "CLI Marketplace" },
   description: {
     skills: "Browse and preview Skills indexed by skills.sh. Source content resolves from public GitHub repositories at immutable revisions.",
     mcp: "Server cards expose transport, environment keys, and install risk before action.",
-    plugins: "Review package source, components, permissions, target tools, and versions before installation.",
   },
   controls: {
     searchPlaceholder: "Search Skill name, capability, or repository",
@@ -103,11 +102,10 @@ export type MarketplaceCopy = CopyShape<typeof englishMarketplaceCopy>;
 export const marketplaceCopy = {
   en: englishMarketplaceCopy,
   "zh-CN": {
-    title: { skills: "Skill 商城", plugins: "Plugin 商城", mcp: "Marketplace MCP", cli: "CLI 商城" },
+    title: { skills: "Skill 商城", mcp: "Marketplace MCP", cli: "CLI 商城" },
     description: {
       skills: "浏览和预览 skills.sh 收录的 Skill。源码仅从公开 GitHub 仓库解析，并固定到不可变 revision。",
       mcp: "操作前展示 Server 的传输方式、环境变量和安装风险。",
-      plugins: "安装前审查 Package 来源、组件、权限、目标工具与版本变更。",
     },
     controls: {
       searchPlaceholder: "搜索 Skill 名称、功能或仓库",

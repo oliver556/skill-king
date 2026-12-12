@@ -68,6 +68,7 @@ async function startInstall(itemId: string) {
     if (!plan.canApply) {
       throw new Error(plan.conflicts.map((conflict) => conflict.message).join("; ") || copy.value.actions.installFailed);
     }
+    if (!plan.skillId) throw new Error(copy.value.actions.installFailed);
     await applyMutation.mutateAsync(plan.id);
     openLocal(plan.skillId, "in_use");
   } catch (error) {

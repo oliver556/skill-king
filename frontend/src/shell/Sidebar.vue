@@ -57,9 +57,6 @@
           <RouterLink :class="[navSubLinkClass, isMarketplace('skills') && activeSubLinkClass]" :to="marketplaceTo('skills')" :aria-label="glossary.skill" @click="emit('closeMobileNav')">
             <span class="block size-1.5 rounded-full bg-current opacity-70"></span><span :class="navLabelClass">{{ glossary.skill }}</span>
           </RouterLink>
-          <RouterLink :class="[navSubLinkClass, isMarketplace('plugins') && activeSubLinkClass]" :to="marketplaceTo('plugins')" :aria-label="glossary.plugin" @click="emit('closeMobileNav')">
-            <span class="block size-1.5 rounded-full bg-current opacity-70"></span><span :class="navLabelClass">{{ glossary.plugin }}</span>
-          </RouterLink>
           <RouterLink :class="[navSubLinkClass, isMarketplace('mcp') && activeSubLinkClass]" :to="marketplaceTo('mcp')" :aria-label="glossary.mcp" @click="emit('closeMobileNav')">
             <span class="block size-1.5 rounded-full bg-current opacity-70"></span><span :class="navLabelClass">{{ glossary.mcp }}</span>
           </RouterLink>

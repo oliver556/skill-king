@@ -27,6 +27,7 @@ const assetKind = computed(() => {
   if (route.query.kind === "slash-commands" || route.query.kind === "mcp") return route.query.kind;
   return "skills";
 });
+const showImportFolder = computed(() => route.path === "/assets" && assetKind.value === "skills");
 
 const title = computed(() => {
   if (route.path === "/assets") {
@@ -67,7 +68,7 @@ function openImportDialog() {
     </nav>
     <div class="flex flex-wrap items-center gap-2.5 max-[680px]:[&_[data-slot=button][data-variant=primary]]:hidden">
       <Button size="icon" class="text-[var(--muted)]" :aria-label="copy.commandMenu"><Command class="size-4" aria-hidden="true" /></Button>
-      <Button variant="primary" @click="openImportDialog">{{ common.actions.importFolder }}</Button>
+      <Button v-if="showImportFolder" variant="primary" @click="openImportDialog">{{ common.actions.importFolder }}</Button>
     </div>
   </header>
 </template>

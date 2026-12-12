@@ -7,7 +7,6 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 
 import MarketplaceSkillsView from "../components/MarketplaceSkillsView.vue";
-import MarketplacePluginsView from "../components/MarketplacePluginsView.vue";
 import { useMarketplaceCopy } from "../i18n";
 import type { MarketplaceKind } from "../types";
 
@@ -15,7 +14,7 @@ const route = useRoute();
 const router = useRouter();
 const copy = useMarketplaceCopy();
 const glossary = useGlossary();
-const kinds: readonly MarketplaceKind[] = ["skills", "plugins", "mcp", "cli"];
+const kinds: readonly MarketplaceKind[] = ["skills", "mcp", "cli"];
 const toastMessage = shallowRef("");
 let toastTimer: number | undefined;
 
@@ -30,7 +29,6 @@ function setKind(nextKind: MarketplaceKind) {
 
 function kindLabel(option: MarketplaceKind) {
   if (option === "skills") return glossary.value.skill;
-  if (option === "plugins") return glossary.value.plugin;
   if (option === "mcp") return glossary.value.mcp;
   return glossary.value.cli;
 }
@@ -58,8 +56,6 @@ onScopeDispose(() => {
     </header>
 
     <MarketplaceSkillsView v-if="kind === 'skills'" />
-
-    <MarketplacePluginsView v-else-if="kind === 'plugins'" />
 
     <section v-else-if="kind === 'mcp'" class="grid grid-cols-2 gap-3 max-[680px]:grid-cols-1">
       <article v-for="item in [copy.mcp.github, copy.mcp.playwright]" :key="item.title" class="flex min-h-[190px] flex-col rounded-[var(--radius-lg)] border border-[var(--border)] bg-[color-mix(in_srgb,var(--panel)_94%,transparent)] p-[18px] shadow-[inset_0_1px_0_color-mix(in_srgb,var(--ink)_4%,transparent)] max-[680px]:min-h-[170px]">

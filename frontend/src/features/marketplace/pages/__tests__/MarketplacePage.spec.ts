@@ -25,7 +25,6 @@ describe("MarketplacePage", () => {
         plugins: [createLocalePlugin()],
         stubs: {
           MarketplaceSkillsView: true,
-          MarketplacePluginsView: true,
         },
       },
     });
@@ -42,12 +41,27 @@ describe("MarketplacePage", () => {
         plugins: [createLocalePlugin()],
         stubs: {
           MarketplaceSkillsView: true,
-          MarketplacePluginsView: true,
         },
       },
     });
 
     expect(screen.getByRole("heading", { name: "CLI Marketplace" })).toBeInTheDocument();
     expect(screen.getByText("CLI catalog is not available yet.")).toBeInTheDocument();
+  });
+
+  it("does not expose a Plugin marketplace category", () => {
+    routerMocks.query.kind = "plugins";
+    render(MarketplacePage, {
+      global: {
+        plugins: [createLocalePlugin()],
+        stubs: {
+          MarketplaceSkillsView: true,
+        },
+      },
+    });
+
+    expect(screen.queryByRole("button", { name: "Plugin" })).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Skill Marketplace" })).toBeInTheDocument();
+    expect(screen.queryByText("Plugin catalog is not available yet.")).not.toBeInTheDocument();
   });
 });

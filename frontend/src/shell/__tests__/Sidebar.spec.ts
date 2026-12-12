@@ -74,14 +74,13 @@ describe("Sidebar", () => {
     ]);
     expect(within(marketplaceGroup).getAllByRole("link").map((link) => link.textContent?.trim())).toEqual([
       "Skill",
-      "Plugin",
       "MCP",
       "CLI",
     ]);
     expect(Array.from(navigation.children).map((item) => item.textContent?.replace(/\s+/g, "").trim())).toEqual([
       "Overview",
       "AssetsSkill0PluginMCPserverSlashcommandCLI",
-      "MarketplaceSkillPluginMCPCLI",
+      "MarketplaceSkillMCPCLI",
       "Logs",
     ]);
   });

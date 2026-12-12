@@ -9,6 +9,6 @@ export type MarketplaceInstallIntentDto = components["schemas"]["MarketplaceInst
 export type MarketplaceInstallPlanRequestDto = components["schemas"]["MarketplaceInstallPlanRequest"];
 export type MarketplaceSkillPlanDto = components["schemas"]["SkillPlan"];
 
-export type MarketplaceKind = "skills" | "plugins" | "mcp" | "cli";
+export type MarketplaceKind = "skills" | "mcp" | "cli";
 export type MarketplaceLayout = "list" | "card";
 export type MarketplaceSort = "relevance" | "popular" | "name";
