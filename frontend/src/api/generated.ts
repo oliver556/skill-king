@@ -475,6 +475,88 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/plugins": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List installed Codex Plugins with host lifecycle state. */
+        get: operations["listPlugins"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/plugins/scan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Refresh installed Codex Plugins. */
+        post: operations["scanPlugins"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/plugins/{pluginId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getPlugin"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/plugins/{pluginId}/plans/{pluginAction}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["createPluginPlan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/plugin-operations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listPluginOperations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/plans/{planId}": {
         parameters: {
             query?: never;
@@ -873,6 +955,75 @@ export interface components {
             documentRaw: string;
         };
         /** @enum {string} */
+        PluginInstallationState: "installed" | "uninstalling";
+        /** @enum {string} */
+        PluginEnabledState: "enabled" | "disabled" | "unknown";
+        /** @enum {string} */
+        PluginUpdateState: "current" | "update_available" | "auto_managed" | "unknown";
+        /** @enum {string} */
+        PluginHealthState: "healthy" | "drifted" | "broken" | "operation_failed";
+        /** @enum {string} */
+        PluginSourceKind: "bundled" | "primary_runtime" | "curated" | "marketplace" | "local";
+        PluginComponent: {
+            id: string;
+            name: string;
+            kind: string;
+            relativePath: string;
+            contentHash: string;
+        };
+        PluginCapabilities: {
+            discover: boolean;
+            remove: boolean;
+            /** @enum {string} */
+            updateMode: "reinstall";
+            enableDisable: boolean;
+            hotReload: boolean;
+            /** @enum {string} */
+            scope: "user";
+        };
+        PluginDiagnostic: {
+            code: string;
+            message: string;
+            detail?: string;
+        };
+        Plugin: {
+            id: string;
+            selector: string;
+            name: string;
+            description: string;
+            marketplaceName: string;
+            sourceKind: components["schemas"]["PluginSourceKind"];
+            sourcePath: string;
+            runtimePath?: string;
+            installedVersion?: string;
+            availableVersion?: string;
+            contentHash?: string;
+            installationState: components["schemas"]["PluginInstallationState"];
+            enabledState: components["schemas"]["PluginEnabledState"];
+            updateState: components["schemas"]["PluginUpdateState"];
+            healthState: components["schemas"]["PluginHealthState"];
+            components: components["schemas"]["PluginComponent"][];
+            capabilities: components["schemas"]["PluginCapabilities"];
+            diagnostics: components["schemas"]["PluginDiagnostic"][];
+        };
+        PluginSummary: {
+            installed: number;
+            enabled: number;
+            disabled: number;
+            needsAttention: number;
+            components: number;
+        };
+        PluginSnapshot: {
+            plugins: components["schemas"]["Plugin"][];
+            summary: components["schemas"]["PluginSummary"];
+            /** Format: date-time */
+            scannedAt: string;
+            diagnostics: components["schemas"]["PluginDiagnostic"][];
+        };
+        PluginPlanRequest: {
+            expectedContentHash: string;
+        };
+        /** @enum {string} */
         SkillUpdateStrategy: "merge" | "accept_upstream" | "keep_local_detach" | "restore_upstream" | "reconnect_upstream";
         SkillUpdatePlanRequest: {
             expectedContentHash: string;
@@ -882,7 +1033,7 @@ export interface components {
             expectedContentHash: string;
         };
         /** @enum {string} */
-        SkillPlanKind: "adopt" | "bind" | "copy" | "delete" | "edit" | "marketplace_install" | "unbind" | "update";
+        SkillPlanKind: "adopt" | "bind" | "copy" | "delete" | "edit" | "marketplace_install" | "unbind" | "update" | "plugin_enable" | "plugin_disable" | "plugin_update" | "plugin_uninstall";
         /** @enum {string} */
         SkillPlanStatus: "draft" | "applied" | "failed" | "expired";
         SkillPlanConflict: {
@@ -908,7 +1059,10 @@ export interface components {
         };
         SkillPlan: {
             id: string;
-            skillId: string;
+            /** @description Present for Skill Plans; omitted for Plugin Plans. */
+            skillId?: string;
+            /** @description Present for Plugin Plans; omitted for Skill Plans. */
+            pluginId?: string;
             kind: components["schemas"]["SkillPlanKind"];
             status: components["schemas"]["SkillPlanStatus"];
             /** @description Scan snapshot used to build this Plan. */
@@ -950,7 +1104,8 @@ export interface components {
             /** Format: date-time */
             completedAt: string;
             skill?: components["schemas"]["SkillDetail"];
-            snapshot: components["schemas"]["SkillScanResponse"];
+            snapshot?: components["schemas"]["SkillScanResponse"];
+            pluginSnapshot?: components["schemas"]["PluginSnapshot"];
         };
         /** @enum {string} */
         OperationStatus: "running" | "succeeded" | "failed";
@@ -968,7 +1123,10 @@ export interface components {
         Operation: {
             id: string;
             planId: string;
-            skillId: string;
+            /** @description Present for Skill operations; omitted for Plugin operations. */
+            skillId?: string;
+            /** @description Present for Plugin operations; omitted for Skill operations. */
+            pluginId?: string;
             kind: components["schemas"]["SkillPlanKind"];
             status: components["schemas"]["OperationStatus"];
             rolledBack: boolean;
@@ -2202,6 +2360,153 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listPlugins: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current Plugin inventory. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginSnapshot"];
+                };
+            };
+            /** @description Plugin inventory could not be loaded. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    scanPlugins: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Fresh Plugin inventory. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginSnapshot"];
+                };
+            };
+        };
+    };
+    getPlugin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pluginId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Plugin detail. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Plugin"];
+                };
+            };
+            /** @description Plugin was not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createPluginPlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pluginId: string;
+                pluginAction: "enable" | "disable" | "update" | "uninstall";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PluginPlanRequest"];
+            };
+        };
+        responses: {
+            /** @description Plugin Plan created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillPlan"];
+                };
+            };
+            /** @description Plugin state changed. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Plugin operation is unavailable. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listPluginOperations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Plugin operation history. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        operations: components["schemas"]["Operation"][];
+                    };
                 };
             };
         };

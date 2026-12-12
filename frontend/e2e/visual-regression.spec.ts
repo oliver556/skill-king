@@ -72,6 +72,4 @@ test("Plugin and AI tool surfaces retain the approved V11 visuals", async ({ pag
   await openPage(page, "/plugins/sites", "dark", 390, 844);
   await expect(page).toHaveScreenshot("plugin-detail-mobile-dark.png", { animations: "disabled" });
 
-  await openPage(page, "/marketplace?kind=plugins", "dark", 1440, 900);
-  await expect(page).toHaveScreenshot("marketplace-plugins-desktop-dark.png", { animations: "disabled" });
 });

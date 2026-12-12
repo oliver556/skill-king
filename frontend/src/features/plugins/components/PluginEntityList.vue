@@ -1,92 +1,44 @@
 <script setup lang="ts">
-import { Package, ShieldAlert } from "lucide-vue-next";
-import { RouterLink } from "vue-router";
-
-import { Badge } from "@/components/ui/badge";
+import { RefreshCw, Search } from "lucide-vue-next";
+import { computed, shallowRef } from "vue";
 import { Button } from "@/components/ui/button";
-
+import { Input } from "@/components/ui/input";
 import { usePluginCopy } from "../i18n";
 import type { PluginOperation, PluginRecord } from "../types";
+import PluginSourceGroup from "./PluginSourceGroup.vue";
 
-interface Props {
-  plugins: readonly PluginRecord[];
-  context: "installed" | "review" | "marketplace";
-}
-
-defineProps<Props>();
-
-const emit = defineEmits<{
-  operation: [mode: PluginOperation, plugin: PluginRecord];
-}>();
-
+const props = defineProps<{ plugins: readonly PluginRecord[]; loading?: boolean; error?: boolean; diagnostic?: string }>();
+const emit = defineEmits<{ operation: [mode: PluginOperation, plugin: PluginRecord]; retry: [] }>();
 const copy = usePluginCopy();
-
-function statusLabel(plugin: PluginRecord) {
-  if (plugin.status === "permission-review") return copy.value.labels.permissionReview;
-  if (plugin.status === "update-available") return copy.value.labels.updateAvailable;
-  if (plugin.status === "component-conflict") return copy.value.labels.componentConflict;
-  return copy.value.labels.enabled;
-}
-
-function statusVariant(plugin: PluginRecord) {
-  return plugin.status === "enabled" ? "success" : "warning";
-}
-
-function sourceLabel(plugin: PluginRecord) {
-  return plugin.sourceTier === "bundled" ? copy.value.labels.bundled : copy.value.labels.curated;
-}
-
-function operationFor(plugin: PluginRecord): PluginOperation {
-  if (!plugin.installed) return "install";
-  if (plugin.status === "component-conflict") return "detach";
-  if (plugin.status === "permission-review") return "permissions";
-  return "update";
-}
-
-function operationLabel(plugin: PluginRecord) {
-  if (!plugin.installed) return copy.value.actions.reviewInstall;
-  if (plugin.status === "component-conflict") return copy.value.actions.resolveConflict;
-  if (plugin.status === "permission-review") return copy.value.actions.reviewPermissions;
-  return copy.value.actions.checkUpdates;
-}
+const query = shallowRef("");
+const visiblePlugins = computed(() => {
+  const needle = query.value.trim().toLocaleLowerCase();
+  return props.plugins.filter((plugin) => {
+    if (!needle) return true;
+    return [plugin.name, plugin.description, plugin.marketplaceName, ...plugin.components.flatMap((component) => [component.name, component.type])].join(" ").toLocaleLowerCase().includes(needle);
+  });
+});
+const groups = computed(() => {
+  const grouped = new Map<string, PluginRecord[]>();
+  for (const plugin of visiblePlugins.value) grouped.set(plugin.marketplaceName, [...(grouped.get(plugin.marketplaceName) ?? []), plugin]);
+  return [...grouped.entries()].map(([marketplaceName, plugins]) => ({ marketplaceName, plugins }));
+});
+function forwardOperation(mode: PluginOperation, plugin: PluginRecord) { emit("operation", mode, plugin); }
 </script>
 
 <template>
-  <section class="overflow-hidden rounded-[var(--radius-lg)] border border-[var(--border)] bg-[color-mix(in_srgb,var(--panel)_95%,transparent)]" :aria-label="copy.page.title">
-    <article
-      v-for="plugin in plugins"
-      :key="plugin.id"
-      class="grid min-h-[92px] grid-cols-[44px_minmax(240px,1.35fr)_minmax(160px,.65fr)_minmax(190px,.8fr)_auto] items-center gap-3.5 border-b border-[var(--border)] p-3.5 last:border-b-0 hover:bg-[color-mix(in_srgb,var(--panel-2)_74%,transparent)] max-[1180px]:grid-cols-[44px_minmax(220px,1fr)_minmax(160px,.6fr)_auto] max-[760px]:grid-cols-[40px_minmax(0,1fr)] max-[760px]:gap-x-3 max-[760px]:p-3.5"
-    >
-      <div class="grid size-11 place-items-center rounded-[10px] border border-[var(--border-strong)] bg-[var(--panel-2)] font-[var(--font-mono)] text-xs font-extrabold text-[var(--accent-2)] max-[760px]:size-10">{{ plugin.mark }}</div>
-      <div class="min-w-0">
-        <div class="flex flex-wrap items-center gap-2">
-          <RouterLink v-if="plugin.installed" class="text-[15px] font-[780] text-[var(--ink)] hover:text-[var(--accent-2)] hover:underline hover:underline-offset-4" :to="`/plugins/${plugin.id}`">{{ plugin.name }}</RouterLink>
-          <h2 v-else class="text-[15px] font-[780] text-[var(--ink)]">{{ plugin.name }}</h2>
-          <Badge :variant="plugin.installed ? statusVariant(plugin) : 'default'">{{ plugin.installed ? statusLabel(plugin) : copy.actions.reviewInstall }}</Badge>
-          <Badge>{{ sourceLabel(plugin) }}</Badge>
-        </div>
-        <p class="mt-1.5 text-xs leading-[1.5] text-[var(--muted)] [text-wrap:pretty]">{{ plugin.description }}</p>
-        <p class="mt-1.5 overflow-hidden text-ellipsis whitespace-nowrap font-[var(--font-mono)] text-[11px] text-[var(--subtle)]">{{ plugin.path }}</p>
+  <section class="grid gap-3.5" :aria-label="copy.page.title">
+    <div v-if="loading" class="grid min-h-52 place-items-center p-6" role="status"><RefreshCw class="size-5 animate-spin text-[var(--accent)]" aria-hidden="true" /><span class="sr-only">{{ copy.states.loading }}</span></div>
+    <div v-else-if="error" class="grid min-h-52 place-items-center gap-3 p-6 text-center"><p class="text-sm text-[var(--muted)]">{{ copy.states.error }}</p><Button @click="emit('retry')">{{ copy.states.retry }}</Button></div>
+    <div v-else-if="diagnostic" class="grid min-h-52 place-items-center p-6 text-center text-sm text-[var(--warning)]" role="alert">{{ diagnostic }}</div>
+    <div v-else-if="plugins.length === 0" class="grid min-h-52 place-items-center p-6 text-sm text-[var(--muted)]">{{ copy.states.empty }}</div>
+    <template v-else>
+      <div class="grid grid-cols-[minmax(260px,1fr)_auto] items-center gap-2.5 rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--panel)] p-3 max-[760px]:grid-cols-1">
+        <label class="relative block"><span class="sr-only">{{ copy.inventory.searchAria }}</span><Search class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-[var(--subtle)]" aria-hidden="true" /><Input v-model="query" type="search" role="searchbox" class="pl-9" :aria-label="copy.inventory.searchAria" :placeholder="copy.inventory.searchPlaceholder" /></label>
+        <span class="text-xs text-[var(--muted)]">{{ copy.inventory.resultCount(visiblePlugins.length) }}</span>
       </div>
-      <div class="grid gap-1 text-xs text-[var(--muted)] max-[760px]:col-start-2"><span>{{ copy.labels.version }} <strong class="text-[var(--ink)]">{{ plugin.version }}</strong></span><span>{{ copy.labels.codexUser }}</span></div>
-      <div class="flex flex-wrap gap-1.5 max-[1180px]:hidden max-[760px]:col-start-2 max-[760px]:flex">
-        <Badge v-for="componentType in ['skill', 'mcp', 'app'] as const" :key="componentType" v-show="plugin.components.some((component) => component.type === componentType)">
-          {{ componentType.toUpperCase() }} {{ plugin.components.filter((component) => component.type === componentType).length }}
-        </Badge>
-      </div>
-      <div class="flex items-center justify-end gap-2 max-[760px]:col-start-2 max-[760px]:justify-start max-[760px]:[&_[data-slot=button]]:min-h-11">
-        <Button v-if="context === 'installed'" as-child><RouterLink :to="`/plugins/${plugin.id}`">{{ copy.actions.manage }}</RouterLink></Button>
-        <Button
-          :variant="plugin.status === 'permission-review' || !plugin.installed ? 'primary' : 'default'"
-          :aria-label="!plugin.installed ? copy.actions.reviewInstallAria(plugin.name) : operationLabel(plugin)"
-          @click="emit('operation', operationFor(plugin), plugin)"
-        >
-          <ShieldAlert v-if="plugin.status === 'permission-review'" class="size-4" aria-hidden="true" />
-          <Package v-else-if="!plugin.installed" class="size-4" aria-hidden="true" />
-          {{ operationLabel(plugin) }}
-        </Button>
-      </div>
-    </article>
+      <div v-if="groups.length" class="grid gap-3"><PluginSourceGroup v-for="group in groups" :key="group.marketplaceName" :marketplace-name="group.marketplaceName" :plugins="group.plugins" @operation="forwardOperation" /></div>
+      <div v-else class="grid min-h-44 place-items-center border border-[var(--border)] p-6 text-center"><div><strong class="text-sm">{{ copy.inventory.noMatches }}</strong><p class="mt-1 text-xs text-[var(--muted)]">{{ copy.inventory.noMatchesHint }}</p></div></div>
+    </template>
   </section>
 </template>

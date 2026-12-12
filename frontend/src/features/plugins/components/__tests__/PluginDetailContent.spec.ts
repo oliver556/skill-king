@@ -1,56 +1,78 @@
-import { fireEvent, screen, within } from "@testing-library/vue";
-import { describe, expect, it } from "vitest";
+import { fireEvent, screen } from "@testing-library/vue";
+import { describe, expect, it, vi } from "vitest";
 
 import { render } from "@/test/render";
-import { createLocalePlugin } from "@/i18n";
-
-import { pluginCopy } from "../../i18n";
-import { buildPluginMocks } from "../../pluginMocks";
+import type { PluginRecord } from "../../types";
 import PluginDetailContent from "../PluginDetailContent.vue";
 
-describe("PluginDetailContent", () => {
-  it("renders six independent high-fidelity management views", async () => {
-    const plugin = buildPluginMocks(pluginCopy.en).find((item) => item.id === "sites")!;
+const plugin = {
+  id: "codex:community:demo", selector: "demo@community", mark: "DE", name: "demo", description: "Demo plugin",
+  marketplaceName: "community", sourceKind: "marketplace", sourcePath: "/market/demo", runtimePath: "/codex/cache/demo/1.0.0",
+  installedVersion: "1.0.0", availableVersion: "1.1.0", contentHash: "sha256:demo",
+  installationState: "installed", enabledState: "disabled", updateState: "update_available", healthState: "healthy",
+  components: [], capabilities: { discover: true, remove: true, updateMode: "reinstall", enableDisable: true, hotReload: false, scope: "user" },
+  diagnostics: [], actions: ["view", "enable", "update", "uninstall"],
+} satisfies PluginRecord;
 
+describe("PluginDetailContent", () => {
+  it("uses a compact full-width detail header", () => {
+    const { container } = render(PluginDetailContent, { props: { plugin, operations: [] } });
+    const header = container.querySelector('[data-slot="plugin-detail-header"]');
+    const description = container.querySelector('[data-slot="plugin-detail-description"]');
+
+    expect(header).toHaveClass("grid", "grid-cols-[minmax(0,1fr)_auto]");
+    expect(description).toHaveClass("col-span-full", "line-clamp-2");
+  });
+
+  it("removes list indentation and keeps registration step content compact", () => {
+    const { container } = render(PluginDetailContent, { props: { plugin, operations: [] } });
+    const list = container.querySelector('[data-slot="plugin-registration-steps"]');
+    const step = container.querySelector('[data-slot="plugin-registration-step"]');
+
+    expect(list).toHaveClass("list-none", "p-0");
+    expect(step).toHaveClass("grid-cols-[minmax(250px,320px)_minmax(0,1fr)]", "items-center");
+  });
+
+  it("shows Codex-owned registration chain without Skill King package ownership", async () => {
+    const operation = vi.fn();
+    render(PluginDetailContent, { props: { plugin, operations: [], onOperation: operation } });
+    expect(await screen.findByText("Marketplace package")).toBeInTheDocument();
+    expect(screen.getByText("Codex installed copy")).toBeInTheDocument();
+    expect(screen.getByText("Codex configuration")).toBeInTheDocument();
+    expect(screen.queryByText(/Skill King managed package/i)).not.toBeInTheDocument();
+    await fireEvent.click(screen.getByRole("button", { name: "Enable" }));
+    expect(operation).toHaveBeenCalledWith("enable", plugin);
+  });
+
+  it("shows operation failure detail and action events", async () => {
     render(PluginDetailContent, {
-      props: { plugin },
+      props: {
+        plugin,
+        operations: [{
+          id: "operation-1",
+          planId: "plan-1",
+          skillId: "",
+          pluginId: plugin.id,
+          kind: "plugin_update",
+          status: "failed",
+          rolledBack: false,
+          startedAt: "2026-07-21T00:00:00Z",
+          completedAt: "2026-07-21T00:00:01Z",
+          failure: { error: { code: "plugin_apply_failed", message: "Plugin operation failed", detail: "config.toml is read-only" } },
+          events: [{ id: "event-1", operationId: "operation-1", kind: "action_failed", message: "Restore current enabled state: config.toml is read-only", succeeded: false, occurredAt: "2026-07-21T00:00:01Z", path: "demo@community" }],
+        }],
+      },
       global: {
-        plugins: [createLocalePlugin()],
         stubs: {
-          RouterLink: { props: ["to"], template: '<a :href="to"><slot /></a>' },
+          Tabs: { template: "<div><slot /></div>" },
+          TabsList: { template: "<div><slot /></div>" },
+          TabsTrigger: { template: "<button><slot /></button>" },
+          TabsContent: { template: "<div><slot /></div>" },
         },
       },
     });
 
-    expect(screen.getByRole("heading", { name: "Package information" })).toBeVisible();
-
-    async function selectTab(name: string) {
-      const tab = screen.getByRole("tab", { name });
-      await fireEvent.mouseDown(tab, { button: 0, ctrlKey: false });
-    }
-
-    await selectTab("Components");
-    expect(screen.getByRole("heading", { name: "Managed components" })).toBeVisible();
-    expect(screen.getByText("Lifecycle owner: sites Plugin")).toBeVisible();
-    const componentTable = screen.getByTestId("plugin-component-table");
-    expect(componentTable.className).toContain("min-[680px]:grid-cols-2");
-    expect(componentTable.className).toContain("min-[1180px]:grid-cols-[minmax(260px,1.35fr)_minmax(190px,.8fr)_minmax(190px,.8fr)_minmax(176px,auto)]");
-    expect(within(componentTable).getByText("skills/sites-building")).toBeVisible();
-
-    await selectTab("Target tools");
-    expect(screen.getByRole("heading", { name: "Target tools and scope" })).toBeVisible();
-    expect(screen.getByText("skp_sites_codex_user")).toBeVisible();
-
-    await selectTab("Configuration and permissions");
-    expect(screen.getByRole("heading", { name: "Installation configuration" })).toBeVisible();
-    expect(screen.getByRole("heading", { name: "Declared permissions" })).toBeVisible();
-
-    await selectTab("Versions");
-    expect(screen.getByRole("heading", { name: "Version history" })).toBeVisible();
-    expect(screen.getAllByText("0.1.31", { exact: true }).some((node) => node.offsetParent !== null || node.isConnected)).toBe(true);
-
-    await selectTab("Operations");
-    expect(screen.getByRole("heading", { name: "Operation history" })).toBeVisible();
-    expect(screen.getAllByText("op_01J2SITES127").length).toBeGreaterThan(0);
+    expect(screen.getByText("config.toml is read-only")).toBeInTheDocument();
+    expect(screen.getByText("Restore current enabled state: config.toml is read-only")).toBeInTheDocument();
   });
 });

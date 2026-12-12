@@ -1,104 +1,66 @@
-export type PluginStatus = "enabled" | "permission-review" | "update-available" | "component-conflict";
-export type PluginView = "installed" | "review";
-export type PluginOperation = "install" | "permissions" | "update" | "detach" | "repair";
+import type { components, paths } from "@/api/generated";
+
+type PluginListOperation = NonNullable<paths["/plugins"]["get"]>;
+type PluginDetailOperation = NonNullable<paths["/plugins/{pluginId}"]["get"]>;
+type PluginPlanOperation = NonNullable<paths["/plugins/{pluginId}/plans/{pluginAction}"]["post"]>;
+type ApplyPlanOperation = NonNullable<paths["/plans/{planId}/apply"]["post"]>;
+type PluginOperationsOperation = NonNullable<paths["/plugin-operations"]["get"]>;
+
+export type PluginDto = components["schemas"]["Plugin"];
+export type PluginSnapshotDto = PluginListOperation["responses"][200]["content"]["application/json"];
+export type PluginDetailDto = PluginDetailOperation["responses"][200]["content"]["application/json"];
+export type PluginPlanDto = PluginPlanOperation["responses"][201]["content"]["application/json"];
+export type PluginPlanApplyDto = ApplyPlanOperation["responses"][200]["content"]["application/json"];
+export type PluginOperationListDto = PluginOperationsOperation["responses"][200]["content"]["application/json"];
+export type PluginCapabilities = components["schemas"]["PluginCapabilities"];
+export type PluginDiagnostic = components["schemas"]["PluginDiagnostic"];
+export type PluginInstallationState = components["schemas"]["PluginInstallationState"];
+export type PluginEnabledState = components["schemas"]["PluginEnabledState"];
+export type PluginUpdateState = components["schemas"]["PluginUpdateState"];
+export type PluginHealthState = components["schemas"]["PluginHealthState"];
+export type PluginSourceKind = components["schemas"]["PluginSourceKind"];
+export type PluginPlanAction = components["schemas"]["SkillPlanAction"];
+export type PluginOperationRecord = components["schemas"]["Operation"];
+
+export type PluginAction = "view" | "enable" | "disable" | "update" | "uninstall";
+export type PluginOperation = Exclude<PluginAction, "view">;
 export type PluginComponentType = "skill" | "mcp" | "app";
-export type PluginPermissionKind = "read" | "write" | "interactive" | "network";
 
 export interface PluginComponentRecord {
   id: string;
   name: string;
   type: PluginComponentType;
   detail: string;
-  state: "enabled" | "connected" | "managed";
-  relativePath?: string;
-  contentHash?: string;
-  effectiveSource?: string;
-}
-
-export interface PluginPermissionRecord {
-  kind: PluginPermissionKind;
-  title: string;
-  description: string;
-  isNew?: boolean;
-}
-
-export interface PluginTargetRecord {
-  id: string;
-  name: string;
-  scope: string;
-  detail: string;
-  compatible: boolean;
-  compatibility?: "installed" | "partial" | "incompatible";
-}
-
-export interface PluginInstallationRecord {
-  id: string;
-  harness: string;
-  scope: string;
-  enabled: boolean;
-  targetPath: string;
-  configProjection: string;
-  ownershipManifest: string;
-  lastSynced: string;
-  health: "healthy" | "warning";
-}
-
-export interface PluginConfigRecord {
-  id: string;
-  label: string;
-  description: string;
-  value: string;
-  action?: "change" | "check";
-}
-
-export interface PluginVersionRecord {
-  version: string;
-  releasedAt: string;
-  status: "candidate" | "current" | "rollback";
-  summary: string;
-  checksum: string;
-}
-
-export interface PluginOperationEvent {
-  title: string;
-  detail: string;
-}
-
-export interface PluginOperationRecord {
-  id: string;
-  type: "update" | "scan" | "configure" | "enable" | "repair";
-  title: string;
-  source: "Web" | "CLI" | "Scheduled";
-  time: string;
-  duration: string;
-  impact: string;
-  status: "success" | "passed";
-  rollback: boolean;
-  events: readonly PluginOperationEvent[];
-}
-
-export interface PluginDetailRecord {
-  installation: PluginInstallationRecord;
-  configuration: readonly PluginConfigRecord[];
-  versions: readonly PluginVersionRecord[];
-  operations: readonly PluginOperationRecord[];
+  relativePath: string;
+  contentHash: string;
 }
 
 export interface PluginRecord {
   id: string;
+  selector: string;
   mark: string;
   name: string;
   description: string;
-  source: string;
-  sourceTier: "bundled" | "curated";
-  version: string;
-  nextVersion?: string;
-  path: string;
-  status: PluginStatus;
-  installed: boolean;
-  checksum: string;
+  marketplaceName: string;
+  sourceKind: PluginSourceKind;
+  sourcePath: string;
+  runtimePath?: string;
+  installedVersion?: string;
+  availableVersion?: string;
+  contentHash?: string;
+  installationState: PluginInstallationState;
+  enabledState: PluginEnabledState;
+  updateState: PluginUpdateState;
+  healthState: PluginHealthState;
   components: readonly PluginComponentRecord[];
-  permissions: readonly PluginPermissionRecord[];
-  targets: readonly PluginTargetRecord[];
-  detailRecord?: PluginDetailRecord;
+  capabilities: PluginCapabilities;
+  diagnostics: readonly PluginDiagnostic[];
+  actions: readonly PluginAction[];
+}
+
+export interface PluginSnapshotModel {
+  plugins: readonly PluginRecord[];
+  summary: PluginSnapshotDto["summary"];
+  scannedAt: string;
+  diagnostics: readonly PluginDiagnostic[];
 }

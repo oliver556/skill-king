@@ -52,4 +52,12 @@ const marketplace = {
   detail: (id: string) => [...marketplace.skills(), "detail", id] as const,
 };
 
-export const queryKeys = { skills, overview, plans, operations, tools, toolOperations, clients, logs, marketplace } as const;
+const plugins = {
+  all: ["plugins"] as const,
+  list: () => [...plugins.all, "list"] as const,
+  details: () => [...plugins.all, "detail"] as const,
+  detail: (id: string) => [...plugins.details(), id] as const,
+  operations: () => [...plugins.all, "operations"] as const,
+};
+
+export const queryKeys = { skills, overview, plans, operations, tools, toolOperations, clients, logs, marketplace, plugins } as const;
