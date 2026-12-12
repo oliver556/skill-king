@@ -102,16 +102,16 @@ func (e MarketplaceInstallIntentCatalogSource) Valid() bool {
 
 // Defines values for MarketplaceInstallationStatus.
 const (
-	Installable MarketplaceInstallationStatus = "installable"
-	Installed   MarketplaceInstallationStatus = "installed"
+	MarketplaceInstallationStatusInstallable MarketplaceInstallationStatus = "installable"
+	MarketplaceInstallationStatusInstalled   MarketplaceInstallationStatus = "installed"
 )
 
 // Valid indicates whether the value is a known member of the MarketplaceInstallationStatus enum.
 func (e MarketplaceInstallationStatus) Valid() bool {
 	switch e {
-	case Installable:
+	case MarketplaceInstallationStatusInstallable:
 		return true
-	case Installed:
+	case MarketplaceInstallationStatusInstalled:
 		return true
 	default:
 		return false
@@ -229,6 +229,150 @@ func (e OperationStatus) Valid() bool {
 	}
 }
 
+// Defines values for PluginCapabilitiesScope.
+const (
+	PluginCapabilitiesScopeUser PluginCapabilitiesScope = "user"
+)
+
+// Valid indicates whether the value is a known member of the PluginCapabilitiesScope enum.
+func (e PluginCapabilitiesScope) Valid() bool {
+	switch e {
+	case PluginCapabilitiesScopeUser:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PluginCapabilitiesUpdateMode.
+const (
+	Reinstall PluginCapabilitiesUpdateMode = "reinstall"
+)
+
+// Valid indicates whether the value is a known member of the PluginCapabilitiesUpdateMode enum.
+func (e PluginCapabilitiesUpdateMode) Valid() bool {
+	switch e {
+	case Reinstall:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PluginEnabledState.
+const (
+	PluginEnabledStateDisabled PluginEnabledState = "disabled"
+	PluginEnabledStateEnabled  PluginEnabledState = "enabled"
+	PluginEnabledStateUnknown  PluginEnabledState = "unknown"
+)
+
+// Valid indicates whether the value is a known member of the PluginEnabledState enum.
+func (e PluginEnabledState) Valid() bool {
+	switch e {
+	case PluginEnabledStateDisabled:
+		return true
+	case PluginEnabledStateEnabled:
+		return true
+	case PluginEnabledStateUnknown:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PluginHealthState.
+const (
+	PluginHealthStateBroken          PluginHealthState = "broken"
+	PluginHealthStateDrifted         PluginHealthState = "drifted"
+	PluginHealthStateHealthy         PluginHealthState = "healthy"
+	PluginHealthStateOperationFailed PluginHealthState = "operation_failed"
+)
+
+// Valid indicates whether the value is a known member of the PluginHealthState enum.
+func (e PluginHealthState) Valid() bool {
+	switch e {
+	case PluginHealthStateBroken:
+		return true
+	case PluginHealthStateDrifted:
+		return true
+	case PluginHealthStateHealthy:
+		return true
+	case PluginHealthStateOperationFailed:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PluginInstallationState.
+const (
+	PluginInstallationStateInstalled    PluginInstallationState = "installed"
+	PluginInstallationStateUninstalling PluginInstallationState = "uninstalling"
+)
+
+// Valid indicates whether the value is a known member of the PluginInstallationState enum.
+func (e PluginInstallationState) Valid() bool {
+	switch e {
+	case PluginInstallationStateInstalled:
+		return true
+	case PluginInstallationStateUninstalling:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PluginSourceKind.
+const (
+	Bundled        PluginSourceKind = "bundled"
+	Curated        PluginSourceKind = "curated"
+	Local          PluginSourceKind = "local"
+	Marketplace    PluginSourceKind = "marketplace"
+	PrimaryRuntime PluginSourceKind = "primary_runtime"
+)
+
+// Valid indicates whether the value is a known member of the PluginSourceKind enum.
+func (e PluginSourceKind) Valid() bool {
+	switch e {
+	case Bundled:
+		return true
+	case Curated:
+		return true
+	case Local:
+		return true
+	case Marketplace:
+		return true
+	case PrimaryRuntime:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PluginUpdateState.
+const (
+	PluginUpdateStateAutoManaged     PluginUpdateState = "auto_managed"
+	PluginUpdateStateCurrent         PluginUpdateState = "current"
+	PluginUpdateStateUnknown         PluginUpdateState = "unknown"
+	PluginUpdateStateUpdateAvailable PluginUpdateState = "update_available"
+)
+
+// Valid indicates whether the value is a known member of the PluginUpdateState enum.
+func (e PluginUpdateState) Valid() bool {
+	switch e {
+	case PluginUpdateStateAutoManaged:
+		return true
+	case PluginUpdateStateCurrent:
+		return true
+	case PluginUpdateStateUnknown:
+		return true
+	case PluginUpdateStateUpdateAvailable:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for QueueSummaryKind.
 const (
 	Mcp          QueueSummaryKind = "mcp"
@@ -303,19 +447,19 @@ func (e SkillBindingState) Valid() bool {
 
 // Defines values for SkillCustomizationState.
 const (
-	Clean      SkillCustomizationState = "clean"
-	Conflicted SkillCustomizationState = "conflicted"
-	Modified   SkillCustomizationState = "modified"
+	SkillCustomizationStateClean      SkillCustomizationState = "clean"
+	SkillCustomizationStateConflicted SkillCustomizationState = "conflicted"
+	SkillCustomizationStateModified   SkillCustomizationState = "modified"
 )
 
 // Valid indicates whether the value is a known member of the SkillCustomizationState enum.
 func (e SkillCustomizationState) Valid() bool {
 	switch e {
-	case Clean:
+	case SkillCustomizationStateClean:
 		return true
-	case Conflicted:
+	case SkillCustomizationStateConflicted:
 		return true
-	case Modified:
+	case SkillCustomizationStateModified:
 		return true
 	default:
 		return false
@@ -462,34 +606,46 @@ func (e SkillManagementState) Valid() bool {
 
 // Defines values for SkillPlanKind.
 const (
-	Adopt              SkillPlanKind = "adopt"
-	Bind               SkillPlanKind = "bind"
-	Copy               SkillPlanKind = "copy"
-	Delete             SkillPlanKind = "delete"
-	Edit               SkillPlanKind = "edit"
-	MarketplaceInstall SkillPlanKind = "marketplace_install"
-	Unbind             SkillPlanKind = "unbind"
-	Update             SkillPlanKind = "update"
+	SkillPlanKindAdopt              SkillPlanKind = "adopt"
+	SkillPlanKindBind               SkillPlanKind = "bind"
+	SkillPlanKindCopy               SkillPlanKind = "copy"
+	SkillPlanKindDelete             SkillPlanKind = "delete"
+	SkillPlanKindEdit               SkillPlanKind = "edit"
+	SkillPlanKindMarketplaceInstall SkillPlanKind = "marketplace_install"
+	SkillPlanKindPluginDisable      SkillPlanKind = "plugin_disable"
+	SkillPlanKindPluginEnable       SkillPlanKind = "plugin_enable"
+	SkillPlanKindPluginUninstall    SkillPlanKind = "plugin_uninstall"
+	SkillPlanKindPluginUpdate       SkillPlanKind = "plugin_update"
+	SkillPlanKindUnbind             SkillPlanKind = "unbind"
+	SkillPlanKindUpdate             SkillPlanKind = "update"
 )
 
 // Valid indicates whether the value is a known member of the SkillPlanKind enum.
 func (e SkillPlanKind) Valid() bool {
 	switch e {
-	case Adopt:
+	case SkillPlanKindAdopt:
 		return true
-	case Bind:
+	case SkillPlanKindBind:
 		return true
-	case Copy:
+	case SkillPlanKindCopy:
 		return true
-	case Delete:
+	case SkillPlanKindDelete:
 		return true
-	case Edit:
+	case SkillPlanKindEdit:
 		return true
-	case MarketplaceInstall:
+	case SkillPlanKindMarketplaceInstall:
 		return true
-	case Unbind:
+	case SkillPlanKindPluginDisable:
 		return true
-	case Update:
+	case SkillPlanKindPluginEnable:
+		return true
+	case SkillPlanKindPluginUninstall:
+		return true
+	case SkillPlanKindPluginUpdate:
+		return true
+	case SkillPlanKindUnbind:
+		return true
+	case SkillPlanKindUpdate:
 		return true
 	default:
 		return false
@@ -945,16 +1101,40 @@ func (e UserSkillScope) Valid() bool {
 
 // Defines values for WritableSkillScope.
 const (
-	Repo WritableSkillScope = "repo"
-	User WritableSkillScope = "user"
+	WritableSkillScopeRepo WritableSkillScope = "repo"
+	WritableSkillScopeUser WritableSkillScope = "user"
 )
 
 // Valid indicates whether the value is a known member of the WritableSkillScope enum.
 func (e WritableSkillScope) Valid() bool {
 	switch e {
-	case Repo:
+	case WritableSkillScopeRepo:
 		return true
-	case User:
+	case WritableSkillScopeUser:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for CreatePluginPlanParamsPluginAction.
+const (
+	CreatePluginPlanParamsPluginActionDisable   CreatePluginPlanParamsPluginAction = "disable"
+	CreatePluginPlanParamsPluginActionEnable    CreatePluginPlanParamsPluginAction = "enable"
+	CreatePluginPlanParamsPluginActionUninstall CreatePluginPlanParamsPluginAction = "uninstall"
+	CreatePluginPlanParamsPluginActionUpdate    CreatePluginPlanParamsPluginAction = "update"
+)
+
+// Valid indicates whether the value is a known member of the CreatePluginPlanParamsPluginAction enum.
+func (e CreatePluginPlanParamsPluginAction) Valid() bool {
+	switch e {
+	case CreatePluginPlanParamsPluginActionDisable:
+		return true
+	case CreatePluginPlanParamsPluginActionEnable:
+		return true
+	case CreatePluginPlanParamsPluginActionUninstall:
+		return true
+	case CreatePluginPlanParamsPluginActionUpdate:
 		return true
 	default:
 		return false
@@ -1187,10 +1367,15 @@ type Operation struct {
 	Id          string           `json:"id"`
 	Kind        SkillPlanKind    `json:"kind"`
 	PlanId      string           `json:"planId"`
-	RolledBack  bool             `json:"rolledBack"`
-	SkillId     string           `json:"skillId"`
-	StartedAt   time.Time        `json:"startedAt"`
-	Status      OperationStatus  `json:"status"`
+
+	// PluginId Present for Plugin operations; omitted for Skill operations.
+	PluginId   *string `json:"pluginId,omitempty"`
+	RolledBack bool    `json:"rolledBack"`
+
+	// SkillId Present for Skill operations; omitted for Plugin operations.
+	SkillId   *string         `json:"skillId,omitempty"`
+	StartedAt time.Time       `json:"startedAt"`
+	Status    OperationStatus `json:"status"`
 }
 
 // OperationEvent defines model for OperationEvent.
@@ -1242,6 +1427,97 @@ type PhysicalLocation struct {
 	// RealPath Resolved absolute path. Omitted for a broken symlink or an unreadable entry.
 	RealPath *AbsolutePath `json:"realPath,omitempty"`
 }
+
+// Plugin defines model for Plugin.
+type Plugin struct {
+	AvailableVersion  *string                 `json:"availableVersion,omitempty"`
+	Capabilities      PluginCapabilities      `json:"capabilities"`
+	Components        []PluginComponent       `json:"components"`
+	ContentHash       *string                 `json:"contentHash,omitempty"`
+	Description       string                  `json:"description"`
+	Diagnostics       []PluginDiagnostic      `json:"diagnostics"`
+	EnabledState      PluginEnabledState      `json:"enabledState"`
+	HealthState       PluginHealthState       `json:"healthState"`
+	Id                string                  `json:"id"`
+	InstallationState PluginInstallationState `json:"installationState"`
+	InstalledVersion  *string                 `json:"installedVersion,omitempty"`
+	MarketplaceName   string                  `json:"marketplaceName"`
+	Name              string                  `json:"name"`
+	RuntimePath       *string                 `json:"runtimePath,omitempty"`
+	Selector          string                  `json:"selector"`
+	SourceKind        PluginSourceKind        `json:"sourceKind"`
+	SourcePath        string                  `json:"sourcePath"`
+	UpdateState       PluginUpdateState       `json:"updateState"`
+}
+
+// PluginCapabilities defines model for PluginCapabilities.
+type PluginCapabilities struct {
+	Discover      bool                         `json:"discover"`
+	EnableDisable bool                         `json:"enableDisable"`
+	HotReload     bool                         `json:"hotReload"`
+	Remove        bool                         `json:"remove"`
+	Scope         PluginCapabilitiesScope      `json:"scope"`
+	UpdateMode    PluginCapabilitiesUpdateMode `json:"updateMode"`
+}
+
+// PluginCapabilitiesScope defines model for PluginCapabilities.Scope.
+type PluginCapabilitiesScope string
+
+// PluginCapabilitiesUpdateMode defines model for PluginCapabilities.UpdateMode.
+type PluginCapabilitiesUpdateMode string
+
+// PluginComponent defines model for PluginComponent.
+type PluginComponent struct {
+	ContentHash  string `json:"contentHash"`
+	Id           string `json:"id"`
+	Kind         string `json:"kind"`
+	Name         string `json:"name"`
+	RelativePath string `json:"relativePath"`
+}
+
+// PluginDiagnostic defines model for PluginDiagnostic.
+type PluginDiagnostic struct {
+	Code    string  `json:"code"`
+	Detail  *string `json:"detail,omitempty"`
+	Message string  `json:"message"`
+}
+
+// PluginEnabledState defines model for PluginEnabledState.
+type PluginEnabledState string
+
+// PluginHealthState defines model for PluginHealthState.
+type PluginHealthState string
+
+// PluginInstallationState defines model for PluginInstallationState.
+type PluginInstallationState string
+
+// PluginPlanRequest defines model for PluginPlanRequest.
+type PluginPlanRequest struct {
+	ExpectedContentHash string `json:"expectedContentHash"`
+}
+
+// PluginSnapshot defines model for PluginSnapshot.
+type PluginSnapshot struct {
+	Diagnostics []PluginDiagnostic `json:"diagnostics"`
+	Plugins     []Plugin           `json:"plugins"`
+	ScannedAt   time.Time          `json:"scannedAt"`
+	Summary     PluginSummary      `json:"summary"`
+}
+
+// PluginSourceKind defines model for PluginSourceKind.
+type PluginSourceKind string
+
+// PluginSummary defines model for PluginSummary.
+type PluginSummary struct {
+	Components     int `json:"components"`
+	Disabled       int `json:"disabled"`
+	Enabled        int `json:"enabled"`
+	Installed      int `json:"installed"`
+	NeedsAttention int `json:"needsAttention"`
+}
+
+// PluginUpdateState defines model for PluginUpdateState.
+type PluginUpdateState string
 
 // ProjectContext Legacy project context retained on persisted REPO Plans; new Skill scans and bindings do not accept it.
 type ProjectContext struct {
@@ -1436,14 +1712,19 @@ type SkillPlan struct {
 	// PlanHash Stable hash covering Plan preconditions and ordered actions.
 	PlanHash string `json:"planHash"`
 
+	// PluginId Present for Plugin Plans; omitted for Skill Plans.
+	PluginId *string `json:"pluginId,omitempty"`
+
 	// ProjectContext Legacy project context retained on persisted REPO Plans; new Skill scans and bindings do not accept it.
 	ProjectContext    *ProjectContext `json:"projectContext,omitempty"`
 	ResultContentHash *string         `json:"resultContentHash,omitempty"`
 	Risks             []string        `json:"risks"`
 
 	// Scope USER bindings plus legacy REPO bindings that may only be removed.
-	Scope   *WritableSkillScope `json:"scope,omitempty"`
-	SkillId string              `json:"skillId"`
+	Scope *WritableSkillScope `json:"scope,omitempty"`
+
+	// SkillId Present for Skill Plans; omitted for Plugin Plans.
+	SkillId *string `json:"skillId,omitempty"`
 
 	// SnapshotId Scan snapshot used to build this Plan.
 	SnapshotId string `json:"snapshotId"`
@@ -1489,13 +1770,14 @@ type SkillPlanApplyErrorResponse struct {
 
 // SkillPlanApplyResponse defines model for SkillPlanApplyResponse.
 type SkillPlanApplyResponse struct {
-	Applied     bool              `json:"applied"`
-	CompletedAt time.Time         `json:"completedAt"`
-	OperationId string            `json:"operationId"`
-	PlanId      string            `json:"planId"`
-	RolledBack  bool              `json:"rolledBack"`
-	Skill       *SkillDetail      `json:"skill,omitempty"`
-	Snapshot    SkillScanResponse `json:"snapshot"`
+	Applied        bool               `json:"applied"`
+	CompletedAt    time.Time          `json:"completedAt"`
+	OperationId    string             `json:"operationId"`
+	PlanId         string             `json:"planId"`
+	PluginSnapshot *PluginSnapshot    `json:"pluginSnapshot,omitempty"`
+	RolledBack     bool               `json:"rolledBack"`
+	Skill          *SkillDetail       `json:"skill,omitempty"`
+	Snapshot       *SkillScanResponse `json:"snapshot,omitempty"`
 }
 
 // SkillPlanConflict defines model for SkillPlanConflict.
@@ -1809,6 +2091,9 @@ type ListOperationsParams struct {
 	Cursor  *string          `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
 
+// CreatePluginPlanParamsPluginAction defines parameters for CreatePluginPlan.
+type CreatePluginPlanParamsPluginAction string
+
 // ListSkillsParams defines parameters for ListSkills.
 type ListSkillsParams struct {
 	// View Select managed assets or candidates needing review.
@@ -1825,6 +2110,9 @@ type StartToolActionParams struct {
 
 // CreateMarketplaceSkillInstallPlanJSONRequestBody defines body for CreateMarketplaceSkillInstallPlan for application/json ContentType.
 type CreateMarketplaceSkillInstallPlanJSONRequestBody = MarketplaceInstallPlanRequest
+
+// CreatePluginPlanJSONRequestBody defines body for CreatePluginPlan for application/json ContentType.
+type CreatePluginPlanJSONRequestBody = PluginPlanRequest
 
 // ScanSkillsJSONRequestBody defines body for ScanSkills for application/json ContentType.
 type ScanSkillsJSONRequestBody = SkillScanRequest

@@ -26,12 +26,13 @@ type Config struct {
 	ClientService      ClientService
 	ApplicationLogs    *applog.Store
 	MarketplaceService MarketplaceService
+	PluginService      PluginService
 }
 
 func ListenAndServe(ctx context.Context, cfg Config) error {
 	server := &http.Server{
 		Addr:              fmt.Sprintf("%s:%d", cfg.Host, cfg.Port),
-		Handler:           NewRouterWithAllServices(cfg.FrontendDist, cfg.SkillService, cfg.ToolService, cfg.ClientService, cfg.ApplicationLogs, cfg.MarketplaceService),
+		Handler:           newRouterWithAllServices(cfg.FrontendDist, cfg.SkillService, cfg.ToolService, cfg.ClientService, cfg.ApplicationLogs, cfg.MarketplaceService, cfg.PluginService),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 	errCh := make(chan error, 1)
@@ -72,10 +73,19 @@ func NewRouterWithMarketplace(frontendDist string, service *appskills.Service, t
 }
 
 func NewRouterWithAllServices(frontendDist string, service *appskills.Service, tools ToolService, clients ClientService, logs *applog.Store, marketplace MarketplaceService) http.Handler {
+	return newRouterWithAllServices(frontendDist, service, tools, clients, logs, marketplace, nil)
+}
+
+func NewRouterWithPluginService(frontendDist string, plugins PluginService) http.Handler {
+	return newRouterWithAllServices(frontendDist, nil, nil, nil, nil, nil, plugins)
+}
+
+func newRouterWithAllServices(frontendDist string, service *appskills.Service, tools ToolService, clients ClientService, logs *applog.Store, marketplace MarketplaceService, plugins PluginService) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", healthHandler)
 	mux.HandleFunc("GET /api/overview", overviewHandler(service, tools))
-	registerSkillRoutes(mux, service)
+	registerSkillRoutes(mux, service, plugins)
+	registerPluginRoutes(mux, plugins)
 	registerToolRoutes(mux, tools)
 	registerClientRoutes(mux, clients)
 	registerApplicationLogRoutes(mux, logs)

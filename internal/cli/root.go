@@ -11,6 +11,7 @@ import (
 
 	"github.com/oliver556/skill-king/internal/aitool"
 	appmarketplace "github.com/oliver556/skill-king/internal/app/marketplace"
+	appplugins "github.com/oliver556/skill-king/internal/app/plugins"
 	appskills "github.com/oliver556/skill-king/internal/app/skills"
 	apptools "github.com/oliver556/skill-king/internal/app/tools"
 	"github.com/oliver556/skill-king/internal/applog"
@@ -19,6 +20,7 @@ import (
 	"github.com/oliver556/skill-king/internal/harness"
 	"github.com/oliver556/skill-king/internal/httpserver"
 	"github.com/oliver556/skill-king/internal/platform"
+	"github.com/oliver556/skill-king/internal/pluginadapter"
 	appruntime "github.com/oliver556/skill-king/internal/runtime"
 	"github.com/oliver556/skill-king/internal/store"
 	"github.com/oliver556/skill-king/internal/version"
@@ -84,6 +86,11 @@ func serveCommand(opts *options) *cobra.Command {
 			}
 			defer closeService()
 			toolRunner := appruntime.CommandRunner{}
+			pluginService, closePluginService, err := newPluginService(paths, toolRunner)
+			if err != nil {
+				return err
+			}
+			defer closePluginService()
 			toolDB, err := store.OpenSQLite(paths.DatabaseFile)
 			if err != nil {
 				return err
@@ -120,9 +127,40 @@ func serveCommand(opts *options) *cobra.Command {
 				ClientService:      clientService,
 				ApplicationLogs:    applicationLogs,
 				MarketplaceService: marketplaceService,
+				PluginService:      pluginService,
 			})
 		},
 	}
+}
+
+func newPluginService(
+	paths platform.Paths,
+	runner appruntime.Runner,
+) (*appplugins.Service, func() error, error) {
+	if err := os.MkdirAll(filepath.Dir(paths.DatabaseFile), 0o700); err != nil {
+		return nil, nil, fmt.Errorf("create Plugin data directory: %w", err)
+	}
+	db, err := store.OpenSQLite(paths.DatabaseFile)
+	if err != nil {
+		return nil, nil, err
+	}
+	audit, err := store.NewAuditStore(db)
+	if err != nil {
+		_ = db.Close()
+		return nil, nil, err
+	}
+	codexHome := os.Getenv("CODEX_HOME")
+	if codexHome == "" {
+		codexHome = filepath.Join(paths.HomeDir, ".codex")
+	}
+	service := appplugins.NewService(appplugins.ServiceOptions{
+		Adapter: pluginadapter.NewCodex(pluginadapter.CodexOptions{
+			Runner: runner, Executable: "codex", CodexHome: codexHome,
+		}),
+		Plans: store.NewPlanStore(paths.PlanDir),
+		Audit: audit,
+	})
+	return service, db.Close, nil
 }
 
 type planExecutorFunc func(context.Context, string) (appskills.PlanApplyResult, error)

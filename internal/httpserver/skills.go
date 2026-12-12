@@ -14,10 +14,11 @@ import (
 	appskills "github.com/oliver556/skill-king/internal/app/skills"
 	"github.com/oliver556/skill-king/internal/domain"
 	"github.com/oliver556/skill-king/internal/httpserver/openapi"
+	"github.com/oliver556/skill-king/internal/pluginadapter"
 	"github.com/oliver556/skill-king/internal/store"
 )
 
-func registerSkillRoutes(mux *http.ServeMux, service *appskills.Service) {
+func registerSkillRoutes(mux *http.ServeMux, service *appskills.Service, plugins PluginService) {
 	mux.HandleFunc("GET /api/skills", listSkillsHandler(service))
 	mux.HandleFunc("GET /api/skills/{skillId}", getSkillHandler(service))
 	mux.HandleFunc("POST /api/skills/scan", scanSkillsHandler(service))
@@ -29,7 +30,7 @@ func registerSkillRoutes(mux *http.ServeMux, service *appskills.Service) {
 	mux.HandleFunc("POST /api/skills/{skillId}/plans/bind", createPlanHandler(service, domain.PlanKindBind))
 	mux.HandleFunc("POST /api/skills/{skillId}/plans/unbind", createPlanHandler(service, domain.PlanKindUnbind))
 	mux.HandleFunc("GET /api/plans/{planId}", getPlanHandler(service))
-	mux.HandleFunc("POST /api/plans/{planId}/apply", applyPlanHandler(service))
+	mux.HandleFunc("POST /api/plans/{planId}/apply", applyPlanHandler(service, plugins))
 	mux.HandleFunc("GET /api/operations", listOperationsHandler(service))
 	mux.HandleFunc("GET /api/operations/{operationId}", getOperationHandler(service))
 }
@@ -50,7 +51,8 @@ type skillScanRequestDTO struct{}
 
 type skillPlanDTO struct {
 	Id                  string                       `json:"id"`
-	SkillId             string                       `json:"skillId"`
+	SkillId             string                       `json:"skillId,omitempty"`
+	PluginId            string                       `json:"pluginId,omitempty"`
 	Kind                openapi.SkillPlanKind        `json:"kind"`
 	Status              openapi.SkillPlanStatus      `json:"status"`
 	SnapshotId          string                       `json:"snapshotId"`
@@ -238,8 +240,26 @@ func getPlanHandler(service *appskills.Service) http.HandlerFunc {
 	}
 }
 
-func applyPlanHandler(service *appskills.Service) http.HandlerFunc {
+func applyPlanHandler(service *appskills.Service, plugins PluginService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if plugins != nil {
+			plan, planErr := plugins.GetPlan(r.PathValue("planId"))
+			if planErr == nil && plan.Kind.Plugin() {
+				result, err := plugins.ApplyPlan(r.Context(), plan.ID)
+				if err != nil {
+					writeApplyError(w, result.Operation.ID, err)
+					return
+				}
+				writeJSON(w, http.StatusOK, map[string]any{
+					"operationId":    result.Operation.ID,
+					"planId":         result.Operation.PlanID,
+					"applied":        result.Operation.Status == domain.OperationStatusSucceeded,
+					"rolledBack":     result.Operation.RolledBack,
+					"pluginSnapshot": result.Snapshot,
+				})
+				return
+			}
+		}
 		if service == nil {
 			writeAPIError(w, http.StatusServiceUnavailable, "service_unavailable", "skill service is unavailable", "")
 			return
@@ -253,13 +273,14 @@ func applyPlanHandler(service *appskills.Service) http.HandlerFunc {
 			writeAPIError(w, http.StatusInternalServerError, "apply_failed", "Plan application returned no completion time", "")
 			return
 		}
+		snapshot := scanResponse(result.Snapshot)
 		response := openapi.SkillPlanApplyResponse{
 			OperationId: result.Operation.ID,
 			PlanId:      result.Operation.PlanID,
 			Applied:     result.Operation.Status == domain.OperationStatusSucceeded,
 			RolledBack:  result.Operation.RolledBack,
 			CompletedAt: *result.Operation.CompletedAt,
-			Snapshot:    scanResponse(result.Snapshot),
+			Snapshot:    &snapshot,
 		}
 		if skill, ok := skillByID(result.Snapshot, result.Operation.SkillID); ok {
 			detail := skillDetail(skill)
@@ -298,6 +319,10 @@ func writeApplyError(w http.ResponseWriter, operationID string, err error) {
 	message := "Plan application failed"
 	detail := err.Error()
 	switch {
+	case errors.Is(err, pluginadapter.ErrCodexDesktopRunning):
+		status = http.StatusConflict
+		code = "plugin_host_running"
+		message = "Quit Codex Desktop before changing Plugins"
 	case errors.Is(err, store.ErrPlanNotFound):
 		status = http.StatusNotFound
 		code = "not_found"
@@ -437,7 +462,7 @@ func skillPlan(plan domain.Plan) skillPlanDTO {
 		})
 	}
 	response := skillPlanDTO{
-		Id: plan.ID, SkillId: plan.SkillID, Kind: openapi.SkillPlanKind(plan.Kind),
+		Id: plan.ID, SkillId: plan.SkillID, PluginId: plan.PluginID, Kind: openapi.SkillPlanKind(plan.Kind),
 		Status: openapi.SkillPlanStatus(plan.Status), SnapshotId: plan.SnapshotID,
 		PlanHash: plan.PlanHash, SourcePath: plan.SourcePath, TargetPath: plan.TargetPath,
 		ExpectedContentHash: plan.ExpectedContentHash, Risks: append([]string{}, plan.Risks...),
@@ -498,11 +523,12 @@ func operationDTO(operation domain.Operation) openapi.Operation {
 		})
 	}
 	response := openapi.Operation{
-		Id: operation.ID, PlanId: operation.PlanID, SkillId: operation.SkillID,
+		Id: operation.ID, PlanId: operation.PlanID, SkillId: optionalString(operation.SkillID),
 		Kind: openapi.SkillPlanKind(operation.Kind), Status: openapi.OperationStatus(operation.Status),
 		RolledBack: operation.RolledBack, StartedAt: operation.StartedAt,
 		CompletedAt: operation.CompletedAt, Events: events,
 	}
+	response.PluginId = optionalString(operation.PluginID)
 	if operation.Failure != nil {
 		failure := openapi.ErrorResponse{}
 		failure.Error.Code = operation.Failure.Error.Code

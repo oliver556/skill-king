@@ -85,6 +85,31 @@ func TestAuditStoreFailedOperationRoundTrip(t *testing.T) {
 	}
 }
 
+func TestAuditStorePluginOperationRoundTrip(t *testing.T) {
+	store := newTestAuditStore(t)
+	ctx := context.Background()
+	operation := testOperation("plugin-operation")
+	operation.SkillID = ""
+	operation.PluginID = "codex:community:demo"
+	operation.Kind = domain.PlanKindPluginEnable
+	if err := store.StartOperation(ctx, operation); err != nil {
+		t.Fatal(err)
+	}
+	completedAt := operation.StartedAt.Add(time.Second)
+	operation.Status = domain.OperationStatusSucceeded
+	operation.CompletedAt = &completedAt
+	if err := store.CompleteOperation(ctx, operation); err != nil {
+		t.Fatal(err)
+	}
+	got, err := store.GetOperation(ctx, operation.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, operation) {
+		t.Fatalf("GetOperation() = %#v, want %#v", got, operation)
+	}
+}
+
 func TestAuditStoreKeepsEventAppendOrder(t *testing.T) {
 	store := newTestAuditStore(t)
 	ctx := context.Background()

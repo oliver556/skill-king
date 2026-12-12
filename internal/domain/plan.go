@@ -18,7 +18,20 @@ const (
 	PlanKindCopy               PlanKind = "copy"
 	PlanKindUpdate             PlanKind = "update"
 	PlanKindMarketplaceInstall PlanKind = "marketplace_install"
+	PlanKindPluginEnable       PlanKind = "plugin_enable"
+	PlanKindPluginDisable      PlanKind = "plugin_disable"
+	PlanKindPluginUpdate       PlanKind = "plugin_update"
+	PlanKindPluginUninstall    PlanKind = "plugin_uninstall"
 )
+
+func (kind PlanKind) Plugin() bool {
+	switch kind {
+	case PlanKindPluginEnable, PlanKindPluginDisable, PlanKindPluginUpdate, PlanKindPluginUninstall:
+		return true
+	default:
+		return false
+	}
+}
 
 type MarketplaceIdentity struct {
 	CatalogSource string `json:"catalogSource"`
@@ -120,6 +133,7 @@ type ProjectContext struct {
 type Plan struct {
 	ID                  string               `json:"id"`
 	SkillID             string               `json:"skillId"`
+	PluginID            string               `json:"pluginId,omitempty"`
 	Kind                PlanKind             `json:"kind"`
 	Status              PlanStatus           `json:"status"`
 	SnapshotID          string               `json:"snapshotId"`
@@ -129,6 +143,7 @@ type Plan struct {
 	ProjectContext      *ProjectContext      `json:"projectContext,omitempty"`
 	Provenance          SkillProvenance      `json:"provenance,omitzero"`
 	Marketplace         *MarketplaceIdentity `json:"marketplace,omitempty"`
+	Plugin              *PluginPlanContext   `json:"plugin,omitempty"`
 	OriginPluginID      string               `json:"originPluginId,omitempty"`
 	BindingTargets      []SkillBindingTarget `json:"bindingTargets,omitempty"`
 	SourcePath          string               `json:"sourcePath"`

@@ -99,6 +99,10 @@ func TestOpenAPIEnumsMatchDomain(t *testing.T) {
 			string(domain.PlanKindMarketplaceInstall),
 			string(domain.PlanKindUnbind),
 			string(domain.PlanKindUpdate),
+			string(domain.PlanKindPluginEnable),
+			string(domain.PlanKindPluginDisable),
+			string(domain.PlanKindPluginUpdate),
+			string(domain.PlanKindPluginUninstall),
 		}},
 		{"SkillPlanStatus", []string{
 			string(domain.PlanStatusDraft),
@@ -177,6 +181,22 @@ func TestOpenAPIOperationIDsAreUnique(t *testing.T) {
 				continue
 			}
 			seen[operationID.Value] = location
+		}
+	}
+}
+
+func TestPluginCapableSchemasDoNotRequireSkillID(t *testing.T) {
+	document := loadOpenAPI(t)
+	schemas := mappingValue(mappingValue(document, "components"), "schemas")
+	for _, name := range []string{"SkillPlan", "Operation"} {
+		schema := mappingValue(schemas, name)
+		required := mappingValue(schema, "required")
+		if sequenceContains(required, "skillId") {
+			t.Errorf("%s must not require skillId for Plugin records", name)
+		}
+		properties := mappingValue(schema, "properties")
+		if mappingValue(properties, "skillId") == nil || mappingValue(properties, "pluginId") == nil {
+			t.Errorf("%s must expose optional skillId and pluginId", name)
 		}
 	}
 }
@@ -359,6 +379,18 @@ func mappingValue(node *yaml.Node, key string) *yaml.Node {
 		}
 	}
 	return nil
+}
+
+func sequenceContains(node *yaml.Node, value string) bool {
+	if node == nil || node.Kind != yaml.SequenceNode {
+		return false
+	}
+	for _, item := range node.Content {
+		if item.Value == value {
+			return true
+		}
+	}
+	return false
 }
 
 func scalarValue(node *yaml.Node) string {

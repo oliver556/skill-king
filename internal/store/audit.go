@@ -36,6 +36,7 @@ CREATE TABLE IF NOT EXISTS operations (
     id TEXT PRIMARY KEY,
     plan_id TEXT NOT NULL,
     skill_id TEXT NOT NULL,
+    plugin_id TEXT NOT NULL DEFAULT '',
     kind TEXT NOT NULL,
     status TEXT NOT NULL,
     rolled_back INTEGER NOT NULL,
@@ -62,6 +63,9 @@ CREATE INDEX IF NOT EXISTS operations_started_at
 	if _, err := tx.ExecContext(ctx, schema); err != nil {
 		return fmt.Errorf("initialize audit schema: %w", err)
 	}
+	if err := ensurePluginOperationColumn(ctx, tx); err != nil {
+		return err
+	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit audit schema transaction: %w", err)
 	}
@@ -78,12 +82,13 @@ func (s *AuditStore) StartOperation(ctx context.Context, operation domain.Operat
 	completedAt, failureCode, failureMessage, failureDetail := operationValues(operation)
 	_, err = tx.ExecContext(ctx, `
 INSERT INTO operations (
-    id, plan_id, skill_id, kind, status, rolled_back, started_at, completed_at,
+    id, plan_id, skill_id, plugin_id, kind, status, rolled_back, started_at, completed_at,
     failure_code, failure_message, failure_detail
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		operation.ID,
 		operation.PlanID,
 		operation.SkillID,
+		operation.PluginID,
 		string(operation.Kind),
 		string(operation.Status),
 		operation.RolledBack,
@@ -133,11 +138,12 @@ func (s *AuditStore) CompleteOperation(ctx context.Context, operation domain.Ope
 	completedAt, failureCode, failureMessage, failureDetail := operationValues(operation)
 	result, err := tx.ExecContext(ctx, `
 UPDATE operations
-SET plan_id = ?, skill_id = ?, kind = ?, status = ?, rolled_back = ?, started_at = ?,
+SET plan_id = ?, skill_id = ?, plugin_id = ?, kind = ?, status = ?, rolled_back = ?, started_at = ?,
     completed_at = ?, failure_code = ?, failure_message = ?, failure_detail = ?
 WHERE id = ?`,
 		operation.PlanID,
 		operation.SkillID,
+		operation.PluginID,
 		string(operation.Kind),
 		string(operation.Status),
 		operation.RolledBack,
@@ -229,7 +235,7 @@ func (s *AuditStore) GetOperation(ctx context.Context, id string) (domain.Operat
 }
 
 const operationSelect = `
-SELECT id, plan_id, skill_id, kind, status, rolled_back, started_at, completed_at,
+SELECT id, plan_id, skill_id, plugin_id, kind, status, rolled_back, started_at, completed_at,
        failure_code, failure_message, failure_detail
 FROM operations`
 
@@ -246,6 +252,7 @@ func scanOperation(scanner rowScanner) (domain.Operation, error) {
 		&operation.ID,
 		&operation.PlanID,
 		&operation.SkillID,
+		&operation.PluginID,
 		&kind,
 		&status,
 		&rolledBack,
@@ -282,6 +289,23 @@ func scanOperation(scanner rowScanner) (domain.Operation, error) {
 		}}
 	}
 	return operation, nil
+}
+
+func ensurePluginOperationColumn(ctx context.Context, tx *sql.Tx) error {
+	var count int
+	if err := tx.QueryRowContext(
+		ctx,
+		`SELECT COUNT(*) FROM pragma_table_info('operations') WHERE name = 'plugin_id'`,
+	).Scan(&count); err != nil {
+		return fmt.Errorf("inspect operations plugin_id column: %w", err)
+	}
+	if count != 0 {
+		return nil
+	}
+	if _, err := tx.ExecContext(ctx, `ALTER TABLE operations ADD COLUMN plugin_id TEXT NOT NULL DEFAULT ''`); err != nil {
+		return fmt.Errorf("add operations plugin_id column: %w", err)
+	}
+	return nil
 }
 
 func insertOperationEvent(ctx context.Context, tx *sql.Tx, event domain.OperationEvent) error {

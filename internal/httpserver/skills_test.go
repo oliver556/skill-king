@@ -200,7 +200,7 @@ func TestSkillDetailExposesManagedLifecycleState(t *testing.T) {
 		Diagnostics:        []domain.SkillDiagnostic{},
 	})
 	if detail.UpstreamState == nil || *detail.UpstreamState != openapi.Tracked ||
-		detail.CustomizationState == nil || *detail.CustomizationState != openapi.Modified ||
+		detail.CustomizationState == nil || *detail.CustomizationState != openapi.SkillCustomizationStateModified ||
 		detail.BaseContentHash == nil || *detail.BaseContentHash != "sha256:base" ||
 		detail.UpstreamRevision == nil || *detail.UpstreamRevision != "revision-v2" ||
 		detail.OriginPluginId == nil || *detail.OriginPluginId != "plugin-one" {
@@ -366,7 +366,7 @@ func TestPlanRoutesCreateAndLoadCompleteDTOsWithoutApplying(t *testing.T) {
 		t.Fatalf("adopt status = %d, want %d: %s", recorder.Code, http.StatusCreated, recorder.Body.String())
 	}
 	plan := decodePlanResponse(t, recorder)
-	if plan.Id == "" || plan.SkillId != candidate.Id || plan.Kind != openapi.Adopt || !plan.CanApply {
+	if plan.Id == "" || plan.SkillId != candidate.Id || plan.Kind != openapi.SkillPlanKindAdopt || !plan.CanApply {
 		t.Fatalf("adopt plan = %#v", plan)
 	}
 	if plan.SnapshotId != review.SnapshotId || plan.PlanHash == "" || plan.ExpectedContentHash != candidate.ContentHash {
@@ -404,7 +404,7 @@ func TestPlanRoutesCreateAndLoadCompleteDTOsWithoutApplying(t *testing.T) {
 		t.Fatalf("delete status = %d, want %d: %s", deleteRecorder.Code, http.StatusCreated, deleteRecorder.Body.String())
 	}
 	deletePlan := decodePlanResponse(t, deleteRecorder)
-	if deletePlan.Kind != openapi.Delete || !deletePlan.CanApply || deletePlan.Actions[len(deletePlan.Actions)-1].Kind != "delete_directory" {
+	if deletePlan.Kind != openapi.SkillPlanKindDelete || !deletePlan.CanApply || deletePlan.Actions[len(deletePlan.Actions)-1].Kind != "delete_directory" {
 		t.Fatalf("delete plan = %#v", deletePlan)
 	}
 
@@ -426,7 +426,7 @@ func TestPlanRoutesCreateAndLoadCompleteDTOsWithoutApplying(t *testing.T) {
 			}
 			plan := decodePlanResponse(t, recorder)
 			if plan.Harness == nil || *plan.Harness != openapi.Codex ||
-				plan.Scope == nil || *plan.Scope != openapi.User {
+				plan.Scope == nil || *plan.Scope != openapi.WritableSkillScopeUser {
 				t.Fatalf("%s plan binding fields = %#v", kind, plan)
 			}
 		})

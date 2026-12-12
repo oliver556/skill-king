@@ -1,0 +1,9 @@
+{
+  "marketplaces": [
+    {
+      "name": "community",
+      "root": "/market/community",
+      "marketplaceSource": { "sourceType": "local", "source": "/market/community" }
+    }
+  ]
+}

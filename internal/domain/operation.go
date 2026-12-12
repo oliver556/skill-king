@@ -34,6 +34,7 @@ type Operation struct {
 	ID          string            `json:"id"`
 	PlanID      string            `json:"planId"`
 	SkillID     string            `json:"skillId"`
+	PluginID    string            `json:"pluginId,omitempty"`
 	Kind        PlanKind          `json:"kind"`
 	Status      OperationStatus   `json:"status"`
 	RolledBack  bool              `json:"rolledBack"`

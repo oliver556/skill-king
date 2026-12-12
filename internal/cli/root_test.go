@@ -104,6 +104,9 @@ func TestServeCommandInjectsServiceUsingResolvedPaths(t *testing.T) {
 	if captured.MarketplaceService == nil {
 		t.Fatal("serve config MarketplaceService = nil")
 	}
+	if captured.PluginService == nil {
+		t.Fatal("serve config PluginService = nil")
+	}
 	snapshot, err := captured.SkillService.List(appskills.ListViewReview)
 	if err != nil {
 		t.Fatalf("injected service List(review) error = %v", err)

@@ -752,6 +752,98 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /plugins:
+    get:
+      operationId: listPlugins
+      summary: List installed Codex Plugins with host lifecycle state.
+      responses:
+        "200":
+          description: Current Plugin inventory.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PluginSnapshot" }
+        "500":
+          description: Plugin inventory could not be loaded.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+  /plugins/scan:
+    post:
+      operationId: scanPlugins
+      summary: Refresh installed Codex Plugins.
+      responses:
+        "200":
+          description: Fresh Plugin inventory.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PluginSnapshot" }
+  /plugins/{pluginId}:
+    get:
+      operationId: getPlugin
+      parameters:
+        - name: pluginId
+          in: path
+          required: true
+          schema: { type: string, minLength: 1 }
+      responses:
+        "200":
+          description: Plugin detail.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Plugin" }
+        "404":
+          description: Plugin was not found.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+  /plugins/{pluginId}/plans/{pluginAction}:
+    post:
+      operationId: createPluginPlan
+      parameters:
+        - name: pluginId
+          in: path
+          required: true
+          schema: { type: string, minLength: 1 }
+        - name: pluginAction
+          in: path
+          required: true
+          schema: { type: string, enum: [enable, disable, update, uninstall] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PluginPlanRequest" }
+      responses:
+        "201":
+          description: Plugin Plan created.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SkillPlan" }
+        "409":
+          description: Plugin state changed.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "422":
+          description: Plugin operation is unavailable.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+  /plugin-operations:
+    get:
+      operationId: listPluginOperations
+      responses:
+        "200":
+          description: Plugin operation history.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [operations]
+                properties:
+                  operations:
+                    type: array
+                    items: { $ref: "#/components/schemas/Operation" }
   /plans/{planId}:
     get:
       operationId: getSkillPlan
@@ -1538,6 +1630,99 @@ components:
         documentRaw:
           type: string
           minLength: 1
+    PluginInstallationState:
+      type: string
+      enum: [installed, uninstalling]
+    PluginEnabledState:
+      type: string
+      enum: [enabled, disabled, unknown]
+    PluginUpdateState:
+      type: string
+      enum: [current, update_available, auto_managed, unknown]
+    PluginHealthState:
+      type: string
+      enum: [healthy, drifted, broken, operation_failed]
+    PluginSourceKind:
+      type: string
+      enum: [bundled, primary_runtime, curated, marketplace, local]
+    PluginComponent:
+      type: object
+      required: [id, name, kind, relativePath, contentHash]
+      properties:
+        id: { type: string, minLength: 1 }
+        name: { type: string, minLength: 1 }
+        kind: { type: string, minLength: 1 }
+        relativePath: { type: string, minLength: 1 }
+        contentHash: { type: string, minLength: 1 }
+    PluginCapabilities:
+      type: object
+      required: [discover, remove, updateMode, enableDisable, hotReload, scope]
+      properties:
+        discover: { type: boolean }
+        remove: { type: boolean }
+        updateMode: { type: string, enum: [reinstall] }
+        enableDisable: { type: boolean }
+        hotReload: { type: boolean }
+        scope: { type: string, enum: [user] }
+    PluginDiagnostic:
+      type: object
+      required: [code, message]
+      properties:
+        code: { type: string, minLength: 1 }
+        message: { type: string, minLength: 1 }
+        detail: { type: string }
+    Plugin:
+      type: object
+      required: [id, selector, name, description, marketplaceName, sourceKind, sourcePath, installationState, enabledState, updateState, healthState, components, capabilities, diagnostics]
+      properties:
+        id: { type: string, minLength: 1 }
+        selector: { type: string, minLength: 1 }
+        name: { type: string, minLength: 1 }
+        description: { type: string }
+        marketplaceName: { type: string, minLength: 1 }
+        sourceKind: { $ref: "#/components/schemas/PluginSourceKind" }
+        sourcePath: { type: string }
+        runtimePath: { type: string }
+        installedVersion: { type: string }
+        availableVersion: { type: string }
+        contentHash: { type: string }
+        installationState: { $ref: "#/components/schemas/PluginInstallationState" }
+        enabledState: { $ref: "#/components/schemas/PluginEnabledState" }
+        updateState: { $ref: "#/components/schemas/PluginUpdateState" }
+        healthState: { $ref: "#/components/schemas/PluginHealthState" }
+        components:
+          type: array
+          items: { $ref: "#/components/schemas/PluginComponent" }
+        capabilities: { $ref: "#/components/schemas/PluginCapabilities" }
+        diagnostics:
+          type: array
+          items: { $ref: "#/components/schemas/PluginDiagnostic" }
+    PluginSummary:
+      type: object
+      required: [installed, enabled, disabled, needsAttention, components]
+      properties:
+        installed: { type: integer, minimum: 0 }
+        enabled: { type: integer, minimum: 0 }
+        disabled: { type: integer, minimum: 0 }
+        needsAttention: { type: integer, minimum: 0 }
+        components: { type: integer, minimum: 0 }
+    PluginSnapshot:
+      type: object
+      required: [plugins, summary, scannedAt, diagnostics]
+      properties:
+        plugins:
+          type: array
+          items: { $ref: "#/components/schemas/Plugin" }
+        summary: { $ref: "#/components/schemas/PluginSummary" }
+        scannedAt: { type: string, format: date-time }
+        diagnostics:
+          type: array
+          items: { $ref: "#/components/schemas/PluginDiagnostic" }
+    PluginPlanRequest:
+      type: object
+      required: [expectedContentHash]
+      properties:
+        expectedContentHash: { type: string, minLength: 1 }
     SkillUpdateStrategy:
       type: string
       enum: [merge, accept_upstream, keep_local_detach, restore_upstream, reconnect_upstream]
@@ -1559,7 +1744,7 @@ components:
           minLength: 1
     SkillPlanKind:
       type: string
-      enum: [adopt, bind, copy, delete, edit, marketplace_install, unbind, update]
+      enum: [adopt, bind, copy, delete, edit, marketplace_install, unbind, update, plugin_enable, plugin_disable, plugin_update, plugin_uninstall]
     SkillPlanStatus:
       type: string
       enum: [draft, applied, failed, expired]
@@ -1621,7 +1806,6 @@ components:
       type: object
       required:
         - id
-        - skillId
         - kind
         - status
         - snapshotId
@@ -1642,6 +1826,11 @@ components:
         skillId:
           type: string
           minLength: 1
+          description: Present for Skill Plans; omitted for Plugin Plans.
+        pluginId:
+          type: string
+          minLength: 1
+          description: Present for Plugin Plans; omitted for Skill Plans.
         kind:
           $ref: "#/components/schemas/SkillPlanKind"
         status:
@@ -1725,7 +1914,6 @@ components:
         - applied
         - rolledBack
         - completedAt
-        - snapshot
       properties:
         operationId:
           type: string
@@ -1744,6 +1932,8 @@ components:
           $ref: "#/components/schemas/SkillDetail"
         snapshot:
           $ref: "#/components/schemas/SkillScanResponse"
+        pluginSnapshot:
+          $ref: "#/components/schemas/PluginSnapshot"
     OperationStatus:
       type: string
       enum: [running, succeeded, failed]
@@ -1776,7 +1966,6 @@ components:
       required:
         - id
         - planId
-        - skillId
         - kind
         - status
         - rolledBack
@@ -1792,6 +1981,11 @@ components:
         skillId:
           type: string
           minLength: 1
+          description: Present for Skill operations; omitted for Plugin operations.
+        pluginId:
+          type: string
+          minLength: 1
+          description: Present for Plugin operations; omitted for Skill operations.
         kind:
           $ref: "#/components/schemas/SkillPlanKind"
         status:

@@ -1,0 +1,30 @@
+{
+  "installed": [
+    {
+      "pluginId": "demo@community",
+      "name": "demo",
+      "marketplaceName": "community",
+      "version": "1.2.3",
+      "installed": true,
+      "enabled": true,
+      "source": { "source": "local", "path": "/market/community/plugins/demo" },
+      "marketplaceSource": { "sourceType": "local", "source": "/market/community" },
+      "installPolicy": "AVAILABLE",
+      "authPolicy": "ON_INSTALL"
+    }
+  ],
+  "available": [
+    {
+      "pluginId": "sites@openai-bundled",
+      "name": "sites",
+      "marketplaceName": "openai-bundled",
+      "version": "0.1.30",
+      "installed": false,
+      "enabled": false,
+      "source": { "source": "local", "path": "/market/openai/plugins/sites" },
+      "marketplaceSource": { "sourceType": "local", "source": "/market/openai" },
+      "installPolicy": "AVAILABLE",
+      "authPolicy": "ON_INSTALL"
+    }
+  ]
+}
