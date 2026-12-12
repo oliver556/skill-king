@@ -479,6 +479,32 @@ func createAdoptPlan(options PlanOptions, request PlanRequest, asset domain.Skil
 		}
 		return savePlan(options.PlanStore, plan)
 	}
+	if canonicalPath(sourcePath) == canonicalPath(targetPath) {
+		action, err := newPlanAction(
+			0,
+			"register_canonical_candidate",
+			"Register canonical Skill in managed inventory",
+			sourcePath,
+			targetPath,
+			request.ExpectedContentHash,
+		)
+		if err != nil {
+			return domain.Plan{}, err
+		}
+		plan, err := newDraftPlan(
+			options,
+			request,
+			sourcePath,
+			targetPath,
+			[]string{"registers an existing canonical Skill directory without enabling a Harness"},
+			[]domain.PlanConflict{},
+			[]domain.PlanAction{action},
+		)
+		if err != nil {
+			return domain.Plan{}, err
+		}
+		return savePlan(options.PlanStore, plan)
+	}
 	conflicts := []domain.PlanConflict{}
 	if _, err := os.Lstat(targetPath); err == nil {
 		conflicts = append(conflicts, domain.PlanConflict{

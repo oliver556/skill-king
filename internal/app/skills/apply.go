@@ -218,12 +218,21 @@ func ApplyPlan(ctx context.Context, options ApplyOptions, planID string) (PlanAp
 		mutationKind = "adopt"
 		mutationMessage = "canonical skill activated"
 		registerMarketplaceCandidate := len(plan.Actions) == 1 && plan.Actions[0].Kind == "register_marketplace_candidate"
+		registerCanonicalCandidate := len(plan.Actions) == 1 && plan.Actions[0].Kind == "register_canonical_candidate"
 		mutate = func() error {
 			if registerMarketplaceCandidate {
 				manifest.Skills = append(manifest.Skills, managedSkill)
 				manifest.PendingMarketplaceSkills = removePendingMarketplaceSkill(manifest.PendingMarketplaceSkills, plan.SkillID)
 				_, err := store.NewSkillSnapshotStore(options.Paths.SkillSnapshotsDir).Save(plan.TargetPath, plan.ExpectedContentHash)
 				return err
+			}
+			if registerCanonicalCandidate {
+				manifest.Skills = append(manifest.Skills, managedSkill)
+				if managedSkill.BaseContentHash != "" {
+					_, err := store.NewSkillSnapshotStore(options.Paths.SkillSnapshotsDir).Save(plan.TargetPath, managedSkill.BaseContentHash)
+					return err
+				}
+				return nil
 			}
 			if err := activateAdoptDirectory(
 				plan.SourcePath,
@@ -1291,7 +1300,14 @@ func validateAdoptPlan(
 	if len(plan.Actions) == 1 && plan.Actions[0].Kind == "register_marketplace_candidate" {
 		return validatePendingMarketplaceAdopt(options, manifest, plan)
 	}
-	if (len(plan.Actions) != 1 && len(plan.Actions) != 2) ||
+	registerCanonicalCandidate := len(plan.Actions) == 1 && plan.Actions[0].Kind == "register_canonical_candidate"
+	if registerCanonicalCandidate {
+		action := plan.Actions[0]
+		if action.Order != 0 || action.SourcePath != plan.SourcePath || action.TargetPath != plan.TargetPath ||
+			action.ExpectedContentHash != plan.ExpectedContentHash || canonicalPath(plan.SourcePath) != canonicalPath(plan.TargetPath) {
+			return store.ManagedSkill{}, nil, fmt.Errorf("%w: invalid canonical registration action", ErrUnsafeApplyPlan)
+		}
+	} else if (len(plan.Actions) != 1 && len(plan.Actions) != 2) ||
 		plan.Actions[0].Order != 0 || plan.Actions[0].Kind != "copy_directory" ||
 		plan.Actions[0].SourcePath != plan.SourcePath || plan.Actions[0].TargetPath != plan.TargetPath ||
 		plan.Actions[0].ExpectedContentHash != plan.ExpectedContentHash {
@@ -1311,7 +1327,11 @@ func validateAdoptPlan(
 	if filepath.Clean(plan.TargetPath) != filepath.Clean(wantTarget) || filepath.Dir(filepath.Clean(plan.TargetPath)) != filepath.Clean(options.Paths.SharedSkillsDir) {
 		return store.ManagedSkill{}, nil, fmt.Errorf("%w: adopt target %q", ErrUnsafeApplyPlan, plan.TargetPath)
 	}
-	if _, err := os.Lstat(plan.TargetPath); err == nil {
+	if _, err := os.Lstat(plan.TargetPath); registerCanonicalCandidate {
+		if err != nil {
+			return store.ManagedSkill{}, nil, err
+		}
+	} else if err == nil {
 		return store.ManagedSkill{}, nil, fmt.Errorf("%w: adopt target exists", ErrUnsafeApplyPlan)
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return store.ManagedSkill{}, nil, err

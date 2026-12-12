@@ -297,7 +297,7 @@ func validateAssetManifestPolicy(manifest AssetManifest, policy ManifestPolicy) 
 	}
 
 	for index, skill := range manifest.Skills {
-		realPath, err := filepath.EvalSymlinks(skill.CanonicalPath)
+		realPath, err := resolvePathFromExistingAncestor(skill.CanonicalPath)
 		if err != nil {
 			return fmt.Errorf("resolve canonical path at index %d %q: %w", index, skill.CanonicalPath, err)
 		}
@@ -310,7 +310,7 @@ func validateAssetManifestPolicy(manifest AssetManifest, policy ManifestPolicy) 
 		}
 	}
 	for index, pending := range manifest.PendingMarketplaceSkills {
-		realPath, err := filepath.EvalSymlinks(pending.Path)
+		realPath, err := resolvePathFromExistingAncestor(pending.Path)
 		if err != nil {
 			return fmt.Errorf("resolve pending marketplace path at index %d %q: %w", index, pending.Path, err)
 		}

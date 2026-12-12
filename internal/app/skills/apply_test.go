@@ -238,6 +238,50 @@ func TestApplyPlanAdoptsCandidateAndAuditsSuccess(t *testing.T) {
 	}
 }
 
+func TestApplyPlanRegistersUnmanagedCanonicalDirectoryWithoutCopying(t *testing.T) {
+	fixture := newApplyFixture(t)
+	target := filepath.Join(fixture.paths.SharedSkillsDir, "reviewer")
+	writeSkill(t, target, "reviewer", "Apply fixture", "1.0.0")
+	parsed := ParseSkillDirectory(target)
+	plan := domain.Plan{
+		ID: "plan-register-reviewer", SkillID: "skill-reviewer", Kind: domain.PlanKindAdopt,
+		Status: domain.PlanStatusDraft, SnapshotID: "snapshot-1", SourcePath: target, TargetPath: target,
+		ExpectedContentHash: parsed.ContentHash, Risks: []string{"registers an existing canonical Skill directory"},
+		Conflicts: []domain.PlanConflict{}, CanApply: true,
+		CreatedAt: fixture.now.Add(-time.Minute), ExpiresAt: fixture.now.Add(time.Minute),
+		Actions: []domain.PlanAction{{
+			ID: "action-register-reviewer", Order: 0, Kind: "register_canonical_candidate",
+			Description: "Register canonical Skill in managed inventory", SourcePath: target, TargetPath: target,
+			ExpectedContentHash: parsed.ContentHash,
+		}},
+	}
+	var err error
+	plan.PlanHash, err = calculatePlanHash(plan)
+	if err != nil {
+		t.Fatalf("calculatePlanHash() error = %v", err)
+	}
+	if err := fixture.planStore.Save(plan); err != nil {
+		t.Fatalf("PlanStore.Save() error = %v", err)
+	}
+
+	if _, err := ApplyPlan(context.Background(), fixture.options, plan.ID); err != nil {
+		t.Fatalf("ApplyPlan(register canonical candidate) error = %v", err)
+	}
+	if got := ParseSkillDirectory(target).ContentHash; got != parsed.ContentHash {
+		t.Fatalf("canonical content hash = %q, want unchanged %q", got, parsed.ContentHash)
+	}
+	manifest, err := store.LoadAssetManifestWithPolicy(fixture.manifestPath, manifestPolicy(fixture.paths, nil))
+	if err != nil {
+		t.Fatalf("LoadAssetManifestWithPolicy() error = %v", err)
+	}
+	if len(manifest.Skills) != 1 || manifest.Skills[0].ID != plan.SkillID || manifest.Skills[0].CanonicalPath != target {
+		t.Fatalf("manifest.Skills = %#v, want registered canonical Skill", manifest.Skills)
+	}
+	if len(manifest.Bindings) != 0 {
+		t.Fatalf("manifest.Bindings = %#v, want no enabled Harness", manifest.Bindings)
+	}
+}
+
 func TestApplyPlanEditsManagedSkillAndUpdatesManifest(t *testing.T) {
 	fixture := newApplyFixture(t)
 	managed := fixture.managedSkill(t, "reviewer")

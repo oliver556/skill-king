@@ -144,6 +144,32 @@ func TestServiceGroupsUnknownSkillsUsingSilentCatalogMatches(t *testing.T) {
 	}
 }
 
+func TestServiceListContinuesWhenManagedCanonicalDirectoryWasRemoved(t *testing.T) {
+	paths := testServicePaths(t)
+	removedPath := filepath.Join(paths.SharedSkillsDir, "ai-commerce-video")
+	writeTestFile(t, filepath.Join(removedPath, "SKILL.md"), "---\nname: ai-commerce-video\n---\n")
+	saveServiceManifest(t, paths, []store.ManagedSkill{{
+		ID:            "removed-id",
+		Name:          "ai-commerce-video",
+		CanonicalPath: removedPath,
+		ContentHash:   "sha256:removed",
+	}})
+	if err := os.RemoveAll(removedPath); err != nil {
+		t.Fatalf("RemoveAll(removed) error = %v", err)
+	}
+	writeTestFile(t, filepath.Join(paths.SharedSkillsDir, "video-cover", "SKILL.md"), "---\nname: video-cover\n---\n")
+	writeTestFile(t, filepath.Join(paths.SharedSkillsDir, "video-edit", "SKILL.md"), "---\nname: video-edit\n---\n")
+
+	review, err := NewService(paths).List(ListViewReview)
+	if err != nil {
+		t.Fatalf("List(review) error = %v", err)
+	}
+	assertSnapshotSkills(t, review, map[string]domain.WorkflowState{
+		"video-cover": domain.WorkflowStateNeedsReview,
+		"video-edit":  domain.WorkflowStateNeedsReview,
+	})
+}
+
 func TestServiceDetailUsesCurrentSnapshot(t *testing.T) {
 	paths := testServicePaths(t)
 	candidatePath := filepath.Join(paths.HomeDir, ".agents", "skills", "candidate")

@@ -505,6 +505,37 @@ func TestAssetManifestPolicyRejectsCanonicalSymlinkEscape(t *testing.T) {
 	assertManifestPolicyRejects(t, manifest, policy, "canonical path must be a child of shared skills root")
 }
 
+func TestAssetManifestPolicyAllowsMissingCanonicalPathInsideSharedRoot(t *testing.T) {
+	manifest, policy := validPolicyManifest(t)
+	if err := os.RemoveAll(manifest.Skills[0].CanonicalPath); err != nil {
+		t.Fatalf("RemoveAll(canonical) error = %v", err)
+	}
+
+	path := filepath.Join(t.TempDir(), "assets.json")
+	if err := SaveAssetManifest(path, manifest); err != nil {
+		t.Fatalf("SaveAssetManifest() fixture error = %v", err)
+	}
+	if _, err := LoadAssetManifestWithPolicy(path, policy); err != nil {
+		t.Fatalf("LoadAssetManifestWithPolicy() error = %v", err)
+	}
+}
+
+func TestAssetManifestPolicyRejectsMissingCanonicalUnderSymlinkEscape(t *testing.T) {
+	manifest, policy := validPolicyManifest(t)
+	outside := filepath.Join(t.TempDir(), "outside")
+	if err := os.Mkdir(outside, 0o755); err != nil {
+		t.Fatalf("Mkdir() error = %v", err)
+	}
+	escape := filepath.Join(policy.SharedSkillsRoot, "escape")
+	if err := os.Symlink(outside, escape); err != nil {
+		t.Fatalf("Symlink() error = %v", err)
+	}
+	manifest.Skills[0].CanonicalPath = filepath.Join(escape, "deleted")
+	manifest.Bindings[0].SourcePath = manifest.Skills[0].CanonicalPath
+
+	assertManifestPolicyRejects(t, manifest, policy, "canonical path must be a child of shared skills root")
+}
+
 func TestAssetManifestPolicyRejectsBindingPathOutsideAllowedRoots(t *testing.T) {
 	manifest, policy := validPolicyManifest(t)
 	manifest.Bindings[0].Path = filepath.Join(t.TempDir(), "outside-binding")

@@ -98,6 +98,41 @@ func TestCreateAdoptPlanPersistsDraftWithoutMutatingAssets(t *testing.T) {
 	}
 }
 
+func TestCreateAdoptPlanRegistersUnmanagedCanonicalDirectoryInPlace(t *testing.T) {
+	fixture := newPlannerFixture(t, domain.ManagementStateCandidate, "reviewer")
+	canonical := filepath.Join(fixture.paths.SharedSkillsDir, fixture.asset.Name)
+	if err := os.MkdirAll(filepath.Dir(canonical), 0o755); err != nil {
+		t.Fatalf("MkdirAll(canonical parent) error = %v", err)
+	}
+	if err := os.Rename(fixture.source, canonical); err != nil {
+		t.Fatalf("Rename(source, canonical) error = %v", err)
+	}
+	fixture.source = canonical
+	fixture.asset.Source.Path = fixture.paths.SharedSkillsDir
+	fixture.asset.PhysicalLocations[0].Path = canonical
+	fixture.asset.PhysicalLocations[0].RealPath = canonical
+	fixture.snapshot.SourceGroups[0].Source = fixture.asset.Source
+	fixture.snapshot.SourceGroups[0].Skills[0] = fixture.asset
+
+	plan, err := CreatePlan(fixture.options(), PlanRequest{
+		Kind:                domain.PlanKindAdopt,
+		SkillID:             fixture.asset.ID,
+		ExpectedContentHash: fixture.asset.ContentHash,
+	})
+	if err != nil {
+		t.Fatalf("CreatePlan(adopt canonical candidate) error = %v", err)
+	}
+	if !plan.CanApply || len(plan.Conflicts) != 0 {
+		t.Fatalf("plan applicability = (%t, %#v), want applicable without conflicts", plan.CanApply, plan.Conflicts)
+	}
+	if plan.SourcePath != canonical || plan.TargetPath != canonical {
+		t.Fatalf("plan paths = (%q, %q), want canonical %q", plan.SourcePath, plan.TargetPath, canonical)
+	}
+	if len(plan.Actions) != 1 || plan.Actions[0].Kind != "register_canonical_candidate" {
+		t.Fatalf("plan.Actions = %#v, want register_canonical_candidate", plan.Actions)
+	}
+}
+
 func TestCreateEditPlanStagesManagedDocumentWithoutMutatingCanonicalSkill(t *testing.T) {
 	fixture := newPlannerFixture(t, domain.ManagementStateManaged, "reviewer")
 	before, err := os.ReadFile(filepath.Join(fixture.source, "SKILL.md"))
