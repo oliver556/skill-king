@@ -1,9 +1,18 @@
-import { useQuery } from "@tanstack/vue-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
 import { computed, toValue, type MaybeRefOrGetter } from "vue";
 
 import { queryKeys } from "@/api/queryKeys";
 
-import { getToolOperation, listApplicationLogs, listPluginOperations, listSkillOperations, listToolOperations } from "./api";
+import {
+  applyRollbackPlan,
+  createRollbackPlan,
+  getSkillOperation,
+  getToolOperation,
+  listApplicationLogs,
+  listPluginOperations,
+  listSkillOperations,
+  listToolOperations,
+} from "./api";
 
 export function useApplicationLogsQuery() {
   return useQuery({ queryKey: queryKeys.logs.application(), queryFn: () => listApplicationLogs(200) });
@@ -27,5 +36,37 @@ export function useToolOperationDetailQuery(id: MaybeRefOrGetter<string | null>)
     queryKey: computed(() => queryKeys.toolOperations.detail(operationId.value ?? "")),
     queryFn: () => getToolOperation(operationId.value!),
     enabled: computed(() => operationId.value !== null),
+  });
+}
+
+export function useSkillOperationDetailQuery(id: MaybeRefOrGetter<string | null>) {
+  const operationId = computed(() => toValue(id));
+  return useQuery({
+    queryKey: computed(() => queryKeys.operations.detail(operationId.value ?? "")),
+    queryFn: () => getSkillOperation(operationId.value!),
+    enabled: computed(() => operationId.value !== null),
+  });
+}
+
+export function useCreateRollbackPlanMutation() {
+  return useMutation({
+    mutationFn: (operationId: string) => createRollbackPlan(operationId),
+  });
+}
+
+export function useApplyRollbackPlanMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (planId: string) => applyRollbackPlan(planId),
+    onSettled: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.logs.operations() }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.operations.all }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.skills.all }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.overview.all }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.plugins.all }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.plans.all }),
+      ]);
+    },
   });
 }

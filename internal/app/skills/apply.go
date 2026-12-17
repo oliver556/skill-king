@@ -122,6 +122,7 @@ func ApplyPlan(ctx context.Context, options ApplyOptions, planID string) (PlanAp
 		ID:        operationID,
 		PlanID:    plan.ID,
 		SkillID:   plan.SkillID,
+		PluginID:  plan.PluginID,
 		Kind:      plan.Kind,
 		Status:    domain.OperationStatusRunning,
 		StartedAt: now(),
@@ -497,6 +498,21 @@ func ApplyPlan(ctx context.Context, options ApplyOptions, planID string) (PlanAp
 				return nil
 			}
 		}
+	case domain.PlanKindRollback:
+		backupInfo, err := validateRollbackPlan(options, plan)
+		if err != nil {
+			return fail(err, true)
+		}
+		manifestChanged = false
+		backupPaths = make([]string, 0, len(backupInfo.Entries))
+		for _, entry := range backupInfo.Entries {
+			backupPaths = append(backupPaths, entry.TargetPath)
+		}
+		mutationKind = "rollback"
+		mutationMessage = fmt.Sprintf("restored backup from operation %s", plan.RollbackOperationID)
+		mutate = func() error {
+			return options.BackupStore.Restore(plan.RollbackOperationID)
+		}
 	default:
 		return fail(fmt.Errorf("%w: unsupported kind %q", ErrUnsafeApplyPlan, plan.Kind), true)
 	}
@@ -538,6 +554,12 @@ func ApplyPlan(ctx context.Context, options ApplyOptions, planID string) (PlanAp
 		}
 	}
 
+	if backupDone {
+		if err := options.BackupStore.RecordPostState(operation.ID); err != nil {
+			return fail(err, true)
+		}
+	}
+
 	snapshot, err := options.Rescan(ctx)
 	if err != nil {
 		return fail(err, true)
@@ -573,6 +595,9 @@ func ApplyPlan(ctx context.Context, options ApplyOptions, planID string) (PlanAp
 	operation.CompletedAt = &completedAt
 	if err := options.AuditStore.CompleteOperation(ctx, operation); err != nil {
 		return fail(err, true)
+	}
+	if plan.Kind == domain.PlanKindRollback {
+		_ = markTargetOperationRolledBack(ctx, options.AuditStore, plan.RollbackOperationID, operation.ID, completedAt)
 	}
 	if err := releaseLock(); err != nil {
 		return fail(err, true)
@@ -863,6 +888,10 @@ func validateApplyPostcondition(paths platform.Paths, project *platform.ProjectC
 		}
 		if err := validateApplySourceHash(plan.TargetPath, expectedHash); err != nil {
 			return fmt.Errorf("%w: updated canonical hash: %v", ErrApplyPostcondition, err)
+		}
+	case domain.PlanKindRollback:
+		if err := validateRollbackPostcondition(plan); err != nil {
+			return err
 		}
 	default:
 		return fmt.Errorf("%w: unsupported kind %q", ErrApplyPostcondition, plan.Kind)
@@ -1255,6 +1284,9 @@ func validateMarketplacePlan(options ApplyOptions, plan domain.Plan) error {
 }
 
 func validateApplySourceFresh(options ApplyOptions, plan domain.Plan) error {
+	if plan.Kind == domain.PlanKindRollback {
+		return validateRollbackSourceFresh(context.Background(), options, plan)
+	}
 	if plan.Kind == domain.PlanKindDelete {
 		return validateApplySourceHash(plan.TargetPath, plan.ExpectedContentHash)
 	}

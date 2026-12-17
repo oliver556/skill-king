@@ -625,6 +625,7 @@ const (
 	SkillPlanKindPluginEnable       SkillPlanKind = "plugin_enable"
 	SkillPlanKindPluginUninstall    SkillPlanKind = "plugin_uninstall"
 	SkillPlanKindPluginUpdate       SkillPlanKind = "plugin_update"
+	SkillPlanKindRollback           SkillPlanKind = "rollback"
 	SkillPlanKindUnbind             SkillPlanKind = "unbind"
 	SkillPlanKindUpdate             SkillPlanKind = "update"
 )
@@ -651,6 +652,8 @@ func (e SkillPlanKind) Valid() bool {
 	case SkillPlanKindPluginUninstall:
 		return true
 	case SkillPlanKindPluginUpdate:
+		return true
+	case SkillPlanKindRollback:
 		return true
 	case SkillPlanKindUnbind:
 		return true
@@ -1442,6 +1445,9 @@ type MarketplaceTrustLevel string
 
 // Operation defines model for Operation.
 type Operation struct {
+	// BackupPath Absolute filesystem path resolved and returned by the backend.
+	BackupPath  *AbsolutePath    `json:"backupPath,omitempty"`
+	CanRollback *bool            `json:"canRollback,omitempty"`
 	CompletedAt *time.Time       `json:"completedAt,omitempty"`
 	Events      []OperationEvent `json:"events"`
 	Failure     *ErrorResponse   `json:"failure,omitempty"`
@@ -1803,6 +1809,9 @@ type SkillPlan struct {
 	ProjectContext    *ProjectContext `json:"projectContext,omitempty"`
 	ResultContentHash *string         `json:"resultContentHash,omitempty"`
 	Risks             []string        `json:"risks"`
+
+	// RollbackOperationId Target operation ID when kind is rollback.
+	RollbackOperationId *string `json:"rollbackOperationId,omitempty"`
 
 	// Scope USER bindings plus legacy REPO bindings that may only be removed.
 	Scope *WritableSkillScope `json:"scope,omitempty"`

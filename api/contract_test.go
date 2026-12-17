@@ -107,6 +107,7 @@ func TestOpenAPIEnumsMatchDomain(t *testing.T) {
 			string(domain.PlanKindPluginDisable),
 			string(domain.PlanKindPluginUpdate),
 			string(domain.PlanKindPluginUninstall),
+			string(domain.PlanKindRollback),
 		}},
 		{"SkillPlanStatus", []string{
 			string(domain.PlanStatusDraft),

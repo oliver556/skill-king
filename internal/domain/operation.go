@@ -38,6 +38,8 @@ type Operation struct {
 	Kind        PlanKind          `json:"kind"`
 	Status      OperationStatus   `json:"status"`
 	RolledBack  bool              `json:"rolledBack"`
+	BackupPath  string            `json:"backupPath,omitempty"`
+	CanRollback bool              `json:"canRollback,omitempty"`
 	StartedAt   time.Time         `json:"startedAt"`
 	CompletedAt *time.Time        `json:"completedAt,omitempty"`
 	Failure     *OperationFailure `json:"failure,omitempty"`

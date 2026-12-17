@@ -22,6 +22,7 @@ const (
 	PlanKindPluginDisable      PlanKind = "plugin_disable"
 	PlanKindPluginUpdate       PlanKind = "plugin_update"
 	PlanKindPluginUninstall    PlanKind = "plugin_uninstall"
+	PlanKindRollback           PlanKind = "rollback"
 )
 
 func (kind PlanKind) Plugin() bool {
@@ -145,6 +146,7 @@ type Plan struct {
 	Marketplace         *MarketplaceIdentity `json:"marketplace,omitempty"`
 	Plugin              *PluginPlanContext   `json:"plugin,omitempty"`
 	OriginPluginID      string               `json:"originPluginId,omitempty"`
+	RollbackOperationID string               `json:"rollbackOperationId,omitempty"`
 	BindingTargets      []SkillBindingTarget `json:"bindingTargets,omitempty"`
 	SourcePath          string               `json:"sourcePath"`
 	TargetPath          string               `json:"targetPath"`

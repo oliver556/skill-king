@@ -123,6 +123,7 @@ func newRouterWithAllServicesAndGovernance(frontendDist string, service *appskil
 	mux.HandleFunc("GET /api/health", healthHandler)
 	mux.HandleFunc("GET /api/overview", overviewHandler(service, tools))
 	registerSkillRoutes(mux, service, plugins)
+	registerRollbackRoutes(mux, service)
 	registerPluginRoutes(mux, plugins)
 	registerToolRoutes(mux, tools)
 	registerClientRoutes(mux, clients)

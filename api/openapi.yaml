@@ -1088,6 +1088,54 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /operations/{operationId}/plans/rollback:
+    post:
+      operationId: createOperationRollbackPlan
+      summary: Create a Rollback Plan from the backup snapshot of an existing operation.
+      parameters:
+        - name: operationId
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+      responses:
+        "201":
+          description: Persisted Rollback Plan with affected paths, risks, and external-modification conflicts.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SkillPlan"
+        "400":
+          description: Invalid operation ID or malformed request body.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Target operation was not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Operation cannot be rolled back because no backup is available, it is still running, or it was already rolled back.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Rollback Plan could not be created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: Operation or plan service is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 components:
   parameters:
     MarketplaceLimit:
@@ -1849,7 +1897,7 @@ components:
           minLength: 1
     SkillPlanKind:
       type: string
-      enum: [adopt, bind, copy, delete, edit, marketplace_install, unbind, update, plugin_enable, plugin_disable, plugin_update, plugin_uninstall]
+      enum: [adopt, bind, copy, delete, edit, marketplace_install, unbind, update, plugin_enable, plugin_disable, plugin_update, plugin_uninstall, rollback]
     SkillPlanStatus:
       type: string
       enum: [draft, applied, failed, expired]
@@ -1936,6 +1984,10 @@ components:
           type: string
           minLength: 1
           description: Present for Plugin Plans; omitted for Skill Plans.
+        rollbackOperationId:
+          type: string
+          minLength: 1
+          description: Target operation ID when kind is rollback.
         kind:
           $ref: "#/components/schemas/SkillPlanKind"
         status:
@@ -2096,6 +2148,10 @@ components:
         status:
           $ref: "#/components/schemas/OperationStatus"
         rolledBack:
+          type: boolean
+        backupPath:
+          $ref: "#/components/schemas/AbsolutePath"
+        canRollback:
           type: boolean
         startedAt:
           type: string

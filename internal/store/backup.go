@@ -1,6 +1,8 @@
 package store
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +13,36 @@ import (
 )
 
 const backupMetadataVersion = 1
+
+var ErrBackupNotFound = errors.New("backup not found")
+
+type BackupPathState struct {
+	Existed       bool   `json:"existed"`
+	Kind          string `json:"kind,omitempty"`
+	SymlinkTarget string `json:"symlinkTarget,omitempty"`
+	ContentHash   string `json:"contentHash,omitempty"`
+}
+
+func (s BackupPathState) Equal(other BackupPathState) bool {
+	return s.Existed == other.Existed &&
+		s.Kind == other.Kind &&
+		s.SymlinkTarget == other.SymlinkTarget &&
+		s.ContentHash == other.ContentHash
+}
+
+type BackupEntryInfo struct {
+	TargetPath   string           `json:"targetPath"`
+	SnapshotPath string           `json:"snapshotPath,omitempty"`
+	Existed      bool             `json:"existed"`
+	BeforeState  *BackupPathState `json:"beforeState,omitempty"`
+	PostState    *BackupPathState `json:"postState,omitempty"`
+}
+
+type BackupInfo struct {
+	OperationID string            `json:"operationId"`
+	BackupDir   string            `json:"backupDir"`
+	Entries     []BackupEntryInfo `json:"entries"`
+}
 
 type BackupStore struct {
 	backupDir    string
@@ -24,9 +56,11 @@ type backupMetadata struct {
 }
 
 type backupEntry struct {
-	TargetPath   string `json:"targetPath"`
-	SnapshotPath string `json:"snapshotPath,omitempty"`
-	Existed      bool   `json:"existed"`
+	TargetPath   string           `json:"targetPath"`
+	SnapshotPath string           `json:"snapshotPath,omitempty"`
+	Existed      bool             `json:"existed"`
+	BeforeState  *BackupPathState `json:"beforeState,omitempty"`
+	PostState    *BackupPathState `json:"postState,omitempty"`
 }
 
 func NewBackupStore(backupDir string, allowedRoots []string) *BackupStore {
@@ -41,10 +75,18 @@ func (s *BackupStore) Backup(operationID string, paths []string) error {
 	if err != nil {
 		return err
 	}
+	uniquePaths := make([]string, 0, len(paths))
+	seenPaths := make(map[string]struct{}, len(paths))
 	for _, path := range paths {
 		if err := s.validateTargetPath(path); err != nil {
 			return err
 		}
+		cleaned := filepath.Clean(path)
+		if _, exists := seenPaths[cleaned]; exists {
+			continue
+		}
+		seenPaths[cleaned] = struct{}{}
+		uniquePaths = append(uniquePaths, path)
 	}
 	if err := os.MkdirAll(s.backupDir, 0o700); err != nil {
 		return fmt.Errorf("create backup directory: %w", err)
@@ -62,12 +104,14 @@ func (s *BackupStore) Backup(operationID string, paths []string) error {
 	metadata := backupMetadata{
 		Version:     backupMetadataVersion,
 		OperationID: operationID,
-		Entries:     make([]backupEntry, 0, len(paths)),
+		Entries:     make([]backupEntry, 0, len(uniquePaths)),
 	}
-	for index, targetPath := range paths {
+	for index, targetPath := range uniquePaths {
 		entry := backupEntry{TargetPath: targetPath}
 		_, err := os.Lstat(targetPath)
 		if errors.Is(err, os.ErrNotExist) {
+			missing := BackupPathState{Existed: false}
+			entry.BeforeState = &missing
 			metadata.Entries = append(metadata.Entries, entry)
 			continue
 		}
@@ -84,6 +128,11 @@ func (s *BackupStore) Backup(operationID string, paths []string) error {
 		if err := copyBackupPath(targetPath, snapshotPath); err != nil {
 			return fmt.Errorf("snapshot %q: %w", targetPath, err)
 		}
+		beforeState, err := CaptureBackupPathState(snapshotPath)
+		if err != nil {
+			return fmt.Errorf("fingerprint snapshot %q: %w", targetPath, err)
+		}
+		entry.BeforeState = &beforeState
 		metadata.Entries = append(metadata.Entries, entry)
 	}
 
@@ -95,44 +144,9 @@ func (s *BackupStore) Backup(operationID string, paths []string) error {
 }
 
 func (s *BackupStore) Restore(operationID string) error {
-	operationDir, err := s.operationDir(operationID)
+	_, metadata, snapshotPaths, err := s.loadValidatedMetadata(operationID)
 	if err != nil {
 		return err
-	}
-	data, err := os.ReadFile(filepath.Join(operationDir, "metadata.json"))
-	if err != nil {
-		return fmt.Errorf("read backup metadata for operation %q: %w", operationID, err)
-	}
-	var metadata backupMetadata
-	if err := json.Unmarshal(data, &metadata); err != nil {
-		return fmt.Errorf("decode backup metadata for operation %q: %w", operationID, err)
-	}
-	if metadata.Version != backupMetadataVersion {
-		return fmt.Errorf("unsupported backup metadata version %d", metadata.Version)
-	}
-	if metadata.OperationID != operationID {
-		return fmt.Errorf("backup metadata operation ID %q does not match %q", metadata.OperationID, operationID)
-	}
-
-	snapshotPaths := make([]string, len(metadata.Entries))
-	for index, entry := range metadata.Entries {
-		if err := s.validateTargetPath(entry.TargetPath); err != nil {
-			return fmt.Errorf("validate restore target: %w", err)
-		}
-		if !entry.Existed {
-			if entry.SnapshotPath != "" {
-				return fmt.Errorf("missing backup target %q has snapshot path", entry.TargetPath)
-			}
-			continue
-		}
-		snapshotPath, err := secureSnapshotPath(operationDir, entry.SnapshotPath)
-		if err != nil {
-			return err
-		}
-		if _, err := os.Lstat(snapshotPath); err != nil {
-			return fmt.Errorf("inspect snapshot for %q: %w", entry.TargetPath, err)
-		}
-		snapshotPaths[index] = snapshotPath
 	}
 
 	for index := len(metadata.Entries) - 1; index >= 0; index-- {
@@ -145,6 +159,228 @@ func (s *BackupStore) Restore(operationID string) error {
 		}
 		if err := copyBackupPath(snapshotPaths[index], entry.TargetPath); err != nil {
 			return fmt.Errorf("restore target %q: %w", entry.TargetPath, err)
+		}
+	}
+	return nil
+}
+
+func (s *BackupStore) HasBackup(operationID string) bool {
+	operationDir, err := s.operationDir(operationID)
+	if err != nil {
+		return false
+	}
+	info, err := os.Stat(filepath.Join(operationDir, "metadata.json"))
+	return err == nil && !info.IsDir()
+}
+
+func (s *BackupStore) BackupDirForOperation(operationID string) (string, error) {
+	return s.operationDir(operationID)
+}
+
+func (s *BackupStore) Inspect(operationID string) (BackupInfo, error) {
+	operationDir, metadata, snapshotPaths, err := s.loadValidatedMetadata(operationID)
+	if err != nil {
+		return BackupInfo{}, err
+	}
+	entries := make([]BackupEntryInfo, 0, len(metadata.Entries))
+	for index, entry := range metadata.Entries {
+		beforeState := entry.BeforeState
+		if beforeState == nil {
+			if !entry.Existed {
+				missing := BackupPathState{Existed: false}
+				beforeState = &missing
+			} else {
+				captured, err := CaptureBackupPathState(snapshotPaths[index])
+				if err != nil {
+					return BackupInfo{}, fmt.Errorf("fingerprint snapshot for %q: %w", entry.TargetPath, err)
+				}
+				beforeState = &captured
+			}
+		}
+		var postCopy *BackupPathState
+		if entry.PostState != nil {
+			copied := *entry.PostState
+			postCopy = &copied
+		}
+		beforeCopy := *beforeState
+		entries = append(entries, BackupEntryInfo{
+			TargetPath:   entry.TargetPath,
+			SnapshotPath: snapshotPaths[index],
+			Existed:      entry.Existed,
+			BeforeState:  &beforeCopy,
+			PostState:    postCopy,
+		})
+	}
+	return BackupInfo{
+		OperationID: metadata.OperationID,
+		BackupDir:   operationDir,
+		Entries:     entries,
+	}, nil
+}
+
+func (s *BackupStore) RecordPostState(operationID string) error {
+	operationDir, metadata, _, err := s.loadValidatedMetadata(operationID)
+	if err != nil {
+		return err
+	}
+	for index := range metadata.Entries {
+		state, err := CaptureBackupPathState(metadata.Entries[index].TargetPath)
+		if err != nil {
+			return fmt.Errorf("capture post-operation state for %q: %w", metadata.Entries[index].TargetPath, err)
+		}
+		metadata.Entries[index].PostState = &state
+	}
+	data, err := json.MarshalIndent(metadata, "", "  ")
+	if err != nil {
+		return fmt.Errorf("encode backup metadata: %w", err)
+	}
+	if err := AtomicWriteFile(filepath.Join(operationDir, "metadata.json"), append(data, '\n'), 0o600); err != nil {
+		return fmt.Errorf("update backup metadata: %w", err)
+	}
+	return nil
+}
+
+func (s *BackupStore) loadValidatedMetadata(operationID string) (string, backupMetadata, []string, error) {
+	operationDir, err := s.operationDir(operationID)
+	if err != nil {
+		return "", backupMetadata{}, nil, err
+	}
+	data, err := os.ReadFile(filepath.Join(operationDir, "metadata.json"))
+	if errors.Is(err, os.ErrNotExist) {
+		return "", backupMetadata{}, nil, fmt.Errorf("%w: %s", ErrBackupNotFound, operationID)
+	}
+	if err != nil {
+		return "", backupMetadata{}, nil, fmt.Errorf("read backup metadata for operation %q: %w", operationID, err)
+	}
+	var metadata backupMetadata
+	if err := json.Unmarshal(data, &metadata); err != nil {
+		return "", backupMetadata{}, nil, fmt.Errorf("decode backup metadata for operation %q: %w", operationID, err)
+	}
+	if metadata.Version != backupMetadataVersion {
+		return "", backupMetadata{}, nil, fmt.Errorf("unsupported backup metadata version %d", metadata.Version)
+	}
+	if metadata.OperationID != operationID {
+		return "", backupMetadata{}, nil, fmt.Errorf("backup metadata operation ID %q does not match %q", metadata.OperationID, operationID)
+	}
+
+	snapshotPaths := make([]string, len(metadata.Entries))
+	for index, entry := range metadata.Entries {
+		if err := s.validateTargetPath(entry.TargetPath); err != nil {
+			return "", backupMetadata{}, nil, fmt.Errorf("validate restore target: %w", err)
+		}
+		if !entry.Existed {
+			if entry.SnapshotPath != "" {
+				return "", backupMetadata{}, nil, fmt.Errorf("missing backup target %q has snapshot path", entry.TargetPath)
+			}
+			continue
+		}
+		snapshotPath, err := secureSnapshotPath(operationDir, entry.SnapshotPath)
+		if err != nil {
+			return "", backupMetadata{}, nil, err
+		}
+		if _, err := os.Lstat(snapshotPath); err != nil {
+			return "", backupMetadata{}, nil, fmt.Errorf("inspect snapshot for %q: %w", entry.TargetPath, err)
+		}
+		snapshotPaths[index] = snapshotPath
+	}
+	return operationDir, metadata, snapshotPaths, nil
+}
+
+func CaptureBackupPathState(targetPath string) (BackupPathState, error) {
+	info, err := os.Lstat(targetPath)
+	if errors.Is(err, os.ErrNotExist) {
+		return BackupPathState{Existed: false}, nil
+	}
+	if err != nil {
+		return BackupPathState{}, err
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		target, err := os.Readlink(targetPath)
+		if err != nil {
+			return BackupPathState{}, err
+		}
+		sum := sha256.Sum256([]byte("symlink\x00" + target))
+		return BackupPathState{
+			Existed:       true,
+			Kind:          "symlink",
+			SymlinkTarget: target,
+			ContentHash:   "sha256:" + hex.EncodeToString(sum[:]),
+		}, nil
+	}
+	if info.Mode().IsRegular() {
+		fileHash, err := hashRegularFile(targetPath)
+		if err != nil {
+			return BackupPathState{}, err
+		}
+		return BackupPathState{
+			Existed:     true,
+			Kind:        "file",
+			ContentHash: "sha256:" + fileHash,
+		}, nil
+	}
+	if info.IsDir() {
+		hasher := sha256.New()
+		if err := hashDirectoryTree(hasher, targetPath, ""); err != nil {
+			return BackupPathState{}, err
+		}
+		return BackupPathState{
+			Existed:     true,
+			Kind:        "dir",
+			ContentHash: "sha256:" + hex.EncodeToString(hasher.Sum(nil)),
+		}, nil
+	}
+	return BackupPathState{}, fmt.Errorf("unsupported path type %v", info.Mode().Type())
+}
+
+func hashRegularFile(path string) (string, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer file.Close()
+	hasher := sha256.New()
+	if _, err := io.Copy(hasher, file); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(hasher.Sum(nil)), nil
+}
+
+func hashDirectoryTree(hasher io.Writer, rootPath, relPrefix string) error {
+	entries, err := os.ReadDir(rootPath)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		fullPath := filepath.Join(rootPath, name)
+		relPath := name
+		if relPrefix != "" {
+			relPath = relPrefix + "/" + name
+		}
+		info, err := os.Lstat(fullPath)
+		if err != nil {
+			return err
+		}
+		switch {
+		case info.Mode()&os.ModeSymlink != 0:
+			target, err := os.Readlink(fullPath)
+			if err != nil {
+				return err
+			}
+			_, _ = fmt.Fprintf(hasher, "symlink\x00%s\x00%s\n", relPath, target)
+		case info.IsDir():
+			_, _ = fmt.Fprintf(hasher, "dir\x00%s\n", relPath)
+			if err := hashDirectoryTree(hasher, fullPath, relPath); err != nil {
+				return err
+			}
+		case info.Mode().IsRegular():
+			fileHash, err := hashRegularFile(fullPath)
+			if err != nil {
+				return err
+			}
+			_, _ = fmt.Fprintf(hasher, "file\x00%s\x00%s\n", relPath, fileHash)
+		default:
+			return fmt.Errorf("unsupported file type %v at %q", info.Mode().Type(), fullPath)
 		}
 	}
 	return nil

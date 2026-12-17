@@ -119,7 +119,16 @@ struct LogsWorkspaceView: View {
             let detailText: String? = {
                 var parts: [String] = []
                 if let s = op.summary, !s.isEmpty { parts.append(s) }
-                if let b = op.backupId, !b.isEmpty { parts.append("Backup: \(b)") }
+                if op.rolledBack == true {
+                    parts.append("已回滚")
+                } else if op.canRollback == true {
+                    parts.append("可回滚")
+                }
+                if let path = op.backupPath, !path.isEmpty {
+                    parts.append("Backup: \(path)")
+                } else if let b = op.backupId, !b.isEmpty {
+                    parts.append("Backup: \(b)")
+                }
                 return parts.isEmpty ? nil : parts.joined(separator: " · ")
             }()
             rows.append(UnifiedOpRow(
@@ -209,6 +218,7 @@ struct LogsWorkspaceView: View {
                     Text("更新").tag("update")
                     Text("修复").tag("repair")
                     Text("卸载").tag("uninstall")
+                    Text("手动回滚").tag("rollback")
                     Text("Skill 变更").tag("skill")
                 }
                 .labelsHidden()
@@ -540,6 +550,7 @@ struct LogsWorkspaceView: View {
     }
 
     private func actionCategory(for raw: String) -> String {
+        if raw.contains("rollback") { return "rollback" }
         if raw.contains("install") && !raw.contains("uninstall") { return "install" }
         if raw.contains("uninstall") || raw.contains("delete") { return "uninstall" }
         if raw.contains("update") { return "update" }
@@ -558,9 +569,11 @@ struct LogsWorkspaceView: View {
         case "bind": return "启用绑定"
         case "unbind": return "停用绑定"
         case "edit": return "编辑文档"
+        case "copy": return "复制 Skill"
         case "enable": return "启用"
         case "disable": return "停用"
         case "delete": return "删除 Skill"
+        case "rollback": return "手动回滚"
         default: return raw
         }
     }

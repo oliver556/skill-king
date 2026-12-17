@@ -342,6 +342,78 @@ func TestRestoreRejectsTargetEscapingThroughChangedSymlinkParent(t *testing.T) {
 	assertTestFile(t, filepath.Join(outsideRoot, "created-by-apply"), "do not delete")
 }
 
+func TestBackupInspectRecordPostStateAndDriftDetection(t *testing.T) {
+	root := t.TempDir()
+	backupDir := filepath.Join(t.TempDir(), "backups")
+	filePath := filepath.Join(root, "assets.json")
+	dirPath := filepath.Join(root, "skill-alpha")
+	createdPath := filepath.Join(root, "created-later")
+
+	writeTestFile(t, filePath, []byte(`{"v":1}`), 0o600)
+	writeTestFile(t, filepath.Join(dirPath, "SKILL.md"), []byte("v1 content"), 0o644)
+
+	backupStore := NewBackupStore(backupDir, []string{root})
+	if backupStore.HasBackup("op-inspect") {
+		t.Fatal("HasBackup() = true before backup")
+	}
+	if _, err := backupStore.Inspect("op-inspect"); err == nil {
+		t.Fatal("Inspect() error = nil for missing backup")
+	}
+
+	if err := backupStore.Backup("op-inspect", []string{filePath, dirPath, createdPath, dirPath}); err != nil {
+		t.Fatalf("Backup() error = %v", err)
+	}
+	if !backupStore.HasBackup("op-inspect") {
+		t.Fatal("HasBackup() = false after backup")
+	}
+
+	// Simulate post-apply mutations
+	writeTestFile(t, filePath, []byte(`{"v":2}`), 0o600)
+	writeTestFile(t, filepath.Join(dirPath, "SKILL.md"), []byte("v2 content"), 0o644)
+	writeTestFile(t, filepath.Join(createdPath, "marker.txt"), []byte("created"), 0o644)
+
+	if err := backupStore.RecordPostState("op-inspect"); err != nil {
+		t.Fatalf("RecordPostState() error = %v", err)
+	}
+
+	info, err := backupStore.Inspect("op-inspect")
+	if err != nil {
+		t.Fatalf("Inspect() error = %v", err)
+	}
+	// Duplicate dirPath must be deduplicated
+	if len(info.Entries) != 3 {
+		t.Fatalf("len(info.Entries) = %d, want 3", len(info.Entries))
+	}
+	if info.Entries[0].BeforeState == nil || info.Entries[0].PostState == nil {
+		t.Fatalf("expected BeforeState and PostState for entry 0: %#v", info.Entries[0])
+	}
+	if info.Entries[0].BeforeState.Equal(*info.Entries[0].PostState) {
+		t.Fatal("expected BeforeState != PostState after mutation")
+	}
+	if info.Entries[2].Existed || info.Entries[2].BeforeState.Existed || !info.Entries[2].PostState.Existed {
+		t.Fatalf("unexpected state for newly created path: %#v", info.Entries[2])
+	}
+
+	// Current state matches PostState before external modification
+	currentDir, err := CaptureBackupPathState(dirPath)
+	if err != nil {
+		t.Fatalf("CaptureBackupPathState(dirPath) error = %v", err)
+	}
+	if !currentDir.Equal(*info.Entries[1].PostState) {
+		t.Fatal("expected current dir state to match recorded PostState")
+	}
+
+	// External edit causes drift
+	writeTestFile(t, filepath.Join(dirPath, "SKILL.md"), []byte("v3 external"), 0o644)
+	driftedDir, err := CaptureBackupPathState(dirPath)
+	if err != nil {
+		t.Fatalf("CaptureBackupPathState(dirPath) after edit error = %v", err)
+	}
+	if driftedDir.Equal(*info.Entries[1].PostState) {
+		t.Fatal("expected drifted dir state to differ from PostState")
+	}
+}
+
 func readTestBackupMetadata(t *testing.T, path string) backupMetadata {
 	t.Helper()
 	data, err := os.ReadFile(path)

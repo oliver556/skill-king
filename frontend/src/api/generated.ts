@@ -660,6 +660,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/operations/{operationId}/plans/rollback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create a Rollback Plan from the backup snapshot of an existing operation. */
+        post: operations["createOperationRollbackPlan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1081,7 +1098,7 @@ export interface components {
             expectedContentHash: string;
         };
         /** @enum {string} */
-        SkillPlanKind: "adopt" | "bind" | "copy" | "delete" | "edit" | "marketplace_install" | "unbind" | "update" | "plugin_enable" | "plugin_disable" | "plugin_update" | "plugin_uninstall";
+        SkillPlanKind: "adopt" | "bind" | "copy" | "delete" | "edit" | "marketplace_install" | "unbind" | "update" | "plugin_enable" | "plugin_disable" | "plugin_update" | "plugin_uninstall" | "rollback";
         /** @enum {string} */
         SkillPlanStatus: "draft" | "applied" | "failed" | "expired";
         SkillPlanConflict: {
@@ -1111,6 +1128,8 @@ export interface components {
             skillId?: string;
             /** @description Present for Plugin Plans; omitted for Skill Plans. */
             pluginId?: string;
+            /** @description Target operation ID when kind is rollback. */
+            rollbackOperationId?: string;
             kind: components["schemas"]["SkillPlanKind"];
             status: components["schemas"]["SkillPlanStatus"];
             /** @description Scan snapshot used to build this Plan. */
@@ -1178,6 +1197,8 @@ export interface components {
             kind: components["schemas"]["SkillPlanKind"];
             status: components["schemas"]["OperationStatus"];
             rolledBack: boolean;
+            backupPath?: components["schemas"]["AbsolutePath"];
+            canRollback?: boolean;
             /** Format: date-time */
             startedAt: string;
             /** Format: date-time */
@@ -2874,6 +2895,73 @@ export interface operations {
             };
             /** @description Operation audit record could not be loaded. */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createOperationRollbackPlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                operationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Persisted Rollback Plan with affected paths, risks, and external-modification conflicts. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillPlan"];
+                };
+            };
+            /** @description Invalid operation ID or malformed request body. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Target operation was not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Operation cannot be rolled back because no backup is available, it is still running, or it was already rolled back. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Rollback Plan could not be created. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Operation or plan service is unavailable. */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
