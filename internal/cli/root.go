@@ -1,17 +1,27 @@
 package cli
 
 import (
+	"bufio"
 	"context"
+	"encoding/json"
 	"fmt"
+	"io"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/oliver556/skill-king/internal/aitool"
+	appcommands "github.com/oliver556/skill-king/internal/app/commands"
+	apphooks "github.com/oliver556/skill-king/internal/app/hooks"
 	appmarketplace "github.com/oliver556/skill-king/internal/app/marketplace"
+	appmcp "github.com/oliver556/skill-king/internal/app/mcp"
 	appplugins "github.com/oliver556/skill-king/internal/app/plugins"
+	apprules "github.com/oliver556/skill-king/internal/app/rules"
 	appskills "github.com/oliver556/skill-king/internal/app/skills"
 	apptools "github.com/oliver556/skill-king/internal/app/tools"
 	"github.com/oliver556/skill-king/internal/applog"
@@ -32,6 +42,8 @@ type options struct {
 	port           int
 	frontendDist   string
 	openBrowser    bool
+	headless       bool
+	authTokenStdin bool
 	listenAndServe func(context.Context, httpserver.Config) error
 }
 
@@ -57,10 +69,31 @@ func defaultOptions() options {
 }
 
 func serveCommand(opts *options) *cobra.Command {
-	return &cobra.Command{
+	cmd := &cobra.Command{
 		Use:   "serve",
 		Short: "Run the app server in the foreground.",
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			ctx, cancel := context.WithCancel(cmd.Context())
+			defer cancel()
+
+			var authToken string
+			if opts.authTokenStdin {
+				reader := bufio.NewReader(os.Stdin)
+				line, err := reader.ReadString('\n')
+				if err != nil && len(line) == 0 {
+					return fmt.Errorf("read auth token from stdin: %w", err)
+				}
+				authToken = strings.TrimSpace(line)
+				if authToken == "" {
+					return fmt.Errorf("auth token from stdin cannot be empty")
+				}
+				// Exit gracefully if parent sidecar process closes stdin pipe.
+				go func() {
+					_, _ = io.Copy(io.Discard, reader)
+					cancel()
+				}()
+			}
+
 			paths, err := platform.ResolvePaths(opts.frontendDist)
 			if err != nil {
 				return err
@@ -118,19 +151,47 @@ func serveCommand(opts *options) *cobra.Command {
 			if listenAndServe == nil {
 				listenAndServe = httpserver.ListenAndServe
 			}
-			return listenAndServe(cmd.Context(), httpserver.Config{
+			var onReady func(string)
+			if opts.headless {
+				onReady = func(addr string) {
+					host, portStr, _ := net.SplitHostPort(addr)
+					portNum, _ := strconv.Atoi(portStr)
+					payload, _ := json.Marshal(map[string]any{
+						"host":    host,
+						"port":    portNum,
+						"pid":     os.Getpid(),
+						"version": version.Version,
+					})
+					fmt.Fprintln(os.Stdout, string(payload))
+				}
+			}
+			rulesService := apprules.NewService("", paths.DataDir)
+			mcpService := appmcp.NewService("", paths.DataDir)
+			hooksService := apphooks.NewService("", paths.DataDir)
+			commandsService := appcommands.NewService("", paths.DataDir)
+			return listenAndServe(ctx, httpserver.Config{
 				Host:               opts.host,
 				Port:               opts.port,
 				FrontendDist:       paths.FrontendDist,
+				Headless:           opts.headless,
+				AuthToken:          authToken,
+				OnReady:            onReady,
 				SkillService:       skillService,
 				ToolService:        toolService,
 				ClientService:      clientService,
 				ApplicationLogs:    applicationLogs,
 				MarketplaceService: marketplaceService,
 				PluginService:      pluginService,
+				RulesService:       rulesService,
+				MCPService:         mcpService,
+				HooksService:       hooksService,
+				CommandsService:    commandsService,
 			})
 		},
 	}
+	cmd.Flags().BoolVar(&opts.headless, "headless", false, "run as embedded sidecar and print JSON ready handshake")
+	cmd.Flags().BoolVar(&opts.authTokenStdin, "auth-token-stdin", false, "read bearer auth token from stdin and exit on stdin EOF")
+	return cmd
 }
 
 func newPluginService(

@@ -2,9 +2,11 @@ package httpserver
 
 import (
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -21,23 +23,41 @@ type Config struct {
 	Host               string
 	Port               int
 	FrontendDist       string
+	Headless           bool
+	AuthToken          string
+	OnReady            func(addr string)
 	SkillService       *appskills.Service
 	ToolService        ToolService
 	ClientService      ClientService
 	ApplicationLogs    *applog.Store
 	MarketplaceService MarketplaceService
 	PluginService      PluginService
+	RulesService       RulesService
+	MCPService         MCPService
+	HooksService       HooksService
+	CommandsService    CommandsService
 }
 
 func ListenAndServe(ctx context.Context, cfg Config) error {
+	ln, err := net.Listen("tcp", fmt.Sprintf("%s:%d", cfg.Host, cfg.Port))
+	if err != nil {
+		return err
+	}
+	handler := newRouterWithAllServicesAndGovernance(cfg.FrontendDist, cfg.SkillService, cfg.ToolService, cfg.ClientService, cfg.ApplicationLogs, cfg.MarketplaceService, cfg.PluginService, cfg.RulesService, cfg.MCPService, cfg.HooksService, cfg.CommandsService)
+	if cfg.AuthToken != "" {
+		handler = requireBearerToken(cfg.AuthToken, handler)
+	}
 	server := &http.Server{
-		Addr:              fmt.Sprintf("%s:%d", cfg.Host, cfg.Port),
-		Handler:           newRouterWithAllServices(cfg.FrontendDist, cfg.SkillService, cfg.ToolService, cfg.ClientService, cfg.ApplicationLogs, cfg.MarketplaceService, cfg.PluginService),
+		Addr:              ln.Addr().String(),
+		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
+	}
+	if cfg.OnReady != nil {
+		cfg.OnReady(ln.Addr().String())
 	}
 	errCh := make(chan error, 1)
 	go func() {
-		errCh <- server.ListenAndServe()
+		errCh <- server.Serve(ln)
 	}()
 	select {
 	case <-ctx.Done():
@@ -50,6 +70,20 @@ func ListenAndServe(ctx context.Context, cfg Config) error {
 		}
 		return err
 	}
+}
+
+func requireBearerToken(token string, next http.Handler) http.Handler {
+	expected := []byte("Bearer " + token)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			got := []byte(r.Header.Get("Authorization"))
+			if len(got) != len(expected) || subtle.ConstantTimeCompare(got, expected) != 1 {
+				writeAPIError(w, http.StatusUnauthorized, "unauthorized", "missing or invalid bearer token", "")
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func NewRouter(frontendDist string) http.Handler {
@@ -81,6 +115,10 @@ func NewRouterWithPluginService(frontendDist string, plugins PluginService) http
 }
 
 func newRouterWithAllServices(frontendDist string, service *appskills.Service, tools ToolService, clients ClientService, logs *applog.Store, marketplace MarketplaceService, plugins PluginService) http.Handler {
+	return newRouterWithAllServicesAndGovernance(frontendDist, service, tools, clients, logs, marketplace, plugins, nil, nil, nil, nil)
+}
+
+func newRouterWithAllServicesAndGovernance(frontendDist string, service *appskills.Service, tools ToolService, clients ClientService, logs *applog.Store, marketplace MarketplaceService, plugins PluginService, rules RulesService, mcp MCPService, hooks HooksService, commands CommandsService) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", healthHandler)
 	mux.HandleFunc("GET /api/overview", overviewHandler(service, tools))
@@ -90,6 +128,10 @@ func newRouterWithAllServices(frontendDist string, service *appskills.Service, t
 	registerClientRoutes(mux, clients)
 	registerApplicationLogRoutes(mux, logs)
 	registerMarketplaceRoutes(mux, marketplace)
+	registerRuleRoutes(mux, rules)
+	registerMCPRoutes(mux, mcp)
+	registerHookRoutes(mux, hooks)
+	registerCommandRoutes(mux, commands)
 	mux.HandleFunc("/", staticHandler(frontendDist))
 	handler := recoverJSON(mux)
 	if logs != nil {

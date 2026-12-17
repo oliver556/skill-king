@@ -88,6 +88,39 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ToolListResponse"
+  /tools/settings:
+    get:
+      operationId: getToolSettings
+      summary: Get local CLI update source and registry settings.
+      responses:
+        "200":
+          description: Tool update source settings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ToolSettingsResponse"
+    put:
+      operationId: updateToolSettings
+      summary: Update local CLI update source and registry settings.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ToolSettingsUpdateRequest"
+      responses:
+        "200":
+          description: Updated tool update source settings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ToolSettingsResponse"
+        "400":
+          description: Invalid tool settings request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /tools/{toolId}/actions/{action}:
     post:
       operationId: startToolAction
@@ -402,6 +435,54 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
         "500":
           description: Skill details could not be loaded.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /skills/{skillId}/source:
+    patch:
+      operationId: updateSkillSource
+      summary: Update source provenance or custom group for a managed Skill.
+      parameters:
+        - name: skillId
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SkillSourceUpdateRequest"
+      responses:
+        "200":
+          description: Updated Skill details.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SkillDetail"
+        "400":
+          description: Invalid source update request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Skill was not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Skill is not managed by Skill King yet.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Skill source update failed.
           content:
             application/json:
               schema:
@@ -1260,7 +1341,7 @@ components:
           $ref: "#/components/schemas/AbsolutePath"
     HarnessKind:
       type: string
-      enum: [codex, claude_code, cursor, opencode, openclaw]
+      enum: [codex, claude_code, cursor, opencode, openclaw, antigravity]
     SkillScope:
       type: string
       enum: [user, repo, admin, system]
@@ -1335,10 +1416,30 @@ components:
           description: Repository homepage URL.
     SkillProvenanceKind:
       type: string
-      enum: [github, git, plugin, local_unknown]
+      enum: [github, git, plugin, local_custom, local_unknown]
     SkillEvidenceKind:
       type: string
-      enum: [skill_metadata, git_remote, plugin_manifest, manager_metadata, skill_king_manifest]
+      enum: [skill_metadata, git_remote, plugin_manifest, manager_metadata, skill_king_manifest, catalog_match, user_bound]
+    SkillSourceUpdateMode:
+      type: string
+      enum: [github, local_custom, group_only]
+    SkillSourceUpdateRequest:
+      type: object
+      required: [mode]
+      additionalProperties: false
+      properties:
+        mode:
+          $ref: "#/components/schemas/SkillSourceUpdateMode"
+        repositoryUrl:
+          type: string
+          description: GitHub repository URL or owner/repo shorthand (required when mode is github).
+        sourcePath:
+          type: string
+          description: Optional repository-relative Skill directory path.
+        customGroup:
+          type: string
+          maxLength: 64
+          description: Optional user-defined custom group name. Pass an empty string to clear.
     SkillProvenance:
       type: object
       required: [kind]
@@ -1429,6 +1530,10 @@ components:
           minLength: 1
         provenance:
           $ref: "#/components/schemas/SkillProvenance"
+        customGroup:
+          type: string
+          maxLength: 64
+          description: Optional user-defined custom group label for organizing Skills.
         bindings:
           type: array
           items:
@@ -2017,8 +2122,8 @@ components:
           minLength: 1
     ToolId:
       type: string
-      enum: [codex, claude_code, cursor]
-      x-enum-varnames: [ToolIdCodex, ToolIdClaudeCode, ToolIdCursor]
+      enum: [codex, claude_code, cursor, antigravity, opencode, openclaw, gemini_cli, qwen_code, windsurf, vscode, trae, kiro]
+      x-enum-varnames: [ToolIdCodex, ToolIdClaudeCode, ToolIdCursor, ToolIdAntigravity, ToolIdOpenCode, ToolIdOpenClaw, ToolIdGeminiCLI, ToolIdQwenCode, ToolIdWindsurf, ToolIdVSCode, ToolIdTrae, ToolIdKiro]
     ClientInstallationKind:
       type: string
       enum: [cli, desktop_app]
@@ -2080,6 +2185,10 @@ components:
       type: string
       enum: [install, update, repair, uninstall]
       x-enum-varnames: [ToolActionInstall, ToolActionUpdate, ToolActionRepair, ToolActionUninstall]
+    ToolRegistryMode:
+      type: string
+      enum: [official, system, custom]
+      x-enum-varnames: [ToolRegistryOfficial, ToolRegistrySystem, ToolRegistryCustom]
     ToolOperationStatus:
       type: string
       enum: [queued, running, awaiting_authorization, verifying, succeeded, failed, cancelled]
@@ -2129,6 +2238,9 @@ components:
         latestVersion: { type: string }
         executablePath: { type: string }
         resolvedExecutablePath: { type: string }
+        alternatePaths:
+          type: array
+          items: { type: string }
         installChannel: { $ref: "#/components/schemas/ToolInstallChannel" }
         installScope: { $ref: "#/components/schemas/ToolInstallScope" }
         assetCounts: { $ref: "#/components/schemas/ToolAssetCounts" }
@@ -2160,6 +2272,24 @@ components:
       properties:
         version: { type: string }
         channel: { $ref: "#/components/schemas/ToolInstallChannel" }
+        forceOfficialRegistry: { type: boolean, default: false }
+    ToolSettingsResponse:
+      type: object
+      required: [npmRegistryMode, fallbackToOfficial, effectiveNpmRegistry, officialNpmRegistry]
+      properties:
+        npmRegistryMode: { $ref: "#/components/schemas/ToolRegistryMode" }
+        customNpmRegistry: { type: string }
+        fallbackToOfficial: { type: boolean }
+        effectiveNpmRegistry: { type: string }
+        systemNpmRegistry: { type: string }
+        officialNpmRegistry: { type: string }
+    ToolSettingsUpdateRequest:
+      type: object
+      required: [npmRegistryMode, fallbackToOfficial]
+      properties:
+        npmRegistryMode: { $ref: "#/components/schemas/ToolRegistryMode" }
+        customNpmRegistry: { type: string }
+        fallbackToOfficial: { type: boolean }
     ToolActionAccepted:
       type: object
       required: [operationId, toolId, action, status]

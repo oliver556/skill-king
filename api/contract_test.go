@@ -37,6 +37,7 @@ func TestOpenAPIEnumsMatchDomain(t *testing.T) {
 			string(domain.HarnessCursor),
 			string(domain.HarnessOpenCode),
 			string(domain.HarnessOpenClaw),
+			string(domain.HarnessAntigravity),
 		}},
 		{"SkillScope", []string{
 			string(domain.ScopeUser),
@@ -81,6 +82,7 @@ func TestOpenAPIEnumsMatchDomain(t *testing.T) {
 			string(domain.ProvenanceKindGitHub),
 			string(domain.ProvenanceKindGit),
 			string(domain.ProvenanceKindPlugin),
+			string(domain.ProvenanceKindLocalCustom),
 			string(domain.ProvenanceKindLocalUnknown),
 		}},
 		{"SkillEvidenceKind", []string{
@@ -89,6 +91,8 @@ func TestOpenAPIEnumsMatchDomain(t *testing.T) {
 			string(domain.SourceEvidencePluginManifest),
 			string(domain.SourceEvidenceManagerMetadata),
 			string(domain.SourceEvidenceSkillKingManifest),
+			string(domain.SourceEvidenceCatalogMatch),
+			string(domain.SourceEvidenceUserBound),
 		}},
 		{"SkillPlanKind", []string{
 			string(domain.PlanKindAdopt),
@@ -114,6 +118,11 @@ func TestOpenAPIEnumsMatchDomain(t *testing.T) {
 			string(domain.OperationStatusRunning),
 			string(domain.OperationStatusSucceeded),
 			string(domain.OperationStatusFailed),
+		}},
+		{"ToolRegistryMode", []string{
+			string(domain.ToolRegistryOfficial),
+			string(domain.ToolRegistrySystem),
+			string(domain.ToolRegistryCustom),
 		}},
 	}
 

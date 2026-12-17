@@ -27,16 +27,19 @@ func (e ClientInstallationKind) Valid() bool {
 
 // Defines values for HarnessKind.
 const (
-	ClaudeCode HarnessKind = "claude_code"
-	Codex      HarnessKind = "codex"
-	Cursor     HarnessKind = "cursor"
-	Openclaw   HarnessKind = "openclaw"
-	Opencode   HarnessKind = "opencode"
+	Antigravity HarnessKind = "antigravity"
+	ClaudeCode  HarnessKind = "claude_code"
+	Codex       HarnessKind = "codex"
+	Cursor      HarnessKind = "cursor"
+	Openclaw    HarnessKind = "openclaw"
+	Opencode    HarnessKind = "opencode"
 )
 
 // Valid indicates whether the value is a known member of the HarnessKind enum.
 func (e HarnessKind) Valid() bool {
 	switch e {
+	case Antigravity:
+		return true
 	case ClaudeCode:
 		return true
 	case Codex:
@@ -510,16 +513,20 @@ func (e SkillEntryType) Valid() bool {
 
 // Defines values for SkillEvidenceKind.
 const (
+	CatalogMatch      SkillEvidenceKind = "catalog_match"
 	GitRemote         SkillEvidenceKind = "git_remote"
 	ManagerMetadata   SkillEvidenceKind = "manager_metadata"
 	PluginManifest    SkillEvidenceKind = "plugin_manifest"
 	SkillKingManifest SkillEvidenceKind = "skill_king_manifest"
 	SkillMetadata     SkillEvidenceKind = "skill_metadata"
+	UserBound         SkillEvidenceKind = "user_bound"
 )
 
 // Valid indicates whether the value is a known member of the SkillEvidenceKind enum.
 func (e SkillEvidenceKind) Valid() bool {
 	switch e {
+	case CatalogMatch:
+		return true
 	case GitRemote:
 		return true
 	case ManagerMetadata:
@@ -529,6 +536,8 @@ func (e SkillEvidenceKind) Valid() bool {
 	case SkillKingManifest:
 		return true
 	case SkillMetadata:
+		return true
+	case UserBound:
 		return true
 	default:
 		return false
@@ -680,6 +689,7 @@ func (e SkillPlanStatus) Valid() bool {
 const (
 	SkillProvenanceKindGit          SkillProvenanceKind = "git"
 	SkillProvenanceKindGithub       SkillProvenanceKind = "github"
+	SkillProvenanceKindLocalCustom  SkillProvenanceKind = "local_custom"
 	SkillProvenanceKindLocalUnknown SkillProvenanceKind = "local_unknown"
 	SkillProvenanceKindPlugin       SkillProvenanceKind = "plugin"
 )
@@ -690,6 +700,8 @@ func (e SkillProvenanceKind) Valid() bool {
 	case SkillProvenanceKindGit:
 		return true
 	case SkillProvenanceKindGithub:
+		return true
+	case SkillProvenanceKindLocalCustom:
 		return true
 	case SkillProvenanceKindLocalUnknown:
 		return true
@@ -739,6 +751,27 @@ func (e SkillSourceKind) Valid() bool {
 	case SkillSourceKindExternal:
 		return true
 	case SkillSourceKindPlugin:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SkillSourceUpdateMode.
+const (
+	Github      SkillSourceUpdateMode = "github"
+	GroupOnly   SkillSourceUpdateMode = "group_only"
+	LocalCustom SkillSourceUpdateMode = "local_custom"
+)
+
+// Valid indicates whether the value is a known member of the SkillSourceUpdateMode enum.
+func (e SkillSourceUpdateMode) Valid() bool {
+	switch e {
+	case Github:
+		return true
+	case GroupOnly:
+		return true
+	case LocalCustom:
 		return true
 	default:
 		return false
@@ -867,19 +900,46 @@ func (e ToolHealthState) Valid() bool {
 
 // Defines values for ToolId.
 const (
-	ToolIdClaudeCode ToolId = "claude_code"
-	ToolIdCodex      ToolId = "codex"
-	ToolIdCursor     ToolId = "cursor"
+	ToolIdAntigravity ToolId = "antigravity"
+	ToolIdClaudeCode  ToolId = "claude_code"
+	ToolIdCodex       ToolId = "codex"
+	ToolIdCursor      ToolId = "cursor"
+	ToolIdGeminiCLI   ToolId = "gemini_cli"
+	ToolIdKiro        ToolId = "kiro"
+	ToolIdOpenClaw    ToolId = "openclaw"
+	ToolIdOpenCode    ToolId = "opencode"
+	ToolIdQwenCode    ToolId = "qwen_code"
+	ToolIdTrae        ToolId = "trae"
+	ToolIdVSCode      ToolId = "vscode"
+	ToolIdWindsurf    ToolId = "windsurf"
 )
 
 // Valid indicates whether the value is a known member of the ToolId enum.
 func (e ToolId) Valid() bool {
 	switch e {
+	case ToolIdAntigravity:
+		return true
 	case ToolIdClaudeCode:
 		return true
 	case ToolIdCodex:
 		return true
 	case ToolIdCursor:
+		return true
+	case ToolIdGeminiCLI:
+		return true
+	case ToolIdKiro:
+		return true
+	case ToolIdOpenClaw:
+		return true
+	case ToolIdOpenCode:
+		return true
+	case ToolIdQwenCode:
+		return true
+	case ToolIdTrae:
+		return true
+	case ToolIdVSCode:
+		return true
+	case ToolIdWindsurf:
 		return true
 	default:
 		return false
@@ -1051,6 +1111,27 @@ func (e ToolOperationStreamEventType) Valid() bool {
 	case Output:
 		return true
 	case Status:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ToolRegistryMode.
+const (
+	ToolRegistryCustom   ToolRegistryMode = "custom"
+	ToolRegistryOfficial ToolRegistryMode = "official"
+	ToolRegistrySystem   ToolRegistryMode = "system"
+)
+
+// Valid indicates whether the value is a known member of the ToolRegistryMode enum.
+func (e ToolRegistryMode) Valid() bool {
+	switch e {
+	case ToolRegistryCustom:
+		return true
+	case ToolRegistryOfficial:
+		return true
+	case ToolRegistrySystem:
 		return true
 	default:
 		return false
@@ -1595,10 +1676,13 @@ type SkillDeletePlanRequest struct {
 // SkillDetail defines model for SkillDetail.
 type SkillDetail struct {
 	// AvailabilityState Aggregate availability across bindings returned for this Skill.
-	AvailabilityState     SkillAvailabilityState      `json:"availabilityState"`
-	BaseContentHash       *string                     `json:"baseContentHash,omitempty"`
-	Bindings              []SkillBinding              `json:"bindings"`
-	ContentHash           string                      `json:"contentHash"`
+	AvailabilityState SkillAvailabilityState `json:"availabilityState"`
+	BaseContentHash   *string                `json:"baseContentHash,omitempty"`
+	Bindings          []SkillBinding         `json:"bindings"`
+	ContentHash       string                 `json:"contentHash"`
+
+	// CustomGroup Optional user-defined custom group label for organizing Skills.
+	CustomGroup           *string                     `json:"customGroup,omitempty"`
 	CustomizationState    *SkillCustomizationState    `json:"customizationState,omitempty"`
 	Description           string                      `json:"description"`
 	Diagnostics           []SkillDiagnostic           `json:"diagnostics"`
@@ -1856,13 +1940,32 @@ type SkillSourceGroup struct {
 // SkillSourceKind defines model for SkillSourceKind.
 type SkillSourceKind string
 
+// SkillSourceUpdateMode defines model for SkillSourceUpdateMode.
+type SkillSourceUpdateMode string
+
+// SkillSourceUpdateRequest defines model for SkillSourceUpdateRequest.
+type SkillSourceUpdateRequest struct {
+	// CustomGroup Optional user-defined custom group name. Pass an empty string to clear.
+	CustomGroup *string               `json:"customGroup,omitempty"`
+	Mode        SkillSourceUpdateMode `json:"mode"`
+
+	// RepositoryUrl GitHub repository URL or owner/repo shorthand (required when mode is github).
+	RepositoryUrl *string `json:"repositoryUrl,omitempty"`
+
+	// SourcePath Optional repository-relative Skill directory path.
+	SourcePath *string `json:"sourcePath,omitempty"`
+}
+
 // SkillSummary defines model for SkillSummary.
 type SkillSummary struct {
 	// AvailabilityState Aggregate availability across bindings returned for this Skill.
-	AvailabilityState  SkillAvailabilityState   `json:"availabilityState"`
-	BaseContentHash    *string                  `json:"baseContentHash,omitempty"`
-	Bindings           []SkillBinding           `json:"bindings"`
-	ContentHash        string                   `json:"contentHash"`
+	AvailabilityState SkillAvailabilityState `json:"availabilityState"`
+	BaseContentHash   *string                `json:"baseContentHash,omitempty"`
+	Bindings          []SkillBinding         `json:"bindings"`
+	ContentHash       string                 `json:"contentHash"`
+
+	// CustomGroup Optional user-defined custom group label for organizing Skills.
+	CustomGroup        *string                  `json:"customGroup,omitempty"`
 	CustomizationState *SkillCustomizationState `json:"customizationState,omitempty"`
 	Description        string                   `json:"description"`
 	Id                 string                   `json:"id"`
@@ -1917,8 +2020,9 @@ type ToolActionAccepted struct {
 
 // ToolActionRequest defines model for ToolActionRequest.
 type ToolActionRequest struct {
-	Channel ToolInstallChannel `json:"channel"`
-	Version string             `json:"version"`
+	Channel               ToolInstallChannel `json:"channel"`
+	ForceOfficialRegistry *bool              `json:"forceOfficialRegistry,omitempty"`
+	Version               string             `json:"version"`
 }
 
 // ToolAssetCounts defines model for ToolAssetCounts.
@@ -2026,14 +2130,35 @@ type ToolOperationSummary struct {
 	Status ToolOperationStatus `json:"status"`
 }
 
+// ToolRegistryMode defines model for ToolRegistryMode.
+type ToolRegistryMode string
+
 // ToolScanRequest defines model for ToolScanRequest.
 type ToolScanRequest struct {
 	RefreshVersions *bool `json:"refreshVersions,omitempty"`
 }
 
+// ToolSettingsResponse defines model for ToolSettingsResponse.
+type ToolSettingsResponse struct {
+	CustomNpmRegistry    *string          `json:"customNpmRegistry,omitempty"`
+	EffectiveNpmRegistry string           `json:"effectiveNpmRegistry"`
+	FallbackToOfficial   bool             `json:"fallbackToOfficial"`
+	NpmRegistryMode      ToolRegistryMode `json:"npmRegistryMode"`
+	OfficialNpmRegistry  string           `json:"officialNpmRegistry"`
+	SystemNpmRegistry    *string          `json:"systemNpmRegistry,omitempty"`
+}
+
+// ToolSettingsUpdateRequest defines model for ToolSettingsUpdateRequest.
+type ToolSettingsUpdateRequest struct {
+	CustomNpmRegistry  *string          `json:"customNpmRegistry,omitempty"`
+	FallbackToOfficial bool             `json:"fallbackToOfficial"`
+	NpmRegistryMode    ToolRegistryMode `json:"npmRegistryMode"`
+}
+
 // ToolSnapshot defines model for ToolSnapshot.
 type ToolSnapshot struct {
 	ActiveOperation        *ToolOperationSummary `json:"activeOperation,omitempty"`
+	AlternatePaths         *[]string             `json:"alternatePaths,omitempty"`
 	AssetCounts            ToolAssetCounts       `json:"assetCounts"`
 	CurrentVersion         *string               `json:"currentVersion,omitempty"`
 	Definition             ToolDefinition        `json:"definition"`
@@ -2138,8 +2263,14 @@ type CreateSkillUnbindPlanJSONRequestBody = SkillUnbindPlanRequest
 // CreateSkillUpdatePlanJSONRequestBody defines body for CreateSkillUpdatePlan for application/json ContentType.
 type CreateSkillUpdatePlanJSONRequestBody = SkillUpdatePlanRequest
 
+// UpdateSkillSourceJSONRequestBody defines body for UpdateSkillSource for application/json ContentType.
+type UpdateSkillSourceJSONRequestBody = SkillSourceUpdateRequest
+
 // ScanToolsJSONRequestBody defines body for ScanTools for application/json ContentType.
 type ScanToolsJSONRequestBody = ToolScanRequest
+
+// UpdateToolSettingsJSONRequestBody defines body for UpdateToolSettings for application/json ContentType.
+type UpdateToolSettingsJSONRequestBody = ToolSettingsUpdateRequest
 
 // StartToolActionJSONRequestBody defines body for StartToolAction for application/json ContentType.
 type StartToolActionJSONRequestBody = ToolActionRequest

@@ -27,6 +27,7 @@ const tools = {
   all: ["tools"] as const,
   lists: () => [...tools.all, "list"] as const,
   detail: (id: string) => [...tools.all, "detail", id] as const,
+  settings: () => [...tools.all, "settings"] as const,
 };
 
 const toolOperations = {

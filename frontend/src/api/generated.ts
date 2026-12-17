@@ -121,6 +121,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tools/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get local CLI update source and registry settings. */
+        get: operations["getToolSettings"];
+        /** Update local CLI update source and registry settings. */
+        put: operations["updateToolSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tools/{toolId}/actions/{action}": {
         parameters: {
             query?: never;
@@ -334,6 +352,23 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/skills/{skillId}/source": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update source provenance or custom group for a managed Skill. */
+        patch: operations["updateSkillSource"];
         trace?: never;
     };
     "/skills/scan": {
@@ -781,7 +816,7 @@ export interface components {
             cwd: components["schemas"]["AbsolutePath"];
         };
         /** @enum {string} */
-        HarnessKind: "codex" | "claude_code" | "cursor" | "opencode" | "openclaw";
+        HarnessKind: "codex" | "claude_code" | "cursor" | "opencode" | "openclaw" | "antigravity";
         /** @enum {string} */
         SkillScope: "user" | "repo" | "admin" | "system";
         /**
@@ -829,9 +864,20 @@ export interface components {
             repositoryUrl?: string;
         };
         /** @enum {string} */
-        SkillProvenanceKind: "github" | "git" | "plugin" | "local_unknown";
+        SkillProvenanceKind: "github" | "git" | "plugin" | "local_custom" | "local_unknown";
         /** @enum {string} */
-        SkillEvidenceKind: "skill_metadata" | "git_remote" | "plugin_manifest" | "manager_metadata" | "skill_king_manifest";
+        SkillEvidenceKind: "skill_metadata" | "git_remote" | "plugin_manifest" | "manager_metadata" | "skill_king_manifest" | "catalog_match" | "user_bound";
+        /** @enum {string} */
+        SkillSourceUpdateMode: "github" | "local_custom" | "group_only";
+        SkillSourceUpdateRequest: {
+            mode: components["schemas"]["SkillSourceUpdateMode"];
+            /** @description GitHub repository URL or owner/repo shorthand (required when mode is github). */
+            repositoryUrl?: string;
+            /** @description Optional repository-relative Skill directory path. */
+            sourcePath?: string;
+            /** @description Optional user-defined custom group name. Pass an empty string to clear. */
+            customGroup?: string;
+        };
         SkillProvenance: {
             kind: components["schemas"]["SkillProvenanceKind"];
             repositoryId?: string;
@@ -867,6 +913,8 @@ export interface components {
             baseContentHash?: string;
             upstreamRevision?: string;
             provenance?: components["schemas"]["SkillProvenance"];
+            /** @description Optional user-defined custom group label for organizing Skills. */
+            customGroup?: string;
             bindings: components["schemas"]["SkillBinding"][];
         };
         SkillDocument: {
@@ -1142,7 +1190,7 @@ export interface components {
             nextCursor?: string;
         };
         /** @enum {string} */
-        ToolId: "codex" | "claude_code" | "cursor";
+        ToolId: "codex" | "claude_code" | "cursor" | "antigravity" | "opencode" | "openclaw" | "gemini_cli" | "qwen_code" | "windsurf" | "vscode" | "trae" | "kiro";
         /** @enum {string} */
         ClientInstallationKind: "cli" | "desktop_app";
         ClientInstallation: {
@@ -1177,6 +1225,8 @@ export interface components {
         ToolInstallScope: "user" | "system" | "unknown";
         /** @enum {string} */
         ToolAction: "install" | "update" | "repair" | "uninstall";
+        /** @enum {string} */
+        ToolRegistryMode: "official" | "system" | "custom";
         /** @enum {string} */
         ToolOperationStatus: "queued" | "running" | "awaiting_authorization" | "verifying" | "succeeded" | "failed" | "cancelled";
         ToolDefinition: {
@@ -1215,6 +1265,7 @@ export interface components {
             latestVersion?: string;
             executablePath?: string;
             resolvedExecutablePath?: string;
+            alternatePaths?: string[];
             installChannel: components["schemas"]["ToolInstallChannel"];
             installScope: components["schemas"]["ToolInstallScope"];
             assetCounts: components["schemas"]["ToolAssetCounts"];
@@ -1236,6 +1287,21 @@ export interface components {
         ToolActionRequest: {
             version: string;
             channel: components["schemas"]["ToolInstallChannel"];
+            /** @default false */
+            forceOfficialRegistry: boolean;
+        };
+        ToolSettingsResponse: {
+            npmRegistryMode: components["schemas"]["ToolRegistryMode"];
+            customNpmRegistry?: string;
+            fallbackToOfficial: boolean;
+            effectiveNpmRegistry: string;
+            systemNpmRegistry?: string;
+            officialNpmRegistry: string;
+        };
+        ToolSettingsUpdateRequest: {
+            npmRegistryMode: components["schemas"]["ToolRegistryMode"];
+            customNpmRegistry?: string;
+            fallbackToOfficial: boolean;
         };
         ToolActionAccepted: {
             operationId: string;
@@ -1441,6 +1507,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ToolListResponse"];
+                };
+            };
+        };
+    };
+    getToolSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Tool update source settings. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ToolSettingsResponse"];
+                };
+            };
+        };
+    };
+    updateToolSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ToolSettingsUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated tool update source settings. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ToolSettingsResponse"];
+                };
+            };
+            /** @description Invalid tool settings request. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -1896,6 +2015,68 @@ export interface operations {
                 };
             };
             /** @description Skill details could not be loaded. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateSkillSource: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                skillId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SkillSourceUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated Skill details. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillDetail"];
+                };
+            };
+            /** @description Invalid source update request. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Skill was not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Skill is not managed by Skill King yet. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Skill source update failed. */
             500: {
                 headers: {
                     [name: string]: unknown;
