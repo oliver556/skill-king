@@ -7,6 +7,45 @@ import (
 	"time"
 )
 
+// Defines values for AppLocale.
+const (
+	AppLocaleEn   AppLocale = "en"
+	AppLocaleZhCN AppLocale = "zh-CN"
+)
+
+// Valid indicates whether the value is a known member of the AppLocale enum.
+func (e AppLocale) Valid() bool {
+	switch e {
+	case AppLocaleEn:
+		return true
+	case AppLocaleZhCN:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AppTheme.
+const (
+	AppThemeDark   AppTheme = "dark"
+	AppThemeLight  AppTheme = "light"
+	AppThemeSystem AppTheme = "system"
+)
+
+// Valid indicates whether the value is a known member of the AppTheme enum.
+func (e AppTheme) Valid() bool {
+	switch e {
+	case AppThemeDark:
+		return true
+	case AppThemeLight:
+		return true
+	case AppThemeSystem:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ClientInstallationKind.
 const (
 	ClientInstallationCLI        ClientInstallationKind = "cli"
@@ -19,6 +58,54 @@ func (e ClientInstallationKind) Valid() bool {
 	case ClientInstallationCLI:
 		return true
 	case ClientInstallationDesktopApp:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for DoctorStatus.
+const (
+	DoctorStatusError   DoctorStatus = "error"
+	DoctorStatusHealthy DoctorStatus = "healthy"
+	DoctorStatusWarning DoctorStatus = "warning"
+)
+
+// Valid indicates whether the value is a known member of the DoctorStatus enum.
+func (e DoctorStatus) Valid() bool {
+	switch e {
+	case DoctorStatusError:
+		return true
+	case DoctorStatusHealthy:
+		return true
+	case DoctorStatusWarning:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for HarnessDoctorStatus.
+const (
+	HarnessDoctorStatusDisabled     HarnessDoctorStatus = "disabled"
+	HarnessDoctorStatusError        HarnessDoctorStatus = "error"
+	HarnessDoctorStatusHealthy      HarnessDoctorStatus = "healthy"
+	HarnessDoctorStatusNotInstalled HarnessDoctorStatus = "not_installed"
+	HarnessDoctorStatusWarning      HarnessDoctorStatus = "warning"
+)
+
+// Valid indicates whether the value is a known member of the HarnessDoctorStatus enum.
+func (e HarnessDoctorStatus) Valid() bool {
+	switch e {
+	case HarnessDoctorStatusDisabled:
+		return true
+	case HarnessDoctorStatusError:
+		return true
+	case HarnessDoctorStatusHealthy:
+		return true
+	case HarnessDoctorStatusNotInstalled:
+		return true
+	case HarnessDoctorStatusWarning:
 		return true
 	default:
 		return false
@@ -862,6 +949,24 @@ func (e SkillWorkflowState) Valid() bool {
 	}
 }
 
+// Defines values for StorageKind.
+const (
+	StorageKindDirectory StorageKind = "directory"
+	StorageKindFile      StorageKind = "file"
+)
+
+// Valid indicates whether the value is a known member of the StorageKind enum.
+func (e StorageKind) Valid() bool {
+	switch e {
+	case StorageKindDirectory:
+		return true
+	case StorageKindFile:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ToolAction.
 const (
 	ToolActionInstall   ToolAction = "install"
@@ -1258,6 +1363,30 @@ func (e ListSkillsParamsView) Valid() bool {
 // AbsolutePath Absolute filesystem path resolved and returned by the backend.
 type AbsolutePath = string
 
+// AppLocale defines model for AppLocale.
+type AppLocale string
+
+// AppSettingsResponse defines model for AppSettingsResponse.
+type AppSettingsResponse struct {
+	Backup    BackupPolicy          `json:"backup"`
+	General   GeneralSettings       `json:"general"`
+	Harnesses []HarnessSetting      `json:"harnesses"`
+	Storage   StoragePaths          `json:"storage"`
+	Tools     *ToolSettingsResponse `json:"tools,omitempty"`
+	UpdatedAt *time.Time            `json:"updatedAt,omitempty"`
+}
+
+// AppSettingsUpdateRequest defines model for AppSettingsUpdateRequest.
+type AppSettingsUpdateRequest struct {
+	Backup    *BackupPolicyPatch         `json:"backup,omitempty"`
+	General   *GeneralSettingsPatch      `json:"general,omitempty"`
+	Harnesses *[]HarnessSettingPatch     `json:"harnesses,omitempty"`
+	Tools     *ToolSettingsUpdateRequest `json:"tools,omitempty"`
+}
+
+// AppTheme defines model for AppTheme.
+type AppTheme string
+
 // ApplicationLogEntry defines model for ApplicationLogEntry.
 type ApplicationLogEntry struct {
 	Level     string    `json:"level"`
@@ -1276,6 +1405,22 @@ type AssetSummary struct {
 	InUse       int `json:"inUse"`
 	NeedsReview int `json:"needsReview"`
 	Total       int `json:"total"`
+}
+
+// BackupPolicy defines model for BackupPolicy.
+type BackupPolicy struct {
+	AutoBackup         bool `json:"autoBackup"`
+	ConfirmBeforeApply bool `json:"confirmBeforeApply"`
+	MaxBackups         int  `json:"maxBackups"`
+	RetentionDays      int  `json:"retentionDays"`
+}
+
+// BackupPolicyPatch defines model for BackupPolicyPatch.
+type BackupPolicyPatch struct {
+	AutoBackup         *bool `json:"autoBackup,omitempty"`
+	ConfirmBeforeApply *bool `json:"confirmBeforeApply,omitempty"`
+	MaxBackups         *int  `json:"maxBackups,omitempty"`
+	RetentionDays      *int  `json:"retentionDays,omitempty"`
 }
 
 // ClientInstallation defines model for ClientInstallation.
@@ -1302,6 +1447,47 @@ type ClientSnapshot struct {
 	Name          string               `json:"name"`
 }
 
+// DoctorPlatformInfo defines model for DoctorPlatformInfo.
+type DoctorPlatformInfo struct {
+	Arch string `json:"arch"`
+	Os   string `json:"os"`
+}
+
+// DoctorReport defines model for DoctorReport.
+type DoctorReport struct {
+	CheckedAt       time.Time           `json:"checkedAt"`
+	Harnesses       []HarnessDiagnostic `json:"harnesses"`
+	Platform        DoctorPlatformInfo  `json:"platform"`
+	SanitizedReport string              `json:"sanitizedReport"`
+	Service         DoctorServiceInfo   `json:"service"`
+	Storage         []StorageDiagnostic `json:"storage"`
+	Summary         DoctorSummary       `json:"summary"`
+	Version         string              `json:"version"`
+}
+
+// DoctorServiceInfo defines model for DoctorServiceInfo.
+type DoctorServiceInfo struct {
+	ApiRevision int    `json:"apiRevision"`
+	Name        string `json:"name"`
+	Pid         int    `json:"pid"`
+	Status      string `json:"status"`
+	Version     string `json:"version"`
+}
+
+// DoctorStatus defines model for DoctorStatus.
+type DoctorStatus string
+
+// DoctorSummary defines model for DoctorSummary.
+type DoctorSummary struct {
+	Disabled      int          `json:"disabled"`
+	Errors        int          `json:"errors"`
+	Healthy       int          `json:"healthy"`
+	NotInstalled  int          `json:"notInstalled"`
+	OverallStatus DoctorStatus `json:"overallStatus"`
+	Total         int          `json:"total"`
+	Warnings      int          `json:"warnings"`
+}
+
 // ErrorResponse defines model for ErrorResponse.
 type ErrorResponse struct {
 	Error struct {
@@ -1311,8 +1497,64 @@ type ErrorResponse struct {
 	} `json:"error"`
 }
 
+// GeneralSettings defines model for GeneralSettings.
+type GeneralSettings struct {
+	AutoCheckUpdates          bool      `json:"autoCheckUpdates"`
+	Locale                    AppLocale `json:"locale"`
+	OnboardingDoctorCompleted bool      `json:"onboardingDoctorCompleted"`
+	OpenBrowserOnStart        bool      `json:"openBrowserOnStart"`
+	ScanOnStartup             bool      `json:"scanOnStartup"`
+	Theme                     AppTheme  `json:"theme"`
+}
+
+// GeneralSettingsPatch defines model for GeneralSettingsPatch.
+type GeneralSettingsPatch struct {
+	AutoCheckUpdates          *bool      `json:"autoCheckUpdates,omitempty"`
+	Locale                    *AppLocale `json:"locale,omitempty"`
+	OnboardingDoctorCompleted *bool      `json:"onboardingDoctorCompleted,omitempty"`
+	OpenBrowserOnStart        *bool      `json:"openBrowserOnStart,omitempty"`
+	ScanOnStartup             *bool      `json:"scanOnStartup,omitempty"`
+	Theme                     *AppTheme  `json:"theme,omitempty"`
+}
+
+// HarnessDiagnostic defines model for HarnessDiagnostic.
+type HarnessDiagnostic struct {
+	AssetPath       string              `json:"assetPath"`
+	ConfigPath      string              `json:"configPath"`
+	Enabled         bool                `json:"enabled"`
+	Exists          bool                `json:"exists"`
+	Id              HarnessKind         `json:"id"`
+	Installed       bool                `json:"installed"`
+	Label           string              `json:"label"`
+	Message         string              `json:"message"`
+	Readable        bool                `json:"readable"`
+	Remediation     *string             `json:"remediation,omitempty"`
+	Status          HarnessDoctorStatus `json:"status"`
+	UsingCustomPath bool                `json:"usingCustomPath"`
+	Writable        bool                `json:"writable"`
+}
+
+// HarnessDoctorStatus defines model for HarnessDoctorStatus.
+type HarnessDoctorStatus string
+
 // HarnessKind defines model for HarnessKind.
 type HarnessKind string
+
+// HarnessSetting defines model for HarnessSetting.
+type HarnessSetting struct {
+	CustomPath  *string     `json:"customPath,omitempty"`
+	DefaultPath string      `json:"defaultPath"`
+	Enabled     bool        `json:"enabled"`
+	Id          HarnessKind `json:"id"`
+	Label       string      `json:"label"`
+}
+
+// HarnessSettingPatch defines model for HarnessSettingPatch.
+type HarnessSettingPatch struct {
+	CustomPath *string     `json:"customPath,omitempty"`
+	Enabled    *bool       `json:"enabled,omitempty"`
+	Id         HarnessKind `json:"id"`
+}
 
 // HarnessStatus defines model for HarnessStatus.
 type HarnessStatus struct {
@@ -2043,6 +2285,37 @@ type SkillUpstreamState string
 // SkillWorkflowState defines model for SkillWorkflowState.
 type SkillWorkflowState string
 
+// StorageDiagnostic defines model for StorageDiagnostic.
+type StorageDiagnostic struct {
+	Exists      bool         `json:"exists"`
+	Id          string       `json:"id"`
+	Kind        StorageKind  `json:"kind"`
+	Label       string       `json:"label"`
+	Message     string       `json:"message"`
+	Path        string       `json:"path"`
+	Readable    bool         `json:"readable"`
+	Remediation *string      `json:"remediation,omitempty"`
+	Status      DoctorStatus `json:"status"`
+	Writable    bool         `json:"writable"`
+}
+
+// StorageKind defines model for StorageKind.
+type StorageKind string
+
+// StoragePaths defines model for StoragePaths.
+type StoragePaths struct {
+	BackupDir              string `json:"backupDir"`
+	DataDir                string `json:"dataDir"`
+	DatabaseFile           string `json:"databaseFile"`
+	LogFile                string `json:"logFile"`
+	ManifestDir            string `json:"manifestDir"`
+	MarketplaceCacheDir    string `json:"marketplaceCacheDir"`
+	PluginInstallationsDir string `json:"pluginInstallationsDir"`
+	PluginPackagesDir      string `json:"pluginPackagesDir"`
+	SettingsFile           string `json:"settingsFile"`
+	SharedSkillsDir        string `json:"sharedSkillsDir"`
+}
+
 // ToolAction defines model for ToolAction.
 type ToolAction string
 
@@ -2274,6 +2547,9 @@ type CreateMarketplaceSkillInstallPlanJSONRequestBody = MarketplaceInstallPlanRe
 
 // CreatePluginPlanJSONRequestBody defines body for CreatePluginPlan for application/json ContentType.
 type CreatePluginPlanJSONRequestBody = PluginPlanRequest
+
+// UpdateSettingsJSONRequestBody defines body for UpdateSettings for application/json ContentType.
+type UpdateSettingsJSONRequestBody = AppSettingsUpdateRequest
 
 // ScanSkillsJSONRequestBody defines body for ScanSkills for application/json ContentType.
 type ScanSkillsJSONRequestBody = SkillScanRequest

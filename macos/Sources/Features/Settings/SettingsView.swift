@@ -18,6 +18,15 @@ struct SettingsSidebarView: View {
         }
     }
 
+    private var doctorIssueCount: Int {
+        guard let summary = store.doctorReport?.summary else { return 0 }
+        return summary.errors + summary.warnings
+    }
+
+    private var doctorHasErrors: Bool {
+        (store.doctorReport?.summary.errors ?? 0) > 0
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Button {
@@ -92,7 +101,9 @@ struct SettingsSidebarView: View {
                 ForEach(items) { item in
                     SettingsSidebarRow(
                         section: item,
-                        isSelected: store.selectedSettingsSection == item
+                        isSelected: store.selectedSettingsSection == item,
+                        badgeCount: item == .doctor ? doctorIssueCount : 0,
+                        badgeColor: doctorHasErrors ? .red : .orange
                     ) {
                         store.selectedSettingsSection = item
                     }
@@ -105,6 +116,8 @@ struct SettingsSidebarView: View {
 private struct SettingsSidebarRow: View {
     let section: SettingsSection
     let isSelected: Bool
+    var badgeCount: Int = 0
+    var badgeColor: Color = .orange
     let action: () -> Void
     @State private var hovered = false
 
@@ -119,6 +132,14 @@ private struct SettingsSidebarRow: View {
                     .font(.system(size: 13.5, weight: isSelected ? .semibold : .regular))
                     .foregroundStyle(isSelected ? Color.primary : Color.secondary)
                 Spacer()
+                if badgeCount > 0 {
+                    Text("\(badgeCount)")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(badgeColor)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(badgeColor.opacity(0.14), in: Capsule())
+                }
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 7.5)
@@ -179,13 +200,18 @@ struct SettingsDetailCanvasView: View {
 
                     switch store.selectedSettingsSection {
                     case .general:
-                        generalSection
+                        GeneralSettingsSectionView(store: store)
                     case .shortcuts:
                         shortcutsSection
                     case .toolSources:
-                        toolSourcesSection
+                        VStack(alignment: .leading, spacing: 26) {
+                            ToolRegistrySettingsCards(store: store)
+                            HarnessSettingsSectionView(store: store)
+                        }
+                    case .doctor:
+                        DoctorSettingsSectionView(store: store)
                     case .storage:
-                        storageSection
+                        StorageSettingsSectionView(store: store)
                     case .engine:
                         engineSection
                     case .about:
@@ -200,44 +226,10 @@ struct SettingsDetailCanvasView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear {
-            Task { await store.loadToolSettings() }
-        }
-    }
-
-    private var generalSection: some View {
-        VStack(alignment: .leading, spacing: 22) {
-            SettingsCardGroup(title: "语言与显示") {
-                SettingsItemRow(
-                    icon: "globe",
-                    title: "界面语言 / Language",
-                    subtitle: "即时切换 Skill King 桌面端的界面显示语言"
-                ) {
-                    Picker("", selection: $store.locale) {
-                        ForEach(AppLocale.allCases) { loc in
-                            Text(loc.fullLabel).tag(loc)
-                        }
-                    }
-                    .labelsHidden()
-                    .frame(width: 150)
-                }
-            }
-
-            SettingsCardGroup(title: "安全与更新策略") {
-                SettingsItemRow(
-                    icon: "checkmark.shield",
-                    title: "写入前自动备份",
-                    subtitle: "每次修改 Harness 配置文件或 Skill 绑定前自动留存快照，支持操作日志追溯"
-                ) {
-                    StatusTag(text: "强制开启", color: .green)
-                }
-                Divider().opacity(0.45)
-                SettingsItemRow(
-                    icon: "arrow.triangle.2.circlepath",
-                    title: "资产版本更新方式",
-                    subtitle: "检测到上游或工具新版本时仅高亮提示，由你确认后手动应用，避免静默覆盖"
-                ) {
-                    StatusTag(text: "手动确认", color: .secondary)
-                }
+            Task {
+                await store.loadAppSettings()
+                await store.loadToolSettings()
+                await store.loadDoctor()
             }
         }
     }
@@ -248,7 +240,7 @@ struct SettingsDetailCanvasView: View {
             Divider().opacity(0.45)
             shortcutRow(icon: "arrow.clockwise", title: "重新扫描本机全部资产", subtitle: "刷新本机 AI 工具、Skill、Plugin、MCP 与规则状态", keys: "⌘R")
             Divider().opacity(0.45)
-            shortcutRow(icon: "gearshape", title: "打开设置", subtitle: "进入应用内设置中心", keys: "⌘,")
+            shortcutRow(icon: "gearshape", title: "打开设置", subtitle: "进入应用内全屏设置工作区", keys: "⌘,")
             Divider().opacity(0.45)
             shortcutRow(icon: "escape", title: "返回 / 关闭弹窗", subtitle: "退出设置页或关闭当前抽屉与弹窗", keys: "ESC")
         }
@@ -263,67 +255,6 @@ struct SettingsDetailCanvasView: View {
                 .padding(.vertical, 4)
                 .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
                 .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.primary.opacity(0.12), lineWidth: 1))
-        }
-    }
-
-    private var toolSourcesSection: some View {
-        ToolRegistrySettingsCards(store: store)
-    }
-
-    private var storageSection: some View {
-        SettingsCardGroup(title: "本地规范源目录") {
-            storagePathRow(
-                icon: "folder",
-                title: "共享库存路径",
-                subtitle: "存放 Skill、MCP、Rules 与 Prompt 的唯一规范源",
-                path: "~/Library/Application Support/skill-king/shared"
-            )
-            Divider().opacity(0.45)
-            storagePathRow(
-                icon: "shippingbox",
-                title: "Plugin 安装包目录",
-                subtitle: "缓存与登记受管 Plugin Package 数据",
-                path: "~/Library/Application Support/skill-king/plugins/packages"
-            )
-            Divider().opacity(0.45)
-            storagePathRow(
-                icon: "list.bullet.rectangle",
-                title: "Plugin 归属登记",
-                subtitle: "记录各 Harness 已安装 Plugin 与组件所有权",
-                path: "~/Library/Application Support/skill-king/plugins/installations"
-            )
-            Divider().opacity(0.45)
-            storagePathRow(
-                icon: "clock.arrow.circlepath",
-                title: "自动备份目录",
-                subtitle: "保存写入前的配置备份与快照文件",
-                path: "~/Library/Application Support/skill-king/backups"
-            )
-        }
-    }
-
-    private func storagePathRow(icon: String, title: String, subtitle: String, path: String) -> some View {
-        SettingsItemRow(icon: icon, title: title, subtitle: path, monoSubtitle: true) {
-            HStack(spacing: 6) {
-                Button("复制") {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(path, forType: .string)
-                    store.notify("已复制路径：\(path)")
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                Button("打开") {
-                    let expanded = (path as NSString).expandingTildeInPath
-                    let url = URL(fileURLWithPath: expanded)
-                    if FileManager.default.fileExists(atPath: expanded) {
-                        NSWorkspace.shared.activateFileViewerSelecting([url])
-                    } else {
-                        store.notify("目录尚未创建：\(path)")
-                    }
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-            }
         }
     }
 
@@ -345,7 +276,7 @@ struct SettingsDetailCanvasView: View {
                     SettingsItemRow(
                         icon: "tag",
                         title: "Core 版本与协议",
-                        subtitle: "Version \(health.version) · API Revision \(health.apiRevision ?? 0)"
+                        subtitle: "Version \(health.version) · API Revision \(health.apiRevision ?? 3)"
                     ) {
                         Text("Bearer Auth")
                             .font(SKFont.mono)
@@ -379,15 +310,25 @@ struct SettingsDetailCanvasView: View {
     }
 
     private var aboutSection: some View {
-        SettingsCardGroup(title: "Skill King 桌面端") {
-            SettingsItemRow(
-                icon: "sparkles",
-                title: "Skill King",
-                subtitle: "统一的本机 AI CLI / IDE 工具与 Skills、MCP、Rules、Hooks、Plugin 治理工作台"
-            ) {
-                Text(store.health?.version ?? "0.1.0")
-                    .font(SKFont.mono)
-                    .foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 22) {
+            SettingsCardGroup(title: "Skill King 桌面端") {
+                SettingsItemRow(
+                    icon: "sparkles",
+                    title: "Skill King",
+                    subtitle: "统一的本机 AI CLI / IDE 工具与 Skills、MCP、Rules、Hooks、Plugin 治理工作台"
+                ) {
+                    Text(store.health?.version ?? store.doctorReport?.version ?? "0.1.0")
+                        .font(SKFont.mono)
+                        .foregroundStyle(.secondary)
+                }
+                Divider().opacity(0.45)
+                SettingsItemRow(
+                    icon: "desktopcomputer",
+                    title: "运行平台与架构",
+                    subtitle: store.doctorReport.map { "\($0.platform.os)/\($0.platform.arch) · API v\($0.service.apiRevision)" } ?? "macOS · API v\(store.health?.apiRevision ?? 3)"
+                ) {
+                    StatusTag(text: engineConnected ? "服务健康" : "未连接", color: engineConnected ? .green : .orange)
+                }
             }
         }
     }
@@ -403,6 +344,575 @@ struct SettingsDetailCanvasView: View {
         case .starting: return "启动中…"
         case .connected(let port, _): return "已连接 127.0.0.1:\(port)（Bearer Token 鉴权）"
         case .failed(let err): return "连接失败：\(err)"
+        }
+    }
+}
+
+// MARK: - General Settings Section
+
+private struct GeneralSettingsSectionView: View {
+    @Bindable var store: AppStore
+    @State private var localeRaw: String = "zh-CN"
+    @State private var theme: String = "system"
+    @State private var autoCheckUpdates: Bool = true
+    @State private var scanOnStartup: Bool = true
+    @State private var openBrowserOnStart: Bool = true
+    @State private var saving: Bool = false
+    @State private var synced: Bool = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 22) {
+            SettingsCardGroup(title: "语言与外观") {
+                SettingsItemRow(
+                    icon: "globe",
+                    title: "界面语言 / Language",
+                    subtitle: "切换 Skill King 显示语言并持久化到本地配置"
+                ) {
+                    Picker("", selection: $localeRaw) {
+                        Text("中文 (简体)").tag("zh-CN")
+                        Text("English").tag("en")
+                    }
+                    .labelsHidden()
+                    .frame(width: 150)
+                }
+                Divider().opacity(0.45)
+                SettingsItemRow(
+                    icon: "paintbrush",
+                    title: "外观偏好",
+                    subtitle: "选择浅色、深色或跟随 macOS 系统外观"
+                ) {
+                    Picker("", selection: $theme) {
+                        Text("跟随系统").tag("system")
+                        Text("浅色").tag("light")
+                        Text("深色").tag("dark")
+                    }
+                    .labelsHidden()
+                    .frame(width: 150)
+                }
+            }
+
+            SettingsCardGroup(title: "启动与扫描行为") {
+                SettingsItemRow(
+                    icon: "arrow.triangle.2.circlepath",
+                    title: "自动检查新版本提示",
+                    subtitle: "检测到上游或工具新版本时仅提示，由你确认后手动应用"
+                ) {
+                    Toggle("", isOn: $autoCheckUpdates)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                }
+                Divider().opacity(0.45)
+                SettingsItemRow(
+                    icon: "magnifyingglass.circle",
+                    title: "启动时自动扫描本机资产",
+                    subtitle: "启动 Skill King 时自动检测 AI 工具与扩展资产状态"
+                ) {
+                    Toggle("", isOn: $scanOnStartup)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                }
+                Divider().opacity(0.45)
+                SettingsItemRow(
+                    icon: "safari",
+                    title: "CLI 启动后自动打开浏览器",
+                    subtitle: "终端运行 skill-king start 时自动打开本地 Web 界面"
+                ) {
+                    Toggle("", isOn: $openBrowserOnStart)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                }
+            }
+
+            HStack {
+                if let err = store.settingsError {
+                    Text(err)
+                        .font(.system(size: 12))
+                        .foregroundStyle(.red)
+                }
+                Spacer()
+                Button(saving ? "保存中…" : "保存通用设置") {
+                    Task {
+                        saving = true
+                        _ = await store.saveAppSettings(
+                            AppSettingsUpdateBody(
+                                general: GeneralSettingsPatchBody(
+                                    locale: localeRaw,
+                                    theme: theme,
+                                    autoCheckUpdates: autoCheckUpdates,
+                                    openBrowserOnStart: openBrowserOnStart,
+                                    scanOnStartup: scanOnStartup
+                                )
+                            )
+                        )
+                        saving = false
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(saving)
+            }
+        }
+        .onAppear { sync(force: true) }
+        .onChange(of: store.appSettings) { _, _ in sync(force: false) }
+    }
+
+    private func sync(force: Bool) {
+        if let general = store.appSettings?.general {
+            if force || !synced {
+                localeRaw = general.locale
+                theme = general.theme
+                autoCheckUpdates = general.autoCheckUpdates
+                scanOnStartup = general.scanOnStartup
+                openBrowserOnStart = general.openBrowserOnStart
+                synced = true
+            }
+        } else if force {
+            localeRaw = store.locale.rawValue
+        }
+    }
+}
+
+// MARK: - Harness Settings Section
+
+private struct HarnessSettingsSectionView: View {
+    @Bindable var store: AppStore
+
+    struct RowState: Identifiable {
+        let id: String
+        let label: String
+        let defaultPath: String
+        var enabled: Bool
+        var customPath: String
+    }
+
+    @State private var rows: [RowState] = []
+    @State private var saving: Bool = false
+    @State private var initialized: Bool = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            SettingsCardGroup(title: "6 大 AI Harness 开关与路径覆盖") {
+                if rows.isEmpty {
+                    SettingsItemRow(
+                        icon: "wrench.and.screwdriver",
+                        title: "正在加载 Harness 配置…",
+                        subtitle: "等待本地 Go Core 返回 Harness 列表"
+                    ) {
+                        ProgressView().controlSize(.small)
+                    }
+                } else {
+                    ForEach(Array(rows.indices), id: \.self) { index in
+                        if index > 0 {
+                            Divider().opacity(0.45)
+                        }
+                        VStack(alignment: .leading, spacing: 10) {
+                            SettingsItemRow(
+                                icon: "wrench.and.screwdriver",
+                                title: rows[index].label,
+                                subtitle: rows[index].defaultPath,
+                                monoSubtitle: true
+                            ) {
+                                Toggle("", isOn: $rows[index].enabled)
+                                    .labelsHidden()
+                                    .toggleStyle(.switch)
+                            }
+                            HStack(spacing: 8) {
+                                Text("自定义路径")
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(.secondary)
+                                    .frame(width: 68, alignment: .leading)
+                                TextField("留空使用默认路径", text: $rows[index].customPath)
+                                    .textFieldStyle(.roundedBorder)
+                                    .font(.system(size: 12, design: .monospaced))
+                                if !rows[index].customPath.isEmpty {
+                                    Button("恢复默认") {
+                                        rows[index].customPath = ""
+                                    }
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.small)
+                                }
+                            }
+                            .padding(.horizontal, 16)
+                            .padding(.bottom, 12)
+                        }
+                    }
+                }
+            }
+
+            HStack {
+                if let err = store.settingsError {
+                    Text(err)
+                        .font(.system(size: 12))
+                        .foregroundStyle(.red)
+                } else {
+                    Text("自定义目录在保存前会自动校验存在性与读取权限。")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button(saving ? "保存中…" : "保存 Harness 设置") {
+                    Task {
+                        saving = true
+                        let patches = rows.map {
+                            HarnessSettingPatchBody(
+                                id: $0.id,
+                                enabled: $0.enabled,
+                                customPath: $0.customPath.trimmingCharacters(in: .whitespacesAndNewlines)
+                            )
+                        }
+                        _ = await store.saveAppSettings(AppSettingsUpdateBody(harnesses: patches))
+                        saving = false
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(saving || rows.isEmpty)
+            }
+        }
+        .onAppear { sync(force: true) }
+        .onChange(of: store.appSettings) { _, _ in sync(force: false) }
+    }
+
+    private func sync(force: Bool) {
+        guard let harnesses = store.appSettings?.harnesses else { return }
+        if force || !initialized {
+            rows = harnesses.map {
+                RowState(
+                    id: $0.id,
+                    label: $0.label,
+                    defaultPath: $0.defaultPath,
+                    enabled: $0.enabled,
+                    customPath: $0.customPath ?? ""
+                )
+            }
+            initialized = true
+        }
+    }
+}
+
+// MARK: - Environment Doctor Section
+
+private struct DoctorSettingsSectionView: View {
+    @Bindable var store: AppStore
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 22) {
+            HStack {
+                if let report = store.doctorReport {
+                    Text("最近检测：\(report.checkedAt)")
+                        .font(.system(size: 12, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                } else {
+                    Text("点击「重新检测」检查本机 Harness 与存储目录权限")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                if let text = store.doctorReport?.sanitizedReport, !text.isEmpty {
+                    Button("复制脱敏报告") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(text, forType: .string)
+                        store.notify("已复制脱敏环境诊断报告")
+                    }
+                    .buttonStyle(.bordered)
+                }
+                Button(store.isRunningDoctor ? "检测中…" : "重新检测") {
+                    Task { await store.runDoctor() }
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(store.isRunningDoctor)
+            }
+
+            if let err = store.doctorError {
+                Text("诊断失败：\(err)")
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(.red)
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.red.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+            }
+
+            if let report = store.doctorReport {
+                SettingsCardGroup(title: "环境健康摘要") {
+                    SettingsItemRow(
+                        icon: "stethoscope",
+                        title: "总体状态 · Skill King \(report.version)",
+                        subtitle: "\(report.platform.os)/\(report.platform.arch) · 服务 \(report.service.status) (API v\(report.service.apiRevision))"
+                    ) {
+                        HStack(spacing: 8) {
+                            StatusTag(text: "健康 \(report.summary.healthy)", color: .green)
+                            StatusTag(text: "警告 \(report.summary.warnings)", color: report.summary.warnings > 0 ? .orange : .secondary)
+                            StatusTag(text: "异常 \(report.summary.errors)", color: report.summary.errors > 0 ? .red : .secondary)
+                        }
+                    }
+                }
+
+                SettingsCardGroup(title: "6 大 AI Harness 路径与读写权限") {
+                    ForEach(Array(report.harnesses.enumerated()), id: \.element.id) { index, item in
+                        if index > 0 {
+                            Divider().opacity(0.45)
+                        }
+                        VStack(alignment: .leading, spacing: 6) {
+                            SettingsItemRow(
+                                icon: harnessIcon(for: item.status),
+                                title: item.label + (item.usingCustomPath ? "（自定义路径）" : ""),
+                                subtitle: item.assetPath,
+                                monoSubtitle: true
+                            ) {
+                                HStack(spacing: 6) {
+                                    StatusTag(
+                                        text: permissionText(exists: item.exists, readable: item.readable, writable: item.writable),
+                                        color: permissionColor(exists: item.exists, readable: item.readable, writable: item.writable)
+                                    )
+                                    StatusTag(text: harnessStatusText(item.status), color: statusColor(item.status))
+                                }
+                            }
+                            if let remediation = item.remediation, !remediation.isEmpty,
+                               item.status == "error" || item.status == "warning" {
+                                Text("修复建议：\(remediation)")
+                                    .font(.system(size: 12, design: .monospaced))
+                                    .foregroundStyle(item.status == "error" ? Color.red : Color.orange)
+                                    .textSelection(.enabled)
+                                    .padding(.horizontal, 16)
+                                    .padding(.bottom, 12)
+                            }
+                        }
+                    }
+                }
+
+                SettingsCardGroup(title: "本地存储与数据库健康") {
+                    ForEach(Array(report.storage.enumerated()), id: \.element.id) { index, item in
+                        if index > 0 {
+                            Divider().opacity(0.45)
+                        }
+                        VStack(alignment: .leading, spacing: 6) {
+                            SettingsItemRow(
+                                icon: item.kind == "file" ? "cylinder.split.1x2" : "folder",
+                                title: item.label,
+                                subtitle: item.path,
+                                monoSubtitle: true
+                            ) {
+                                HStack(spacing: 6) {
+                                    StatusTag(
+                                        text: permissionText(exists: item.exists, readable: item.readable, writable: item.writable),
+                                        color: permissionColor(exists: item.exists, readable: item.readable, writable: item.writable)
+                                    )
+                                    StatusTag(text: harnessStatusText(item.status), color: statusColor(item.status))
+                                }
+                            }
+                            if let remediation = item.remediation, !remediation.isEmpty, item.status != "healthy" {
+                                Text("修复建议：\(remediation)")
+                                    .font(.system(size: 12, design: .monospaced))
+                                    .foregroundStyle(item.status == "error" ? Color.red : Color.orange)
+                                    .textSelection(.enabled)
+                                    .padding(.horizontal, 16)
+                                    .padding(.bottom, 12)
+                            }
+                        }
+                    }
+                }
+            } else if store.isRunningDoctor {
+                HStack(spacing: 10) {
+                    ProgressView().controlSize(.small)
+                    Text("正在执行本机环境诊断…")
+                        .font(.system(size: 13))
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.vertical, 12)
+            }
+        }
+    }
+
+    private func harnessIcon(for status: String) -> String {
+        switch status {
+        case "healthy": return "checkmark.circle"
+        case "warning": return "exclamationmark.triangle"
+        case "error": return "xmark.octagon"
+        default: return "circle.dashed"
+        }
+    }
+
+    private func statusColor(_ status: String) -> Color {
+        switch status {
+        case "healthy": return .green
+        case "warning": return .orange
+        case "error": return .red
+        default: return .secondary
+        }
+    }
+
+    private func harnessStatusText(_ status: String) -> String {
+        switch status {
+        case "healthy": return "健康"
+        case "warning": return "警告"
+        case "error": return "异常"
+        case "disabled": return "已禁用"
+        case "not_installed": return "未安装"
+        default: return status
+        }
+    }
+
+    private func permissionText(exists: Bool, readable: Bool, writable: Bool) -> String {
+        if !exists { return "尚未创建" }
+        if !readable { return "不可读" }
+        if !writable { return "只读" }
+        return "可读写"
+    }
+
+    private func permissionColor(exists: Bool, readable: Bool, writable: Bool) -> Color {
+        if !exists { return .secondary }
+        if !readable || !writable { return .red }
+        return .green
+    }
+}
+
+// MARK: - Storage & Backup Section
+
+private struct StorageSettingsSectionView: View {
+    @Bindable var store: AppStore
+    @State private var retentionDays: Int = 30
+    @State private var maxBackups: Int = 50
+    @State private var saving: Bool = false
+    @State private var synced: Bool = false
+
+    private var storage: StoragePathsDTO? {
+        store.appSettings?.storage
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 22) {
+            SettingsCardGroup(title: "本机真实规范源目录") {
+                storagePathRow(
+                    icon: "folder",
+                    title: "共享库存路径",
+                    path: storage?.sharedSkillsDir ?? "~/Library/Application Support/skill-king/shared/skills"
+                )
+                Divider().opacity(0.45)
+                storagePathRow(
+                    icon: "shippingbox",
+                    title: "Plugin 安装包目录",
+                    path: storage?.pluginPackagesDir ?? "~/Library/Application Support/skill-king/plugins/packages"
+                )
+                Divider().opacity(0.45)
+                storagePathRow(
+                    icon: "list.bullet.rectangle",
+                    title: "Plugin 归属登记",
+                    path: storage?.pluginInstallationsDir ?? "~/Library/Application Support/skill-king/plugins/installations"
+                )
+                Divider().opacity(0.45)
+                storagePathRow(
+                    icon: "clock.arrow.circlepath",
+                    title: "自动备份目录",
+                    path: storage?.backupDir ?? "~/Library/Application Support/skill-king/backups"
+                )
+                Divider().opacity(0.45)
+                storagePathRow(
+                    icon: "cylinder.split.1x2",
+                    title: "SQLite 数据库",
+                    path: storage?.databaseFile ?? "~/Library/Application Support/skill-king/skill-king.db"
+                )
+                Divider().opacity(0.45)
+                storagePathRow(
+                    icon: "doc.text",
+                    title: "应用配置文件",
+                    path: storage?.settingsFile ?? "~/Library/Application Support/skill-king/settings.json"
+                )
+            }
+
+            SettingsCardGroup(title: "备份与写入安全策略") {
+                SettingsItemRow(
+                    icon: "checkmark.shield",
+                    title: "写入前自动备份",
+                    subtitle: "每次修改 Harness 配置文件或 Skill 绑定前自动留存快照，不可关闭"
+                ) {
+                    StatusTag(text: "强制开启", color: .green)
+                }
+                Divider().opacity(0.45)
+                SettingsItemRow(
+                    icon: "hand.raised",
+                    title: "Apply 前确认 Plan",
+                    subtitle: "所有文件写入操作必须先生成并确认 Plan，不可关闭"
+                ) {
+                    StatusTag(text: "强制开启", color: .green)
+                }
+                Divider().opacity(0.45)
+                SettingsItemRow(
+                    icon: "calendar",
+                    title: "备份保留天数",
+                    subtitle: "自动清理早于该天数的历史备份快照（1–365 天）"
+                ) {
+                    Stepper("\(retentionDays) 天", value: $retentionDays, in: 1...365)
+                        .frame(width: 130)
+                }
+                Divider().opacity(0.45)
+                SettingsItemRow(
+                    icon: "square.stack.3d.up",
+                    title: "最大保留份数",
+                    subtitle: "本地备份目录保留的最大快照份数上限（1–500 份）"
+                ) {
+                    Stepper("\(maxBackups) 份", value: $maxBackups, in: 1...500, step: 5)
+                        .frame(width: 130)
+                }
+            }
+
+            HStack {
+                if let err = store.settingsError {
+                    Text(err)
+                        .font(.system(size: 12))
+                        .foregroundStyle(.red)
+                }
+                Spacer()
+                Button(saving ? "保存中…" : "保存备份策略") {
+                    Task {
+                        saving = true
+                        _ = await store.saveAppSettings(
+                            AppSettingsUpdateBody(
+                                backup: BackupPolicyPatchBody(
+                                    retentionDays: retentionDays,
+                                    maxBackups: maxBackups
+                                )
+                            )
+                        )
+                        saving = false
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(saving)
+            }
+        }
+        .onAppear { sync(force: true) }
+        .onChange(of: store.appSettings) { _, _ in sync(force: false) }
+    }
+
+    private func sync(force: Bool) {
+        guard let backup = store.appSettings?.backup else { return }
+        if force || !synced {
+            retentionDays = backup.retentionDays
+            maxBackups = backup.maxBackups
+            synced = true
+        }
+    }
+
+    private func storagePathRow(icon: String, title: String, path: String) -> some View {
+        SettingsItemRow(icon: icon, title: title, subtitle: path, monoSubtitle: true) {
+            HStack(spacing: 6) {
+                Button("复制") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(path, forType: .string)
+                    store.notify("已复制路径：\(path)")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                Button("打开") {
+                    let expanded = (path as NSString).expandingTildeInPath
+                    let url = URL(fileURLWithPath: expanded)
+                    if FileManager.default.fileExists(atPath: expanded) {
+                        NSWorkspace.shared.activateFileViewerSelecting([url])
+                    } else {
+                        store.notify("目录尚未创建：\(path)")
+                    }
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+            }
         }
     }
 }
@@ -595,7 +1105,7 @@ struct ToolRegistrySettingsCards: View {
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
                 Spacer()
-                Button(saving ? "保存中…" : "保存设置") {
+                Button(saving ? "保存中…" : "保存更新源") {
                     Task {
                         saving = true
                         let ok = await store.saveToolSettings(

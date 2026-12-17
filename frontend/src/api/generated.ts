@@ -139,6 +139,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get persisted local Skill King application settings. */
+        get: operations["getSettings"];
+        /** Update persisted local Skill King application settings. */
+        put: operations["updateSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/doctor": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Inspect local environment, Harness paths, permissions, and Skill King storage health. */
+        get: operations["getDoctorReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/doctor/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Run a fresh local environment diagnostic check. */
+        post: operations["runDoctor"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tools/{toolId}/actions/{action}": {
         parameters: {
             query?: never;
@@ -1387,6 +1439,141 @@ export interface components {
             compensationAttempted: boolean;
             compensationSucceeded: boolean;
         };
+        /** @enum {string} */
+        AppLocale: "zh-CN" | "en";
+        /** @enum {string} */
+        AppTheme: "system" | "light" | "dark";
+        /** @enum {string} */
+        DoctorStatus: "healthy" | "warning" | "error";
+        /** @enum {string} */
+        HarnessDoctorStatus: "healthy" | "warning" | "error" | "disabled" | "not_installed";
+        /** @enum {string} */
+        StorageKind: "directory" | "file";
+        GeneralSettings: {
+            locale: components["schemas"]["AppLocale"];
+            theme: components["schemas"]["AppTheme"];
+            autoCheckUpdates: boolean;
+            openBrowserOnStart: boolean;
+            scanOnStartup: boolean;
+            onboardingDoctorCompleted: boolean;
+        };
+        GeneralSettingsPatch: {
+            locale?: components["schemas"]["AppLocale"];
+            theme?: components["schemas"]["AppTheme"];
+            autoCheckUpdates?: boolean;
+            openBrowserOnStart?: boolean;
+            scanOnStartup?: boolean;
+            onboardingDoctorCompleted?: boolean;
+        };
+        HarnessSetting: {
+            id: components["schemas"]["HarnessKind"];
+            label: string;
+            enabled: boolean;
+            customPath?: string;
+            defaultPath: string;
+        };
+        HarnessSettingPatch: {
+            id: components["schemas"]["HarnessKind"];
+            enabled?: boolean;
+            customPath?: string;
+        };
+        BackupPolicy: {
+            autoBackup: boolean;
+            confirmBeforeApply: boolean;
+            retentionDays: number;
+            maxBackups: number;
+        };
+        BackupPolicyPatch: {
+            autoBackup?: boolean;
+            confirmBeforeApply?: boolean;
+            retentionDays?: number;
+            maxBackups?: number;
+        };
+        StoragePaths: {
+            dataDir: string;
+            sharedSkillsDir: string;
+            pluginPackagesDir: string;
+            pluginInstallationsDir: string;
+            manifestDir: string;
+            backupDir: string;
+            databaseFile: string;
+            marketplaceCacheDir: string;
+            logFile: string;
+            settingsFile: string;
+        };
+        AppSettingsResponse: {
+            general: components["schemas"]["GeneralSettings"];
+            harnesses: components["schemas"]["HarnessSetting"][];
+            backup: components["schemas"]["BackupPolicy"];
+            storage: components["schemas"]["StoragePaths"];
+            tools?: components["schemas"]["ToolSettingsResponse"];
+            /** Format: date-time */
+            updatedAt?: string;
+        };
+        AppSettingsUpdateRequest: {
+            general?: components["schemas"]["GeneralSettingsPatch"];
+            harnesses?: components["schemas"]["HarnessSettingPatch"][];
+            backup?: components["schemas"]["BackupPolicyPatch"];
+            tools?: components["schemas"]["ToolSettingsUpdateRequest"];
+        };
+        DoctorPlatformInfo: {
+            os: string;
+            arch: string;
+        };
+        DoctorServiceInfo: {
+            name: string;
+            status: string;
+            version: string;
+            apiRevision: number;
+            pid: number;
+        };
+        DoctorSummary: {
+            overallStatus: components["schemas"]["DoctorStatus"];
+            total: number;
+            healthy: number;
+            warnings: number;
+            errors: number;
+            notInstalled: number;
+            disabled: number;
+        };
+        HarnessDiagnostic: {
+            id: components["schemas"]["HarnessKind"];
+            label: string;
+            enabled: boolean;
+            installed: boolean;
+            status: components["schemas"]["HarnessDoctorStatus"];
+            assetPath: string;
+            configPath: string;
+            usingCustomPath: boolean;
+            exists: boolean;
+            readable: boolean;
+            writable: boolean;
+            message: string;
+            remediation?: string;
+        };
+        StorageDiagnostic: {
+            id: string;
+            label: string;
+            kind: components["schemas"]["StorageKind"];
+            path: string;
+            status: components["schemas"]["DoctorStatus"];
+            exists: boolean;
+            readable: boolean;
+            writable: boolean;
+            message: string;
+            remediation?: string;
+        };
+        DoctorReport: {
+            /** Format: date-time */
+            checkedAt: string;
+            version: string;
+            platform: components["schemas"]["DoctorPlatformInfo"];
+            service: components["schemas"]["DoctorServiceInfo"];
+            summary: components["schemas"]["DoctorSummary"];
+            harnesses: components["schemas"]["HarnessDiagnostic"][];
+            storage: components["schemas"]["StorageDiagnostic"][];
+            sanitizedReport: string;
+        };
     };
     responses: never;
     parameters: {
@@ -1589,6 +1776,108 @@ export interface operations {
                 };
             };
             /** @description Invalid tool settings request. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current local application settings and resolved storage paths. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppSettingsResponse"];
+                };
+            };
+        };
+    };
+    updateSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AppSettingsUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated local application settings. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppSettingsResponse"];
+                };
+            };
+            /** @description Invalid settings request or validation error. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getDoctorReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Environment diagnostic report. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DoctorReport"];
+                };
+            };
+        };
+    };
+    runDoctor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Fresh environment diagnostic report. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DoctorReport"];
+                };
+            };
+            /** @description Invalid doctor run request. */
             400: {
                 headers: {
                     [name: string]: unknown;

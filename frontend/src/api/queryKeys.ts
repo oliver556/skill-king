@@ -61,4 +61,18 @@ const plugins = {
   operations: () => [...plugins.all, "operations"] as const,
 };
 
-export const queryKeys = { skills, overview, plans, operations, tools, toolOperations, clients, logs, marketplace, plugins } as const;
+const settings = {
+  all: ["settings"] as const,
+  detail: () => [...settings.all, "detail"] as const,
+};
+
+const doctor = {
+  all: ["doctor"] as const,
+  report: () => [...doctor.all, "report"] as const,
+};
+
+const health = {
+  all: ["health"] as const,
+};
+
+export const queryKeys = { skills, overview, plans, operations, tools, toolOperations, clients, logs, marketplace, plugins, settings, doctor, health } as const;

@@ -95,6 +95,49 @@ private final class MockAPIClient: SkillKingAPIClientProtocol, @unchecked Sendab
     var commandsResult: Result<CommandsListResponseDTO, Error> = .success(
         CommandsListResponseDTO(items: [], summary: CommandsSummaryDTO(total: 0, synced: 0, drifted: 0))
     )
+    var appSettingsResult: Result<AppSettingsResponseDTO, Error> = .success(
+        AppSettingsResponseDTO(
+            general: GeneralSettingsDTO(
+                locale: "zh-CN",
+                theme: "system",
+                autoCheckUpdates: true,
+                openBrowserOnStart: true,
+                scanOnStartup: true,
+                onboardingDoctorCompleted: false
+            ),
+            harnesses: [
+                HarnessSettingDTO(id: "codex", label: "Codex", enabled: true, customPath: nil, defaultPath: "/tmp/.agents/skills")
+            ],
+            backup: BackupPolicyDTO(autoBackup: true, confirmBeforeApply: true, retentionDays: 30, maxBackups: 50),
+            storage: StoragePathsDTO(
+                dataDir: "/tmp/sk",
+                sharedSkillsDir: "/tmp/sk/shared/skills",
+                pluginPackagesDir: "/tmp/sk/plugins/packages",
+                pluginInstallationsDir: "/tmp/sk/plugins/installations",
+                manifestDir: "/tmp/sk/manifests",
+                backupDir: "/tmp/sk/backups",
+                databaseFile: "/tmp/sk/skill-king.db",
+                marketplaceCacheDir: "/tmp/sk/cache/marketplace",
+                logFile: "/tmp/sk/runtime/server.log",
+                settingsFile: "/tmp/sk/settings.json"
+            ),
+            tools: nil,
+            updatedAt: nil
+        )
+    )
+    var updateAppSettingsResult: Result<AppSettingsResponseDTO, Error>?
+    var doctorResult: Result<DoctorReportDTO, Error> = .success(
+        DoctorReportDTO(
+            checkedAt: "2026-12-17T12:00:00Z",
+            version: "1.0.0",
+            platform: DoctorPlatformInfoDTO(os: "darwin", arch: "arm64"),
+            service: DoctorServiceInfoDTO(name: "skill-king", status: "running", version: "1.0.0", apiRevision: 3, pid: 100),
+            summary: DoctorSummaryDTO(overallStatus: "healthy", total: 2, healthy: 2, warnings: 0, errors: 0, notInstalled: 0, disabled: 0),
+            harnesses: [],
+            storage: [],
+            sanitizedReport: "Skill King Doctor Report"
+        )
+    )
     var marketplaceByQuery: [String: Result<MarketplaceSkillPageResponse, Error>] = [:]
     var adoptPlanHandler: ((String, String) throws -> SkillPlanDTO)?
     var deletePlanHandler: ((String, String) throws -> SkillPlanDTO)?
@@ -436,6 +479,29 @@ private final class MockAPIClient: SkillKingAPIClientProtocol, @unchecked Sendab
     func deleteCommand(name: String, skipBackup: Bool) async throws -> CommandsListResponseDTO {
         record("deleteCommand:\(name)")
         return try commandsResult.get()
+    }
+
+    func getSettings() async throws -> AppSettingsResponseDTO {
+        record("getSettings")
+        return try appSettingsResult.get()
+    }
+
+    func updateSettings(_ body: AppSettingsUpdateBody) async throws -> AppSettingsResponseDTO {
+        record("updateSettings")
+        if let custom = updateAppSettingsResult {
+            return try custom.get()
+        }
+        return try appSettingsResult.get()
+    }
+
+    func getDoctor() async throws -> DoctorReportDTO {
+        record("getDoctor")
+        return try doctorResult.get()
+    }
+
+    func runDoctor() async throws -> DoctorReportDTO {
+        record("runDoctor")
+        return try doctorResult.get()
     }
 }
 
@@ -1097,5 +1163,78 @@ final class AppStoreTests: XCTestCase {
                 "existingCustomGroups must deduplicate case-insensitively and sort deterministically on run \(iteration)"
             )
         }
+    }
+
+    func testSettingsAndDoctorLifecycleUpdatesStoreState() async {
+        let mockClient = MockAPIClient()
+        let updatedSettings = AppSettingsResponseDTO(
+            general: GeneralSettingsDTO(
+                locale: "en",
+                theme: "dark",
+                autoCheckUpdates: false,
+                openBrowserOnStart: true,
+                scanOnStartup: true,
+                onboardingDoctorCompleted: true
+            ),
+            harnesses: [
+                HarnessSettingDTO(id: "codex", label: "Codex", enabled: false, customPath: nil, defaultPath: "/tmp/.agents/skills")
+            ],
+            backup: BackupPolicyDTO(autoBackup: true, confirmBeforeApply: true, retentionDays: 60, maxBackups: 90),
+            storage: StoragePathsDTO(
+                dataDir: "/tmp/sk",
+                sharedSkillsDir: "/tmp/sk/shared/skills",
+                pluginPackagesDir: "/tmp/sk/plugins/packages",
+                pluginInstallationsDir: "/tmp/sk/plugins/installations",
+                manifestDir: "/tmp/sk/manifests",
+                backupDir: "/tmp/sk/backups",
+                databaseFile: "/tmp/sk/skill-king.db",
+                marketplaceCacheDir: "/tmp/sk/cache/marketplace",
+                logFile: "/tmp/sk/runtime/server.log",
+                settingsFile: "/tmp/sk/settings.json"
+            ),
+            tools: nil,
+            updatedAt: "2026-12-17T12:30:00Z"
+        )
+        mockClient.updateAppSettingsResult = .success(updatedSettings)
+        mockClient.doctorResult = .success(
+            DoctorReportDTO(
+                checkedAt: "2026-12-17T12:31:00Z",
+                version: "1.0.0",
+                platform: DoctorPlatformInfoDTO(os: "darwin", arch: "arm64"),
+                service: DoctorServiceInfoDTO(name: "skill-king", status: "running", version: "1.0.0", apiRevision: 3, pid: 100),
+                summary: DoctorSummaryDTO(overallStatus: "warning", total: 2, healthy: 1, warnings: 1, errors: 0, notInstalled: 0, disabled: 0),
+                harnesses: [],
+                storage: [],
+                sanitizedReport: "Report"
+            )
+        )
+
+        let store = AppStore(apiClient: mockClient, userDefaults: defaults)
+        await store.loadAppSettings()
+        XCTAssertEqual(store.appSettings?.backup.retentionDays, 30)
+        XCTAssertNil(store.settingsError)
+
+        let ok = await store.saveAppSettings(
+            AppSettingsUpdateBody(
+                general: GeneralSettingsPatchBody(locale: "en", theme: "dark"),
+                harnesses: [HarnessSettingPatchBody(id: "codex", enabled: false)],
+                backup: BackupPolicyPatchBody(retentionDays: 60, maxBackups: 90)
+            )
+        )
+        XCTAssertTrue(ok)
+        XCTAssertEqual(store.appSettings?.backup.retentionDays, 60)
+        XCTAssertEqual(store.locale, .en)
+        XCTAssertTrue(mockClient.recordedCalls.contains("updateSettings"))
+        XCTAssertTrue(mockClient.recordedCalls.contains("getDoctor"))
+
+        await store.runDoctor()
+        XCTAssertEqual(store.doctorReport?.summary.warnings, 1)
+        XCTAssertTrue(mockClient.recordedCalls.contains("runDoctor"))
+        XCTAssertTrue(SettingsSection.assetItems.contains(.doctor))
+
+        mockClient.updateAppSettingsResult = .failure(APIError.httpStatus(400, "invalid path"))
+        let failed = await store.saveAppSettings(AppSettingsUpdateBody(backup: BackupPolicyPatchBody(retentionDays: 0)))
+        XCTAssertFalse(failed)
+        XCTAssertNotNil(store.settingsError)
     }
 }

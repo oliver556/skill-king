@@ -17,11 +17,13 @@ import (
 
 	"github.com/oliver556/skill-king/internal/aitool"
 	appcommands "github.com/oliver556/skill-king/internal/app/commands"
+	appdoctor "github.com/oliver556/skill-king/internal/app/doctor"
 	apphooks "github.com/oliver556/skill-king/internal/app/hooks"
 	appmarketplace "github.com/oliver556/skill-king/internal/app/marketplace"
 	appmcp "github.com/oliver556/skill-king/internal/app/mcp"
 	appplugins "github.com/oliver556/skill-king/internal/app/plugins"
 	apprules "github.com/oliver556/skill-king/internal/app/rules"
+	appsettings "github.com/oliver556/skill-king/internal/app/settings"
 	appskills "github.com/oliver556/skill-king/internal/app/skills"
 	apptools "github.com/oliver556/skill-king/internal/app/tools"
 	"github.com/oliver556/skill-king/internal/applog"
@@ -169,6 +171,17 @@ func serveCommand(opts *options) *cobra.Command {
 			mcpService := appmcp.NewService("", paths.DataDir)
 			hooksService := apphooks.NewService("", paths.DataDir)
 			commandsService := appcommands.NewService("", paths.DataDir)
+			settingsService, err := appsettings.NewService(appsettings.Options{
+				Paths:       paths,
+				ToolsBridge: toolService,
+			})
+			if err != nil {
+				return err
+			}
+			doctorService := appdoctor.NewService(appdoctor.Options{
+				Paths:           paths,
+				HarnessSettings: settingsService,
+			})
 			return listenAndServe(ctx, httpserver.Config{
 				Host:               opts.host,
 				Port:               opts.port,
@@ -186,6 +199,8 @@ func serveCommand(opts *options) *cobra.Command {
 				MCPService:         mcpService,
 				HooksService:       hooksService,
 				CommandsService:    commandsService,
+				SettingsService:    settingsService,
+				DoctorService:      doctorService,
 			})
 		},
 	}
@@ -458,17 +473,42 @@ func doctorCommand(opts *options) *cobra.Command {
 	return &cobra.Command{
 		Use:   "doctor",
 		Short: "Check local paths and runtime readiness.",
-		RunE: func(_ *cobra.Command, _ []string) error {
+		RunE: func(cmd *cobra.Command, _ []string) error {
 			paths, err := platform.ResolvePaths(opts.frontendDist)
 			if err != nil {
 				return err
 			}
+			var harnessSettings appdoctor.HarnessConfigProvider
+			if svc, svcErr := appsettings.NewService(appsettings.Options{Paths: paths}); svcErr == nil {
+				harnessSettings = svc
+			}
+			doctorSvc := appdoctor.NewService(appdoctor.Options{
+				Paths:           paths,
+				HarnessSettings: harnessSettings,
+				ServiceStatus:   "cli",
+			})
+			report := doctorSvc.Run(cmd.Context())
 			fmt.Println("skill-king doctor")
 			fmt.Printf("version: %s\n", version.Version)
+			fmt.Printf("platform: %s/%s\n", report.Platform.OS, report.Platform.Arch)
 			fmt.Printf("data dir: %s\n", paths.DataDir)
 			fmt.Printf("runtime state: %s\n", paths.RuntimeFile)
 			fmt.Printf("server log: %s\n", paths.LogFile)
 			fmt.Printf("frontend dist: %s\n", paths.FrontendDist)
+			fmt.Printf("summary: status=%s healthy=%d warnings=%d errors=%d\n",
+				report.Summary.OverallStatus, report.Summary.Healthy, report.Summary.Warnings, report.Summary.Errors)
+			for _, h := range report.Harnesses {
+				fmt.Printf("harness %s: status=%s path=%s\n", h.ID, h.Status, h.AssetPath)
+				if h.Remediation != "" && (h.Status == appdoctor.HarnessStatusError || h.Status == appdoctor.HarnessStatusWarning) {
+					fmt.Printf("  fix: %s\n", h.Remediation)
+				}
+			}
+			for _, st := range report.Storage {
+				fmt.Printf("storage %s: status=%s path=%s\n", st.ID, st.Status, st.Path)
+				if st.Remediation != "" && st.Status != appdoctor.StatusHealthy {
+					fmt.Printf("  fix: %s\n", st.Remediation)
+				}
+			}
 			fmt.Println("update: check GitHub Release, npm wrapper, or Homebrew tap manually")
 			return nil
 		},

@@ -188,6 +188,12 @@ public final class AppStore {
     public var settingsModeActive: Bool = false
     public var selectedSettingsSection: SettingsSection = .general
     public var settingsSearch: String = ""
+    public var appSettings: AppSettingsResponseDTO?
+    public var doctorReport: DoctorReportDTO?
+    public var isLoadingSettings: Bool = false
+    public var isRunningDoctor: Bool = false
+    public var settingsError: String?
+    public var doctorError: String?
 
     // AI Tools
     public var tools: [ToolSnapshotDTO] = []
@@ -772,12 +778,83 @@ public final class AppStore {
         }
         settingsSearch = ""
         settingsModeActive = true
-        Task { await loadToolSettings() }
+        Task {
+            await loadAppSettings()
+            await loadToolSettings()
+            await loadDoctor()
+        }
     }
 
     public func closeSettings() {
         settingsModeActive = false
         settingsSearch = ""
+    }
+
+    public func loadAppSettings() async {
+        guard let client = apiClient else { return }
+        isLoadingSettings = true
+        settingsError = nil
+        defer { isLoadingSettings = false }
+        do {
+            let loaded = try await client.getSettings()
+            appSettings = loaded
+            if let tools = loaded.tools {
+                toolSettings = tools
+            }
+        } catch {
+            settingsError = error.localizedDescription
+        }
+    }
+
+    public func saveAppSettings(_ body: AppSettingsUpdateBody) async -> Bool {
+        guard let client = apiClient else { return false }
+        settingsError = nil
+        do {
+            let updated = try await client.updateSettings(body)
+            appSettings = updated
+            if let tools = updated.tools {
+                toolSettings = tools
+            }
+            if let nextLocale = AppLocale(rawValue: updated.general.locale), nextLocale != locale {
+                locale = nextLocale
+            }
+            notify("设置已保存")
+            if body.harnesses != nil {
+                await loadDoctor()
+            }
+            return true
+        } catch {
+            settingsError = error.localizedDescription
+            notify("保存设置失败：\(error.localizedDescription)")
+            return false
+        }
+    }
+
+    public func loadDoctor() async {
+        guard let client = apiClient else { return }
+        isRunningDoctor = true
+        doctorError = nil
+        defer { isRunningDoctor = false }
+        do {
+            doctorReport = try await client.getDoctor()
+        } catch {
+            doctorError = error.localizedDescription
+        }
+    }
+
+    public func runDoctor() async {
+        guard let client = apiClient else { return }
+        isRunningDoctor = true
+        doctorError = nil
+        defer { isRunningDoctor = false }
+        do {
+            let report = try await client.runDoctor()
+            doctorReport = report
+            notify("环境诊断完成：\(report.summary.healthy) 项健康，\(report.summary.warnings) 项警告，\(report.summary.errors) 项异常")
+        } catch {
+            doctorError = error.localizedDescription
+            notify("环境诊断失败：\(error.localizedDescription)")
+        }
     }
 
     public func scanToolsOnly() async {
