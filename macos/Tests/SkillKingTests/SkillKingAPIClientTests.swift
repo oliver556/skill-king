@@ -1,0 +1,783 @@
+import Foundation
+import XCTest
+@testable import SkillKingCore
+
+private final class HandlerRegistry: @unchecked Sendable {
+    private let lock = NSLock()
+    private var handlers: [String: MockURLProtocol.Handler] = [:]
+
+    func register(host: String, handler: @escaping MockURLProtocol.Handler) {
+        lock.lock()
+        handlers[host] = handler
+        lock.unlock()
+    }
+
+    func unregister(host: String) {
+        lock.lock()
+        handlers.removeValue(forKey: host)
+        lock.unlock()
+    }
+
+    func handler(for host: String) -> MockURLProtocol.Handler? {
+        lock.lock()
+        defer { lock.unlock() }
+        return handlers[host]
+    }
+}
+
+private final class MockURLProtocol: URLProtocol, @unchecked Sendable {
+    typealias Handler = @Sendable (URLRequest) throws -> (HTTPURLResponse, Data)
+
+    private static let registry = HandlerRegistry()
+
+    static func register(host: String, handler: @escaping Handler) {
+        registry.register(host: host, handler: handler)
+    }
+
+    static func unregister(host: String) {
+        registry.unregister(host: host)
+    }
+
+    private static func handler(for host: String) -> Handler? {
+        registry.handler(for: host)
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool {
+        guard let host = request.url?.host else { return false }
+        return handler(for: host) != nil
+    }
+
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest {
+        request
+    }
+
+    override func startLoading() {
+        guard let host = request.url?.host, let handler = Self.handler(for: host) else {
+            client?.urlProtocol(self, didFailWithError: URLError(.cannotFindHost))
+            return
+        }
+        do {
+            let (response, data) = try handler(request)
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: data)
+            client?.urlProtocolDidFinishLoading(self)
+        } catch {
+            client?.urlProtocol(self, didFailWithError: error)
+        }
+    }
+
+    override func stopLoading() {}
+}
+
+private final class RequestRecorder: @unchecked Sendable {
+    struct Captured {
+        let method: String?
+        let path: String
+        let query: String?
+        let queryItems: [URLQueryItem]?
+        let headers: [String: String]
+        let body: Data?
+    }
+
+    private let lock = NSLock()
+    private var items: [Captured] = []
+
+    func record(_ request: URLRequest) {
+        let body = Self.readBody(from: request)
+        let components = request.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: true) }
+        let entry = Captured(
+            method: request.httpMethod,
+            path: components?.percentEncodedPath ?? request.url?.path ?? "",
+            query: components?.percentEncodedQuery,
+            queryItems: components?.queryItems,
+            headers: request.allHTTPHeaderFields ?? [:],
+            body: body
+        )
+        lock.lock()
+        items.append(entry)
+        lock.unlock()
+    }
+
+    var all: [Captured] {
+        lock.lock()
+        defer { lock.unlock() }
+        return items
+    }
+
+    private static func readBody(from request: URLRequest) -> Data? {
+        if let body = request.httpBody {
+            return body
+        }
+        guard let stream = request.httpBodyStream else { return nil }
+        stream.open()
+        defer { stream.close() }
+        var data = Data()
+        let bufferSize = 4096
+        let buffer = UnsafeMutablePointer<UInt8>.allocate(capacity: bufferSize)
+        defer { buffer.deallocate() }
+        while stream.hasBytesAvailable {
+            let count = stream.read(buffer, maxLength: bufferSize)
+            if count > 0 {
+                data.append(buffer, count: count)
+            } else {
+                break
+            }
+        }
+        return data
+    }
+}
+
+final class SkillKingAPIClientTests: XCTestCase {
+    private var testHost: String!
+    private var baseURL: URL!
+    private var session: URLSession!
+
+    override func setUpWithError() throws {
+        try super.setUpWithError()
+        testHost = "test-\(UUID().uuidString.lowercased()).local"
+        baseURL = URL(string: "http://\(testHost!):18080")!
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MockURLProtocol.self]
+        session = URLSession(configuration: config)
+    }
+
+    override func tearDownWithError() throws {
+        if let testHost {
+            MockURLProtocol.unregister(host: testHost)
+        }
+        session?.invalidateAndCancel()
+        session = nil
+        baseURL = nil
+        testHost = nil
+        try super.tearDownWithError()
+    }
+
+    private func makeClient(token: String = "secret-bearer-token") -> SkillKingAPIClient {
+        SkillKingAPIClient(baseURL: baseURL, bearerToken: token, session: session)
+    }
+
+    private static func jsonResponse(for request: URLRequest, status: Int = 200, json: String) -> (HTTPURLResponse, Data) {
+        let response = HTTPURLResponse(
+            url: request.url ?? URL(string: "http://localhost")!,
+            statusCode: status,
+            httpVersion: "HTTP/1.1",
+            headerFields: ["Content-Type": "application/json"]
+        )!
+        return (response, Data(json.utf8))
+    }
+
+    // MARK: - Auth Header & Request Metadata
+
+    func testBearerTokenAndHeadersInjectedOnGetAndPost() async throws {
+        let recorder = RequestRecorder()
+        MockURLProtocol.register(host: testHost) { request in
+            recorder.record(request)
+            if request.url?.path == "/api/health" {
+                return Self.jsonResponse(for: request, json: #"{"ok":true,"version":"1.0.0","service":"skill-king","apiRevision":3}"#)
+            }
+            return Self.jsonResponse(for: request, json: #"{"sourceGroups":[]}"#)
+        }
+
+        let client = makeClient(token: "tok-abc-123")
+        _ = try await client.getHealth()
+        _ = try await client.scanSkills()
+
+        let captured = recorder.all
+        XCTAssertEqual(captured.count, 2)
+
+        XCTAssertEqual(captured[0].method, "GET")
+        XCTAssertEqual(captured[0].path, "/api/health")
+        XCTAssertEqual(captured[0].headers["Authorization"], "Bearer tok-abc-123")
+        XCTAssertEqual(captured[0].headers["Accept"], "application/json")
+        XCTAssertNil(captured[0].headers["Content-Type"])
+
+        XCTAssertEqual(captured[1].method, "POST")
+        XCTAssertEqual(captured[1].path, "/api/skills/scan")
+        XCTAssertEqual(captured[1].headers["Authorization"], "Bearer tok-abc-123")
+        XCTAssertEqual(captured[1].headers["Content-Type"], "application/json")
+    }
+
+    // MARK: - Core Model Decoding
+
+    func testDecodeHealthAndOverview() async throws {
+        let recorder = RequestRecorder()
+        MockURLProtocol.register(host: testHost) { request in
+            recorder.record(request)
+            switch request.url?.path {
+            case "/api/health":
+                return Self.jsonResponse(
+                    for: request,
+                    json: #"{"ok":true,"version":"0.4.0","service":"skill-king","apiRevision":3}"#
+                )
+            case "/api/overview":
+                return Self.jsonResponse(
+                    for: request,
+                    json: """
+                    {
+                      "summary": {
+                        "skills": {"total": 12, "inUse": 9, "needsReview": 3},
+                        "slashCommands": {"total": 4, "inUse": 4, "needsReview": 0},
+                        "mcpServers": {"total": 5, "inUse": 4, "needsReview": 1},
+                        "harnessRoots": 6
+                      },
+                      "queues": [
+                        {
+                          "kind": "review_skills",
+                          "label": "待接管 Skills",
+                          "count": 3,
+                          "route": "/skills?view=review",
+                          "description": "发现 3 个未接管 Skill"
+                        }
+                      ],
+                      "harnesses": [
+                        {"id": "codex", "label": "Codex", "enabled": true, "detected": true},
+                        {"id": "cursor", "label": "Cursor", "enabled": false, "detected": false}
+                      ]
+                    }
+                    """
+                )
+            default:
+                return Self.jsonResponse(for: request, status: 404, json: #"{"error":"not found"}"#)
+            }
+        }
+
+        let client = makeClient()
+        let health = try await client.getHealth()
+        XCTAssertTrue(health.ok)
+        XCTAssertEqual(health.version, "0.4.0")
+        XCTAssertEqual(health.service, "skill-king")
+        XCTAssertEqual(health.apiRevision, 3)
+
+        let overview = try await client.getOverview()
+        XCTAssertEqual(overview.summary.skills.total, 12)
+        XCTAssertEqual(overview.summary.skills.needsReview, 3)
+        XCTAssertEqual(overview.summary.harnessRoots, 6)
+        XCTAssertEqual(overview.queues.first?.id, "review_skills")
+        XCTAssertEqual(overview.harnesses.count, 2)
+        XCTAssertTrue(overview.harnesses[0].detected)
+        XCTAssertEqual(recorder.all.map(\.path), ["/api/health", "/api/overview"])
+    }
+
+    func testDecodeSkillsEncodingAndPlanWorkflow() async throws {
+        let recorder = RequestRecorder()
+        MockURLProtocol.register(host: testHost) { request in
+            recorder.record(request)
+            let path = request.url?.path ?? ""
+            if path == "/api/skills" {
+                return Self.jsonResponse(
+                    for: request,
+                    json: """
+                    {
+                      "sourceGroups": [
+                        {
+                          "source": {
+                            "id": "src-repo",
+                            "name": "Internal Repo",
+                            "kind": "git",
+                            "repositoryUrl": "https://github.com/org/skills"
+                          },
+                          "skills": [
+                            {
+                              "id": "org/my-skill",
+                              "name": "My Skill",
+                              "description": "Helper skill",
+                              "managementState": "managed",
+                              "version": "1.2.0",
+                              "contentHash": "sha256:abc",
+                              "customGroup": "Core",
+                              "bindings": [
+                                {"harness": "codex", "scope": "user", "bindingState": "direct_enabled", "availabilityState": "ready", "targetPath": "/tmp/codex"}
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                    """
+                )
+            }
+            if request.httpMethod == "POST", path.hasSuffix("/plans/bind") {
+                return Self.jsonResponse(
+                    for: request,
+                    json: """
+                    {
+                      "id": "plan-1",
+                      "skillId": "org/my-skill",
+                      "kind": "bind",
+                      "status": "ready",
+                      "fileChanges": [{"kind": "create", "path": "/tmp/codex/my-skill"}],
+                      "canApply": true
+                    }
+                    """
+                )
+            }
+            if request.httpMethod == "POST", path == "/api/plans/plan-1/apply" {
+                return Self.jsonResponse(for: request, json: #"{"operationId":"op-99","status":"succeeded"}"#)
+            }
+            return Self.jsonResponse(for: request, status: 404, json: "{}")
+        }
+
+        let client = makeClient()
+        let list = try await client.listSkills(view: "review")
+        XCTAssertEqual(list.sourceGroups?.count, 1)
+        XCTAssertEqual(list.sourceGroups?.first?.label, "Internal Repo")
+        XCTAssertEqual(list.sourceGroups?.first?.skills.first?.bindings?.first?.isEnabled, true)
+
+        let plan = try await client.createBindPlan(skillId: "org/my-skill", harness: "codex", expectedHash: "sha256:abc")
+        XCTAssertEqual(plan.id, "plan-1")
+        XCTAssertTrue(plan.canApply)
+
+        let applied = try await client.applyPlan(planId: "plan-1", skipBackup: true)
+        XCTAssertEqual(applied.operationId, "op-99")
+
+        let calls = recorder.all
+        XCTAssertEqual(calls[0].query, "view=review")
+        XCTAssertEqual(calls[1].path, "/api/skills/org%2Fmy-skill/plans/bind")
+        let bindJSON = try JSONSerialization.jsonObject(with: try XCTUnwrap(calls[1].body)) as? [String: Any]
+        XCTAssertEqual(bindJSON?["harness"] as? String, "codex")
+        XCTAssertEqual(bindJSON?["scope"] as? String, "user")
+        XCTAssertEqual(bindJSON?["expectedContentHash"] as? String, "sha256:abc")
+
+        let applyJSON = try JSONSerialization.jsonObject(with: try XCTUnwrap(calls[2].body)) as? [String: Any]
+        XCTAssertEqual(applyJSON?["skipBackup"] as? Bool, true)
+    }
+
+    func testDecodePluginsAndComputedActions() async throws {
+        MockURLProtocol.register(host: testHost) { request in
+            Self.jsonResponse(
+                for: request,
+                json: """
+                {
+                  "sourceGroups": [
+                    {
+                      "id": "market-1",
+                      "label": "Official Marketplace",
+                      "plugins": [
+                        {
+                          "id": "plug-a",
+                          "name": "Plugin A",
+                          "installationState": "installed",
+                          "enabledState": "enabled",
+                          "updateState": "update_available",
+                          "capabilities": {
+                            "discover": true,
+                            "remove": true,
+                            "updateMode": "reinstall",
+                            "enableDisable": true
+                          },
+                          "components": [
+                            {"id": "c1", "name": "comp", "kind": "skill", "relativePath": "skills/comp"}
+                          ]
+                        },
+                        {
+                          "id": "plug-b",
+                          "name": "Plugin B",
+                          "actions": ["view", "enable"]
+                        }
+                      ]
+                    }
+                  ]
+                }
+                """
+            )
+        }
+
+        let client = makeClient()
+        let snapshot = try await client.listPlugins()
+        XCTAssertEqual(snapshot.allPlugins.count, 2)
+        XCTAssertEqual(snapshot.allPlugins[0].computedActions, ["view", "disable", "update", "uninstall"])
+        XCTAssertEqual(snapshot.allPlugins[0].components?.first?.type, "skill")
+        XCTAssertEqual(snapshot.allPlugins[1].computedActions, ["view", "enable"])
+    }
+
+    func testDecodeMCPCommandsHooksRulesAndTools() async throws {
+        let recorder = RequestRecorder()
+        MockURLProtocol.register(host: testHost) { request in
+            recorder.record(request)
+            switch (request.httpMethod, request.url?.path) {
+            case ("GET", "/api/mcp/servers"):
+                return Self.jsonResponse(
+                    for: request,
+                    json: """
+                    {
+                      "servers": [
+                        {
+                          "id": "fs-mcp",
+                          "name": "Filesystem",
+                          "transport": "stdio",
+                          "command": "npx",
+                          "args": ["-y", "mcp-fs"],
+                          "bindings": {"codex": true, "cursor": false},
+                          "health": "broken_path",
+                          "healthNote": "command missing",
+                          "issues": [
+                            {"harness": "codex", "configPath": "/tmp/codex.toml", "reason": "missing binary"}
+                          ]
+                        }
+                      ],
+                      "summary": {"total": 1, "healthy": 0, "issues": 1}
+                    }
+                    """
+                )
+            case ("GET", "/api/commands"):
+                return Self.jsonResponse(
+                    for: request,
+                    json: """
+                    {
+                      "items": [
+                        {
+                          "name": "review",
+                          "slash": "/review",
+                          "description": "Code review",
+                          "body": "Review changes carefully.",
+                          "targets": {"codex": true},
+                          "paths": {"codex": "/tmp/review.md"},
+                          "inSync": true
+                        }
+                      ],
+                      "summary": {"total": 1, "synced": 1, "drifted": 0}
+                    }
+                    """
+                )
+            case ("GET", "/api/hooks"):
+                return Self.jsonResponse(
+                    for: request,
+                    json: """
+                    {
+                      "items": [
+                        {
+                          "id": "hk-1",
+                          "harness": "claude",
+                          "harnessLabel": "Claude Code",
+                          "group": "audit",
+                          "source": "用户配置",
+                          "configPath": "/tmp/settings.json",
+                          "events": ["PreToolUse"],
+                          "command": "echo ok",
+                          "status": "zombie",
+                          "reason": "script missing",
+                          "removable": true
+                        }
+                      ],
+                      "summary": {"total": 1, "healthy": 0, "zombie": 1, "disabled": 0}
+                    }
+                    """
+                )
+            case ("GET", "/api/rules"):
+                return Self.jsonResponse(
+                    for: request,
+                    json: """
+                    {
+                      "rules": [
+                        {
+                          "id": "rule-1",
+                          "scope": "base",
+                          "order": 1,
+                          "title": "Code Style",
+                          "summary": "Keep functions small",
+                          "body": "Prefer small pure functions.",
+                          "targets": {"codex": true}
+                        }
+                      ],
+                      "targets": [
+                        {
+                          "id": "codex",
+                          "label": "Codex",
+                          "path": "/tmp/AGENTS.md",
+                          "exists": true,
+                          "status": "synced",
+                          "needsSync": false,
+                          "note": "",
+                          "activeRuleCount": 1,
+                          "discoveredBlocks": []
+                        }
+                      ]
+                    }
+                    """
+                )
+            case ("GET", "/api/tools"):
+                return Self.jsonResponse(
+                    for: request,
+                    json: """
+                    {
+                      "tools": [
+                        {
+                          "definition": {"id": "codex", "name": "Codex CLI", "managementMode": "cli"},
+                          "installState": "installed",
+                          "healthState": "healthy",
+                          "updateState": "up_to_date",
+                          "currentVersion": "0.30.0",
+                          "latestVersion": "0.30.0",
+                          "assetCounts": {"skills": 5, "mcpServers": 2, "slashCommands": 1, "plugins": 1}
+                        }
+                      ]
+                    }
+                    """
+                )
+            case ("POST", "/api/tools/codex/actions/upgrade"):
+                return Self.jsonResponse(
+                    for: request,
+                    json: #"{"operationId":"tool-op-7","status":"queued"}"#
+                )
+            default:
+                return Self.jsonResponse(for: request, status: 404, json: "{}")
+            }
+        }
+
+        let client = makeClient()
+
+        let mcp = try await client.listMCPServers()
+        XCTAssertEqual(mcp.summary.issues, 1)
+        XCTAssertEqual(mcp.servers.first?.issues.first?.harness, "codex")
+
+        let commands = try await client.listCommands()
+        XCTAssertEqual(commands.items.first?.id, "review")
+        XCTAssertEqual(commands.summary.synced, 1)
+
+        let hooks = try await client.listHooks()
+        XCTAssertEqual(hooks.items.first?.status, "zombie")
+        XCTAssertEqual(hooks.summary.zombie, 1)
+
+        let rules = try await client.getRulesSnapshot()
+        XCTAssertEqual(rules.rules.first?.title, "Code Style")
+        XCTAssertEqual(rules.targets.first?.activeRuleCount, 1)
+
+        let tools = try await client.listTools()
+        XCTAssertEqual(tools.tools?.first?.id, "codex")
+        XCTAssertEqual(tools.tools?.first?.assetCounts?.skills, 5)
+
+        let accepted = try await client.startToolAction(id: "codex", action: "upgrade", forceOfficialRegistry: true)
+        XCTAssertEqual(accepted.operationId, "tool-op-7")
+
+        let actionCall = try XCTUnwrap(recorder.all.last)
+        XCTAssertEqual(actionCall.method, "POST")
+        XCTAssertEqual(actionCall.path, "/api/tools/codex/actions/upgrade")
+        XCTAssertFalse((actionCall.headers["Idempotency-Key"] ?? "").isEmpty)
+        let actionBody = try JSONSerialization.jsonObject(with: try XCTUnwrap(actionCall.body)) as? [String: Any]
+        XCTAssertEqual(actionBody?["forceOfficialRegistry"] as? Bool, true)
+    }
+
+    func testMutationPathsAndQueryParamsForMCPHooksCommandsRules() async throws {
+        let recorder = RequestRecorder()
+        MockURLProtocol.register(host: testHost) { request in
+            recorder.record(request)
+            switch (request.httpMethod, request.url?.path) {
+            case ("DELETE", "/api/mcp/servers/srv-1"):
+                return Self.jsonResponse(for: request, json: #"{"servers":[],"summary":{"total":0,"healthy":0,"issues":0}}"#)
+            case ("DELETE", "/api/commands/review"):
+                return Self.jsonResponse(for: request, json: #"{"items":[],"summary":{"total":0,"synced":0,"drifted":0}}"#)
+            case ("POST", "/api/hooks/clean"):
+                return Self.jsonResponse(
+                    for: request,
+                    json: #"{"cleanedIds":["hk-1"],"backupDir":"/tmp/bak","snapshot":{"items":[],"summary":{"total":0,"healthy":0,"zombie":0,"disabled":0}}}"#
+                )
+            case ("DELETE", "/api/rules/rule-1"):
+                return Self.jsonResponse(for: request, json: #"{"ok":true}"#)
+            case ("POST", "/api/rules/sync"):
+                return Self.jsonResponse(for: request, json: #"{"syncedTargets":["codex"],"backupDir":"/tmp/rules-bak"}"#)
+            default:
+                return Self.jsonResponse(for: request, status: 404, json: "{}")
+            }
+        }
+
+        let client = makeClient()
+        _ = try await client.deleteMCPServer(id: "srv-1", skipBackup: true)
+        _ = try await client.deleteCommand(name: "review", skipBackup: true)
+        let cleaned = try await client.cleanHooks(ids: ["hk-1"], backup: true)
+        try await client.deleteRule(id: "rule-1")
+        let synced = try await client.syncRules(targetIds: ["codex"])
+
+        XCTAssertEqual(cleaned.cleanedIds, ["hk-1"])
+        XCTAssertEqual(synced.syncedTargets, ["codex"])
+
+        let calls = recorder.all
+        XCTAssertEqual(calls[0].method, "DELETE")
+        XCTAssertEqual(calls[0].query, "backup=false")
+        XCTAssertEqual(calls[1].method, "DELETE")
+        XCTAssertEqual(calls[1].query, "backup=false")
+        XCTAssertEqual(calls[2].method, "POST")
+        XCTAssertEqual(calls[3].method, "DELETE")
+        XCTAssertEqual(calls[4].method, "POST")
+    }
+
+    func testDecodeClientsToolSettingsMarketplaceOperationsAndLogs() async throws {
+        let recorder = RequestRecorder()
+        MockURLProtocol.register(host: testHost) { request in
+            recorder.record(request)
+            switch (request.httpMethod, request.url?.path) {
+            case ("GET", "/api/clients"):
+                return Self.jsonResponse(for: request, json: #"{"clients":[{"id":"codex","name":"Codex","installed":true}]}"#)
+            case ("GET", "/api/tools/settings"):
+                return Self.jsonResponse(
+                    for: request,
+                    json: #"{"npmRegistryMode":"mirror","customNpmRegistry":"https://registry.npmmirror.com","fallbackToOfficial":true,"effectiveNpmRegistry":"https://registry.npmmirror.com","officialNpmRegistry":"https://registry.npmjs.org"}"#
+                )
+            case ("GET", "/api/marketplace/skills/popular"):
+                return Self.jsonResponse(for: request, json: #"{"items":[{"id":"m1","name":"Top Skill","stars":42,"installs":100}]}"#)
+            case ("GET", "/api/marketplace/skills/search"):
+                return Self.jsonResponse(for: request, json: #"{"items":[{"id":"m2","name":"Matched Skill"}]}"#)
+            case ("GET", "/api/operations"):
+                return Self.jsonResponse(for: request, json: #"{"operations":[{"id":"op-1","kind":"bind","status":"succeeded"}]}"#)
+            case ("GET", "/api/logs/application"):
+                return Self.jsonResponse(for: request, json: #"{"entries":[{"timestamp":"2026-12-17T12:00:00Z","level":"info","module":"http","message":"GET /api/health 200"}]}"#)
+            default:
+                return Self.jsonResponse(for: request, status: 404, json: "{}")
+            }
+        }
+
+        let client = makeClient()
+        let clients = try await client.listClients()
+        XCTAssertEqual(clients.clients?.first?.installed, true)
+
+        let settings = try await client.getToolSettings()
+        XCTAssertEqual(settings.npmRegistryMode, "mirror")
+        XCTAssertEqual(settings.effectiveNpmRegistry, "https://registry.npmmirror.com")
+
+        let popular = try await client.listMarketplaceSkills(query: "", limit: 10)
+        XCTAssertEqual(popular.items?.first?.id, "m1")
+
+        let search = try await client.listMarketplaceSkills(query: "swift", limit: 15)
+        XCTAssertEqual(search.items?.first?.id, "m2")
+
+        let ops = try await client.listOperations(limit: 25)
+        XCTAssertEqual(ops.operations?.first?.id, "op-1")
+
+        let logs = try await client.listApplicationLogs(limit: 50)
+        XCTAssertEqual(logs.entries?.first?.module, "http")
+
+        let calls = recorder.all
+        XCTAssertEqual(calls[2].query, "limit=10&offset=0")
+        XCTAssertEqual(calls[3].query, "q=swift&limit=15&offset=0")
+        XCTAssertEqual(calls[4].query, "limit=25")
+        XCTAssertEqual(calls[5].query, "limit=50")
+    }
+
+    func testQueryParametersSafelyEncodeSpecialAndUnicodeCharacters() async throws {
+        let recorder = RequestRecorder()
+        MockURLProtocol.register(host: testHost) { request in
+            recorder.record(request)
+            switch request.url?.path {
+            case "/api/marketplace/skills/search":
+                return Self.jsonResponse(for: request, json: #"{"items":[{"id":"m-special","name":"C++ Helper"}]}"#)
+            case "/api/skills":
+                return Self.jsonResponse(for: request, json: #"{"sourceGroups":[]}"#)
+            default:
+                return Self.jsonResponse(for: request, status: 404, json: "{}")
+            }
+        }
+
+        let client = makeClient()
+        let specialQuery = "c++ & swift=1 技能 #2 100%"
+        let searchResult = try await client.listMarketplaceSkills(query: specialQuery, limit: 15)
+        XCTAssertEqual(searchResult.items?.first?.id, "m-special")
+
+        let specialView = "review&admin=1+中文 空格"
+        _ = try await client.listSkills(view: specialView)
+
+        let calls = recorder.all
+        XCTAssertEqual(calls.count, 2)
+
+        // Marketplace search query must encode &, =, +, spaces, #, %, and Chinese characters without splitting params.
+        let marketRawQuery = try XCTUnwrap(calls[0].query)
+        XCTAssertFalse(marketRawQuery.contains("+"), "Literal '+' must be percent-encoded as %2B for Go url.ParseQuery compatibility")
+        XCTAssertTrue(marketRawQuery.contains("%2B%2B"))
+        XCTAssertTrue(marketRawQuery.contains("%26"))
+        XCTAssertTrue(marketRawQuery.contains("%3D"))
+        XCTAssertTrue(marketRawQuery.contains("%20"))
+        XCTAssertTrue(marketRawQuery.contains("%23"))
+        XCTAssertTrue(marketRawQuery.contains("%25"))
+        XCTAssertTrue(marketRawQuery.contains("%E6%8A%80%E8%83%BD"))
+
+        let marketItems = try XCTUnwrap(calls[0].queryItems)
+        XCTAssertEqual(marketItems.count, 3)
+        XCTAssertEqual(marketItems[0], URLQueryItem(name: "q", value: specialQuery))
+        XCTAssertEqual(marketItems[1], URLQueryItem(name: "limit", value: "15"))
+        XCTAssertEqual(marketItems[2], URLQueryItem(name: "offset", value: "0"))
+
+        // Skills view query must also use URLQueryItem encoding without parameter injection.
+        let skillsRawQuery = try XCTUnwrap(calls[1].query)
+        XCTAssertFalse(skillsRawQuery.contains("+"))
+        XCTAssertTrue(skillsRawQuery.contains("%26"))
+        XCTAssertTrue(skillsRawQuery.contains("%3D"))
+        XCTAssertTrue(skillsRawQuery.contains("%2B"))
+        let skillsItems = try XCTUnwrap(calls[1].queryItems)
+        XCTAssertEqual(skillsItems, [URLQueryItem(name: "view", value: specialView)])
+    }
+
+    // MARK: - Error Mapping (401 / 400 / 500 / Network / Decoding)
+
+    func testHTTP401_400_500MappedToAPIErrorHTTPStatus() async {
+        MockURLProtocol.register(host: testHost) { request in
+            switch request.url?.path {
+            case "/api/health":
+                return Self.jsonResponse(for: request, status: 401, json: #"{"error":"unauthorized"}"#)
+            case "/api/overview":
+                return Self.jsonResponse(for: request, status: 400, json: #"{"error":"bad request"}"#)
+            default:
+                return Self.jsonResponse(for: request, status: 500, json: #"{"error":"internal failure"}"#)
+            }
+        }
+
+        let client = makeClient()
+
+        do {
+            _ = try await client.getHealth()
+            XCTFail("Expected 401 APIError")
+        } catch let error as APIError {
+            XCTAssertEqual(error, .httpStatus(401, #"{"error":"unauthorized"}"#))
+            XCTAssertEqual(error.errorDescription, #"HTTP 401: {"error":"unauthorized"}"#)
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
+
+        do {
+            _ = try await client.getOverview()
+            XCTFail("Expected 400 APIError")
+        } catch let error as APIError {
+            XCTAssertEqual(error, .httpStatus(400, #"{"error":"bad request"}"#))
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
+
+        do {
+            _ = try await client.listHooks()
+            XCTFail("Expected 500 APIError")
+        } catch let error as APIError {
+            XCTAssertEqual(error, .httpStatus(500, #"{"error":"internal failure"}"#))
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
+    }
+
+    func testNetworkFailurePropagatesURLError() async {
+        MockURLProtocol.register(host: testHost) { _ in
+            throw URLError(.cannotConnectToHost)
+        }
+
+        let client = makeClient()
+        do {
+            _ = try await client.getHealth()
+            XCTFail("Expected URLError")
+        } catch let error as URLError {
+            XCTAssertEqual(error.code, .cannotConnectToHost)
+        } catch {
+            XCTFail("Expected URLError, got \(error)")
+        }
+    }
+
+    func testMalformedJSONPropagatesDecodingError() async {
+        MockURLProtocol.register(host: testHost) { request in
+            Self.jsonResponse(for: request, status: 200, json: #"{"ok":"not-a-bool"}"#)
+        }
+
+        let client = makeClient()
+        do {
+            _ = try await client.getHealth()
+            XCTFail("Expected DecodingError")
+        } catch is DecodingError {
+            // Expected
+        } catch {
+            XCTFail("Expected DecodingError, got \(error)")
+        }
+    }
+}

@@ -1,0 +1,1195 @@
+import Foundation
+import Observation
+
+public enum NavSection: String, CaseIterable, Identifiable, Hashable {
+    case overview, skills, plugins, rules, mcp, commands, hooks, tools, marketplace, logs
+
+    public var id: String { rawValue }
+
+    public func title(for locale: AppLocale) -> String {
+        switch self {
+        case .overview: return L10n.t("总览", "Overview", locale: locale)
+        case .skills: return "Skills"
+        case .plugins: return "Plugin"
+        case .rules: return L10n.t("全局规则", "Global Rules", locale: locale)
+        case .mcp: return L10n.t("MCP 服务器", "MCP Servers", locale: locale)
+        case .commands: return "Slash command"
+        case .hooks: return "Hooks"
+        case .tools: return L10n.t("AI 工具", "AI Tools", locale: locale)
+        case .marketplace: return L10n.t("发现商城", "Marketplace", locale: locale)
+        case .logs: return L10n.t("日志与审计", "Logs & Audit", locale: locale)
+        }
+    }
+
+    public var title: String { title(for: .zh) }
+
+    public var symbol: String {
+        switch self {
+        case .overview: return "square.grid.2x2"
+        case .skills: return "sparkles"
+        case .plugins: return "shippingbox"
+        case .rules: return "text.badge.checkmark"
+        case .mcp: return "server.rack"
+        case .commands: return "slash.circle"
+        case .hooks: return "bolt.horizontal.circle"
+        case .tools: return "cpu"
+        case .marketplace: return "safari"
+        case .logs: return "clock.arrow.circlepath"
+        }
+    }
+
+    public static var workspaceItems: [NavSection] { [.overview, .skills, .plugins, .rules, .mcp, .commands, .hooks, .tools] }
+    public static var ecosystemItems: [NavSection] { [.marketplace, .logs] }
+}
+
+public enum EngineStatus: Equatable {
+    case idle
+    case starting
+    case connected(port: Int, version: String)
+    case failed(String)
+}
+
+public struct KnownHarness: Identifiable, Sendable {
+    public let id: String
+    public let label: String
+    public static let all: [KnownHarness] = [
+        .init(id: "codex", label: "Codex"),
+        .init(id: "claude_code", label: "Claude Code"),
+        .init(id: "cursor", label: "Cursor"),
+        .init(id: "opencode", label: "OpenCode"),
+        .init(id: "openclaw", label: "OpenClaw"),
+        .init(id: "antigravity", label: "Antigravity"),
+    ]
+}
+
+@MainActor
+@Observable
+public final class AppStore {
+    public let supervisor: any SidecarSupervising
+    private let apiClientFactory: @Sendable (URL, String) -> any SkillKingAPIClientProtocol
+    private let userDefaults: UserDefaults
+
+    // Navigation & Shell
+    public var locale: AppLocale = .zh {
+        didSet { userDefaults.set(locale.rawValue, forKey: "skillking.locale") }
+    }
+    public var selectedSection: NavSection = .overview {
+        didSet {
+            if selectedSection != oldValue {
+                skillDetailSheetPresented = false
+                pluginDetailSheetPresented = false
+                toolManageSheetPresented = false
+                marketplaceDetailSheetPresented = false
+                syncInspectorPreview()
+            }
+        }
+    }
+
+    public var isShowingDetailPage: Bool {
+        switch selectedSection {
+        case .skills: return skillDetailSheetPresented
+        case .plugins: return pluginDetailSheetPresented
+        case .tools: return toolManageSheetPresented
+        case .marketplace: return marketplaceDetailSheetPresented
+        default: return false
+        }
+    }
+    public var inspectorPresented: Bool = false {
+        didSet {
+            if inspectorPresented {
+                syncInspectorPreview()
+            }
+        }
+    }
+    public var commandPalettePresented: Bool = false
+    public var toastMessage: String?
+    public var busyMessage: String?
+
+    // Engine & Core Data
+    public var engineStatus: EngineStatus = .idle
+    public var health: HealthResponse?
+    public var overview: OverviewResponse?
+    public var clients: [ClientProductDTO] = []
+    public var isRefreshing: Bool = false
+    public var skillsLoading: Bool = false
+    public var lastError: String?
+
+    public var isInitialLoading: Bool {
+        engineStatus == .idle || engineStatus == .starting || (isRefreshing && overview == nil)
+    }
+
+    // Skills
+    public var skillFilter: String = "managed" // managed | review
+    public var skillHarnessFilter: String = "all"
+    public var skillStatusFilter: String = "all" // all | enabled | disabled | modified
+    public var skillSortBy: String = "name" // name | bindings
+    public var skillGroupBySource: Bool = true
+    public var skillViewMode: String = "list" // list | grid
+    public var skillSearch: String = ""
+    public var skillGroups: [SkillSourceGroupDTO] = []
+    public var selectedSkillID: String? {
+        didSet {
+            if selectedSkillID != oldValue, !suppressInspectorPreviewSync {
+                syncInspectorPreview()
+            }
+        }
+    }
+    public var bulkSelectedSkillIDs: Set<String> = []
+    public var isBulkOperating: Bool = false
+    public var detailedSkill: SkillItemDTO?
+    public var skillDetailLoading: Bool = false
+    public var skillDetailSheetPresented: Bool = false
+    public var isUpdatingSkillSource: Bool = false
+
+    public var existingCustomGroups: [String] {
+        var canonicalByKey: [String: String] = [:]
+        for group in skillGroups {
+            for skill in group.skills {
+                if let g = skill.customGroup?.trimmingCharacters(in: .whitespacesAndNewlines), !g.isEmpty {
+                    let key = g.lowercased()
+                    if let existing = canonicalByKey[key] {
+                        if g < existing {
+                            canonicalByKey[key] = g
+                        }
+                    } else {
+                        canonicalByKey[key] = g
+                    }
+                }
+            }
+        }
+        return canonicalByKey.values.sorted { lhs, rhs in
+            let caseInsensitive = lhs.localizedCaseInsensitiveCompare(rhs)
+            if caseInsensitive != .orderedSame {
+                return caseInsensitive == .orderedAscending
+            }
+            return lhs < rhs
+        }
+    }
+    private var skillDetailTask: Task<Void, Never>?
+    private var skillDetailRequestToken: UInt64 = 0
+    private var suppressInspectorPreviewSync: Bool = false
+    public var importFolderPath: String?
+    public var importedFolderCandidates: [String] = []
+    public var importSheetPresented: Bool = false
+
+    // Plugins
+    public var pluginFilter: String = "all" // all | update
+    public var pluginStatusFilter: String = "all" // all | enabled | disabled | with_components
+    public var pluginSourceFilter: String = "all"
+    public var pluginSortBy: String = "name" // name | components
+    public var pluginGroupBySource: Bool = true
+    public var pluginViewMode: String = "list" // list | grid
+    public var plugins: [PluginRecordDTO] = []
+    public var pluginOperations: [PluginOperationRecordDTO] = []
+    public var selectedPluginID: String?
+    public var pluginDetailSheetPresented: Bool = false
+
+    // Settings (Orca-style in-window workspace)
+    public var settingsModeActive: Bool = false
+    public var selectedSettingsSection: SettingsSection = .general
+    public var settingsSearch: String = ""
+
+    // AI Tools
+    public var tools: [ToolSnapshotDTO] = []
+    public var toolSettings: ToolSettingsDTO?
+    public var toolSettingsSheetPresented: Bool = false
+    public var toolSearch: String = ""
+    public var toolKindFilter: String = "all" // all | cli | desktop_app
+    public var toolStatusFilter: String = "all" // all | installed | updatable | not_installed
+    public var toolViewMode: String = "list" // list | grid
+    public var selectedToolID: String?
+    public var toolManageSheetPresented: Bool = false
+    public var activeToolOperation: ToolOperationDTO?
+    public var activeToolOperationOutput: String = ""
+    public var toolOperationSheetPresented: Bool = false
+    private var activeToolOperationTask: Task<Void, Never>?
+
+    // Global Rules
+    public var rulesTab: String = "base" // base | harness | targets
+    public var rules: [RuleItemDTO] = []
+    public var ruleTargets: [RuleTargetStatusDTO] = []
+
+    // MCP Servers
+    public var mcpFilter: String = "all" // all | healthy | issues
+    public var mcpServers: [MCPServerItemDTO] = []
+    public var mcpSummary: MCPSummaryDTO = MCPSummaryDTO(total: 0, healthy: 0, issues: 0)
+
+    // Hooks
+    public var hooksFilter: String = "all" // all | zombie | healthy
+    public var hooks: [HookItemDTO] = []
+    public var hooksSummary: HooksSummaryDTO = HooksSummaryDTO(total: 0, healthy: 0, zombie: 0, disabled: 0)
+
+    // Slash Commands
+    public var commands: [CommandItemDTO] = []
+    public var commandsSummary: CommandsSummaryDTO = CommandsSummaryDTO(total: 0, synced: 0, drifted: 0)
+    public var commandSearch: String = ""
+
+    // Marketplace
+    public var marketplaceQuery: String = ""
+    public var marketplaceSubmittedQuery: String = ""
+    public var marketplaceItems: [MarketplaceSkillItemDTO] = []
+    private var marketplacePopularCache: [MarketplaceSkillItemDTO] = []
+    private var marketplaceSearchTask: Task<Void, Never>?
+    public var selectedMarketplaceID: String?
+    public var marketplaceDetail: MarketplaceSkillDetailResponse?
+    public var marketplaceDetailError: String?
+    public var marketplaceDetailSheetPresented: Bool = false
+    public var marketplaceLoading: Bool = false
+
+    // Logs & Operations
+    public var logsTab: String = "application" // application | operations
+    public var operations: [OperationRecordDTO] = []
+    public var toolOperations: [ToolOperationDTO] = []
+    public var applicationLogs: [ApplicationLogEntryDTO] = []
+    public var logSearch: String = ""
+    public var logLevel: String = "all"
+    public var logModule: String = "all"
+    public var logPaused: Bool = false
+
+    // Universal Pending Plan Sheet
+    public var pendingPlan: SkillPlanDTO?
+    public var isApplyingPlan: Bool = false
+
+    private var apiClient: (any SkillKingAPIClientProtocol)?
+
+    public init(
+        supervisor: any SidecarSupervising = SidecarSupervisor(),
+        apiClient: (any SkillKingAPIClientProtocol)? = nil,
+        apiClientFactory: @escaping @Sendable (URL, String) -> any SkillKingAPIClientProtocol = { baseURL, token in
+            SkillKingAPIClient(baseURL: baseURL, bearerToken: token)
+        },
+        userDefaults: UserDefaults = .standard
+    ) {
+        self.supervisor = supervisor
+        self.apiClient = apiClient
+        self.apiClientFactory = apiClientFactory
+        self.userDefaults = userDefaults
+        self.locale = AppLocale(rawValue: userDefaults.string(forKey: "skillking.locale") ?? "zh-CN") ?? .zh
+    }
+
+    public var selectedSkill: SkillItemDTO? {
+        let targetID = selectedSkillID ?? skillGroups.first?.skills.first?.id
+        if let detailedSkill, let targetID, detailedSkill.id == targetID { return detailedSkill }
+        if let targetID {
+            for g in skillGroups {
+                if let hit = g.skills.first(where: { $0.id == targetID }) { return hit }
+            }
+        }
+        return skillGroups.first?.skills.first
+    }
+
+    public var selectedPlugin: PluginRecordDTO? {
+        plugins.first(where: { $0.id == selectedPluginID }) ?? plugins.first
+    }
+
+    public var selectedTool: ToolSnapshotDTO? {
+        tools.first(where: { $0.id == selectedToolID }) ?? tools.first
+    }
+
+    public func isClientInstalled(_ harnessID: String) -> Bool {
+        if let hit = clients.first(where: { $0.id == harnessID }), let installed = hit.installed {
+            return installed
+        }
+        if let h = overview?.harnesses.first(where: { $0.id == harnessID }) {
+            return h.detected
+        }
+        return false
+    }
+
+    public func notify(_ msg: String) {
+        toastMessage = msg
+        Task {
+            try? await Task.sleep(for: .seconds(2.8))
+            if toastMessage == msg { toastMessage = nil }
+        }
+    }
+
+    // MARK: - Lifecycle
+
+    public func bootstrap() async {
+        guard engineStatus == .idle else { return }
+        engineStatus = .starting
+        lastError = nil
+        do {
+            let (handshake, token) = try await supervisor.start()
+            apiClient = apiClientFactory(handshake.baseURL, token)
+            engineStatus = .connected(port: handshake.port, version: handshake.version)
+            await refreshAll()
+            refreshToolsInBackground()
+        } catch {
+            engineStatus = .failed(error.localizedDescription)
+            lastError = error.localizedDescription
+        }
+    }
+
+    public func restartEngine() async {
+        engineStatus = .starting
+        lastError = nil
+        do {
+            let (handshake, token) = try await supervisor.restart()
+            apiClient = apiClientFactory(handshake.baseURL, token)
+            engineStatus = .connected(port: handshake.port, version: handshake.version)
+            await refreshAll()
+            refreshToolsInBackground()
+            notify("Go Core Sidecar 已重启并连接")
+        } catch {
+            engineStatus = .failed(error.localizedDescription)
+            lastError = error.localizedDescription
+        }
+    }
+
+    private func refreshToolsInBackground() {
+        guard let client = apiClient else { return }
+        Task { [weak self] in
+            guard let self else { return }
+            if let scanned = try? await client.scanTools(), let list = scanned.tools {
+                self.tools = list
+            }
+        }
+    }
+
+    public func shutdown() {
+        Task { await supervisor.stop() }
+    }
+
+    // MARK: - Refresh & Queries
+
+    public func refreshAll() async {
+        guard let client = apiClient else { return }
+        isRefreshing = true
+        defer { isRefreshing = false }
+
+        async let healthReq = try? client.getHealth()
+        async let overviewReq = try? client.getOverview()
+        async let skillsReq = try? client.listSkills(view: skillFilter).sourceGroups
+        async let clientsReq = try? client.listClients().clients
+        async let pluginsReq = try? client.listPlugins().allPlugins
+        async let toolsReq = try? client.listTools().tools
+        async let toolSettingsReq = try? client.getToolSettings()
+        async let opsReq = try? client.listOperations()
+        async let toolOpsReq = try? client.listToolOperations()
+        async let pluginOpsReq = try? client.listPluginOperations()
+        async let logsReq = logPaused ? nil : (try? client.listApplicationLogs().entries)
+
+        if let v = await healthReq { health = v }
+        if let v = await toolsReq { tools = v }
+        if let v = await toolSettingsReq { toolSettings = v }
+        if let v = await overviewReq { overview = v }
+        if let v = await skillsReq { skillGroups = v }
+        if let v = await clientsReq { clients = v }
+        if let v = await pluginsReq { plugins = v }
+        if let v = await opsReq { operations = v.operations ?? [] }
+        if let v = await toolOpsReq { toolOperations = v.operations ?? [] }
+        if let v = await pluginOpsReq { pluginOperations = v.operations ?? [] }
+        if !logPaused, let v = await logsReq { applicationLogs = v }
+
+        async let rulesTask: Void = loadRules()
+        async let mcpTask: Void = loadMCPServers()
+        async let hooksTask: Void = loadHooks()
+        async let commandsTask: Void = loadCommands()
+        _ = await (rulesTask, mcpTask, hooksTask, commandsTask)
+
+        if selectedSkillID == nil { selectedSkillID = skillGroups.first?.skills.first?.id }
+        if selectedPluginID == nil { selectedPluginID = plugins.first?.id }
+        if selectedToolID == nil { selectedToolID = tools.first?.id }
+        if let sid = selectedSkillID, detailedSkill?.id == sid,
+           let fresh = try? await client.getSkill(id: sid),
+           selectedSkillID == sid {
+            detailedSkill = fresh
+        }
+        syncInspectorPreview()
+    }
+
+    public func rescanAll() async {
+        guard let client = apiClient else { return }
+        isRefreshing = true
+        busyMessage = "正在重新扫描本机全部资产…"
+        defer {
+            isRefreshing = false
+            busyMessage = nil
+        }
+        _ = try? await client.scanSkills()
+        _ = try? await client.scanClients()
+        _ = try? await client.scanPlugins()
+        _ = try? await client.scanTools()
+        await refreshAll()
+        notify("已完成本机全部 Harness 与资产重新扫描")
+    }
+
+    public func loadSkills(view: String) async {
+        skillFilter = view
+        bulkSelectedSkillIDs.removeAll()
+        skillsLoading = true
+        defer { skillsLoading = false }
+        guard let client = apiClient else { return }
+        do {
+            skillGroups = (try await client.listSkills(view: view)).sourceGroups ?? []
+            if !skillDetailSheetPresented {
+                let stillExists = selectedSkillID.map { id in
+                    skillGroups.contains(where: { $0.skills.contains(where: { $0.id == id }) })
+                } ?? false
+                if !stillExists {
+                    selectedSkillID = skillGroups.first?.skills.first?.id
+                }
+            }
+        } catch {
+            lastError = error.localizedDescription
+        }
+    }
+
+    public func toggleBulkSelection(_ skillID: String) {
+        if bulkSelectedSkillIDs.contains(skillID) {
+            bulkSelectedSkillIDs.remove(skillID)
+        } else {
+            bulkSelectedSkillIDs.insert(skillID)
+        }
+    }
+
+    public func bulkAdoptSelected() async {
+        guard let client = apiClient, !bulkSelectedSkillIDs.isEmpty else { return }
+        isBulkOperating = true
+        defer {
+            isBulkOperating = false
+            busyMessage = nil
+        }
+        let targets = skillGroups.flatMap(\.skills).filter { bulkSelectedSkillIDs.contains($0.id) && $0.managementState == "candidate" }
+        var succeeded = 0
+        for (idx, skill) in targets.enumerated() {
+            busyMessage = "正在接管 Skill (\(idx + 1)/\(targets.count))：\(skill.name)…"
+            guard let hash = skill.contentHash else { continue }
+            if let plan = try? await client.createAdoptPlan(skillId: skill.id, expectedHash: hash), plan.canApply {
+                if (try? await client.applyPlan(planId: plan.id, skipBackup: true)) != nil { succeeded += 1 }
+            }
+        }
+        busyMessage = "正在刷新资产列表…"
+        bulkSelectedSkillIDs.removeAll()
+        await refreshAll()
+        notify("批量接管完成：成功 \(succeeded)/\(targets.count) 个 Skill")
+    }
+
+    public func bulkSetBindingSelected(enable: Bool) async {
+        guard let client = apiClient, !bulkSelectedSkillIDs.isEmpty else { return }
+        isBulkOperating = true
+        defer {
+            isBulkOperating = false
+            busyMessage = nil
+        }
+        let targets = skillGroups.flatMap(\.skills).filter { bulkSelectedSkillIDs.contains($0.id) && $0.managementState == "managed" }
+        let activeHarnesses = KnownHarness.all.filter { isClientInstalled($0.id) }
+        var ops = 0
+        for (idx, skill) in targets.enumerated() {
+            busyMessage = "正在\(enable ? "启用" : "停用") Skill (\(idx + 1)/\(targets.count))：\(skill.name)…"
+            guard let hash = skill.contentHash else { continue }
+            for h in activeHarnesses {
+                let currentlyOn = skill.bindings?.contains(where: { $0.harness == h.id && $0.isEnabled }) ?? false
+                if currentlyOn == enable { continue }
+                let plan = enable
+                    ? (try? await client.createBindPlan(skillId: skill.id, harness: h.id, expectedHash: hash))
+                    : (try? await client.createUnbindPlan(skillId: skill.id, harness: h.id, expectedHash: hash))
+                if let plan, plan.canApply, (try? await client.applyPlan(planId: plan.id, skipBackup: true)) != nil {
+                    ops += 1
+                }
+            }
+        }
+        busyMessage = "正在刷新资产列表…"
+        bulkSelectedSkillIDs.removeAll()
+        await refreshAll()
+        notify("批量\(enable ? "启用" : "停用")完成：已应用 \(ops) 项绑定变更")
+    }
+
+    public func bulkDeleteSelected(skipBackup: Bool = true) async {
+        guard let client = apiClient, !bulkSelectedSkillIDs.isEmpty else { return }
+        isBulkOperating = true
+        defer {
+            isBulkOperating = false
+            busyMessage = nil
+        }
+        let targets = skillGroups.flatMap(\.skills).filter {
+            bulkSelectedSkillIDs.contains($0.id) && ($0.managementState == "managed" || $0.managementState == "candidate")
+        }
+        var deleted = 0
+        for (idx, skill) in targets.enumerated() {
+            busyMessage = "正在删除 Skill (\(idx + 1)/\(targets.count))：\(skill.name)…"
+            guard let hash = skill.contentHash else { continue }
+            if let plan = try? await client.createDeletePlan(skillId: skill.id, expectedHash: hash), plan.canApply {
+                if (try? await client.applyPlan(planId: plan.id, skipBackup: skipBackup)) != nil { deleted += 1 }
+            }
+        }
+        busyMessage = "正在刷新资产列表…"
+        bulkSelectedSkillIDs.removeAll()
+        await refreshAll()
+        notify(skipBackup ? "批量删除完成：已直接删除 \(deleted) 个 Skill" : "批量删除完成：已备份并删除 \(deleted) 个 Skill")
+    }
+
+    public func syncInspectorPreview() {
+        guard inspectorPresented, selectedSection == .skills, let id = selectedSkill?.id else { return }
+        preloadSkillDetail(id: id)
+    }
+
+    public func preloadSkillDetail(id: String) {
+        if selectedSkillID == nil {
+            suppressInspectorPreviewSync = true
+            selectedSkillID = id
+            suppressInspectorPreviewSync = false
+        }
+        if detailedSkill?.id == id, detailedSkill?.document?.raw != nil { return }
+        skillDetailTask?.cancel()
+        skillDetailTask = nil
+        skillDetailRequestToken &+= 1
+        let requestToken = skillDetailRequestToken
+        skillDetailLoading = true
+        skillDetailTask = Task { [weak self] in
+            guard let self else { return }
+            defer {
+                if self.skillDetailRequestToken == requestToken && (self.selectedSkillID ?? id) == id {
+                    self.skillDetailLoading = false
+                }
+            }
+            guard !Task.isCancelled, self.skillDetailRequestToken == requestToken else { return }
+            guard let client = self.apiClient else { return }
+            do {
+                let detail = try await client.getSkill(id: id)
+                guard !Task.isCancelled, self.skillDetailRequestToken == requestToken, (self.selectedSkillID ?? id) == id else { return }
+                self.detailedSkill = detail
+            } catch {
+                if !Task.isCancelled && !(error is CancellationError) && self.skillDetailRequestToken == requestToken && (self.selectedSkillID ?? id) == id {
+                    self.lastError = "Skill 详情加载失败：\(error.localizedDescription)"
+                }
+            }
+        }
+    }
+
+    public func openSkillDetail(id: String) {
+        skillDetailTask?.cancel()
+        skillDetailTask = nil
+        skillDetailRequestToken &+= 1
+        let requestToken = skillDetailRequestToken
+
+        suppressInspectorPreviewSync = true
+        selectedSkillID = id
+        suppressInspectorPreviewSync = false
+
+        if detailedSkill?.id != id {
+            detailedSkill = nil
+        }
+        skillDetailLoading = true
+        skillDetailSheetPresented = true
+
+        skillDetailTask = Task { [weak self] in
+            guard let self else { return }
+            defer {
+                if self.skillDetailRequestToken == requestToken && self.selectedSkillID == id {
+                    self.skillDetailLoading = false
+                }
+            }
+            guard !Task.isCancelled, self.skillDetailRequestToken == requestToken, self.selectedSkillID == id else { return }
+            guard let client = self.apiClient else { return }
+            do {
+                let detail = try await client.getSkill(id: id)
+                guard !Task.isCancelled, self.skillDetailRequestToken == requestToken, self.selectedSkillID == id else { return }
+                self.detailedSkill = detail
+            } catch {
+                if !Task.isCancelled && !(error is CancellationError) && self.skillDetailRequestToken == requestToken && self.selectedSkillID == id {
+                    self.lastError = "Skill 详情加载失败：\(error.localizedDescription)"
+                }
+            }
+        }
+    }
+
+    // MARK: - Skill Plans (Bind / Unbind / Adopt / Edit / Update / Copy / Delete)
+
+    public func requestSkillBinding(skill: SkillItemDTO, harness: String, enable: Bool) async {
+        guard let client = apiClient, let hash = skill.contentHash else {
+            notify("缺少内容校验 Hash，请先刷新资产")
+            return
+        }
+        do {
+            let plan = enable
+                ? try await client.createBindPlan(skillId: skill.id, harness: harness, expectedHash: hash)
+                : try await client.createUnbindPlan(skillId: skill.id, harness: harness, expectedHash: hash)
+            pendingPlan = plan
+        } catch {
+            notify("生成绑定 Plan 失败：\(error.localizedDescription)")
+        }
+    }
+
+    public func requestSkillAdopt(skill: SkillItemDTO) async {
+        guard let client = apiClient, let hash = skill.contentHash else { return }
+        do {
+            pendingPlan = try await client.createAdoptPlan(skillId: skill.id, expectedHash: hash)
+        } catch {
+            notify("生成接管 Plan 失败：\(error.localizedDescription)")
+        }
+    }
+
+    public func requestSkillCopy(skill: SkillItemDTO) async {
+        guard let client = apiClient, let hash = skill.contentHash else { return }
+        do {
+            pendingPlan = try await client.createCopyPlan(skillId: skill.id, expectedHash: hash)
+        } catch {
+            notify("生成复制 Plan 失败：\(error.localizedDescription)")
+        }
+    }
+
+    public func requestSkillEdit(skill: SkillItemDTO, raw: String) async {
+        guard let client = apiClient, let hash = skill.contentHash else { return }
+        do {
+            pendingPlan = try await client.createEditPlan(skillId: skill.id, expectedHash: hash, raw: raw)
+        } catch {
+            notify("生成编辑 Plan 失败：\(error.localizedDescription)")
+        }
+    }
+
+    public func requestSkillUpdate(skill: SkillItemDTO, strategy: String) async {
+        guard let client = apiClient, let hash = skill.contentHash else { return }
+        do {
+            pendingPlan = try await client.createUpdatePlan(skillId: skill.id, expectedHash: hash, strategy: strategy)
+        } catch {
+            notify("检查更新失败：\(error.localizedDescription)")
+        }
+    }
+
+    @discardableResult
+    public func updateSkillSource(
+        skillId: String,
+        mode: String,
+        repositoryUrl: String? = nil,
+        sourcePath: String? = nil,
+        customGroup: String? = nil,
+        successMessage: String = "已更新来源归属"
+    ) async -> Bool {
+        guard let client = apiClient else { return false }
+        isUpdatingSkillSource = true
+        busyMessage = "正在更新来源归属…"
+        defer {
+            isUpdatingSkillSource = false
+            busyMessage = nil
+        }
+        do {
+            let updated = try await client.updateSkillSource(
+                skillId: skillId,
+                mode: mode,
+                repositoryUrl: repositoryUrl,
+                sourcePath: sourcePath,
+                customGroup: customGroup
+            )
+            if selectedSkillID == skillId {
+                detailedSkill = updated
+            }
+            await loadSkills(view: skillFilter)
+            notify(successMessage)
+            return true
+        } catch {
+            notify("更新来源失败：\(error.localizedDescription)")
+            return false
+        }
+    }
+
+    public func requestSkillDelete(skill: SkillItemDTO) async {
+        guard let client = apiClient, let hash = skill.contentHash else { return }
+        do {
+            pendingPlan = try await client.createDeletePlan(skillId: skill.id, expectedHash: hash)
+        } catch {
+            notify("生成删除 Plan 失败：\(error.localizedDescription)")
+        }
+    }
+
+    public func applyPendingPlan(skipBackup: Bool = false) async {
+        guard let client = apiClient, let plan = pendingPlan else { return }
+        isApplyingPlan = true
+        busyMessage = plan.kind == "delete" ? "正在删除 Skill…" : (plan.kind == "adopt" ? "正在接管 Skill…" : "正在应用变更…")
+        defer {
+            isApplyingPlan = false
+            busyMessage = nil
+        }
+        do {
+            _ = try await client.applyPlan(planId: plan.id, skipBackup: skipBackup)
+            pendingPlan = nil
+            await refreshAll()
+            if plan.kind == "delete" {
+                skillDetailTask?.cancel()
+                skillDetailTask = nil
+                skillDetailRequestToken &+= 1
+                if skillDetailSheetPresented {
+                    skillDetailSheetPresented = false
+                }
+                if detailedSkill?.id == plan.skillId || detailedSkill?.id == selectedSkillID {
+                    detailedSkill = nil
+                }
+            } else if let sid = selectedSkillID,
+                      skillDetailSheetPresented || inspectorPresented || detailedSkill?.id == sid {
+                if let detail = try? await client.getSkill(id: sid), selectedSkillID == sid {
+                    detailedSkill = detail
+                }
+            }
+            if plan.kind == "delete" {
+                notify(skipBackup ? "已直接删除 Skill" : "已备份并删除 Skill")
+            } else if plan.kind == "plugin_uninstall" {
+                notify("已卸载 Plugin")
+            } else {
+                notify(skipBackup ? "已直接应用变更 Plan" : "已备份并成功应用变更 Plan")
+            }
+        } catch {
+            notify("应用 Plan 失败：\(error.localizedDescription)")
+        }
+    }
+
+    // MARK: - Plugins
+
+    public func openPluginDetail(id: String) {
+        selectedPluginID = id
+        pluginDetailSheetPresented = true
+        Task {
+            guard let client = apiClient else { return }
+            if let ops = try? await client.listPluginOperations() {
+                pluginOperations = ops.operations ?? []
+            }
+        }
+    }
+
+    public func requestPluginAction(plugin: PluginRecordDTO, action: String) async {
+        guard let client = apiClient else { return }
+        do {
+            pendingPlan = try await client.createPluginPlan(id: plugin.id, action: action, expectedHash: plugin.contentHash ?? "")
+        } catch {
+            notify("生成 Plugin Plan 失败：\(error.localizedDescription)")
+        }
+    }
+
+    // MARK: - AI Tools
+
+    public func closeToolOperationSheet() {
+        activeToolOperationTask?.cancel()
+        activeToolOperationTask = nil
+        toolOperationSheetPresented = false
+        activeToolOperation = nil
+        activeToolOperationOutput = ""
+    }
+
+    public func openSettings(_ section: SettingsSection? = nil) {
+        if let section {
+            selectedSettingsSection = section
+        }
+        settingsSearch = ""
+        settingsModeActive = true
+        Task { await loadToolSettings() }
+    }
+
+    public func closeSettings() {
+        settingsModeActive = false
+        settingsSearch = ""
+    }
+
+    public func scanToolsOnly() async {
+        guard let client = apiClient else { return }
+        if let scanned = try? await client.scanTools(), let list = scanned.tools {
+            tools = list
+            notify("已重新扫描本机 \(list.count) 个 AI 工具")
+        }
+    }
+
+    public func loadToolSettings() async {
+        guard let client = apiClient else { return }
+        if let settings = try? await client.getToolSettings() {
+            toolSettings = settings
+        }
+    }
+
+    public func saveToolSettings(mode: String, customRegistry: String, fallbackToOfficial: Bool) async -> Bool {
+        guard let client = apiClient else { return false }
+        do {
+            let updated = try await client.updateToolSettings(
+                ToolSettingsUpdateBody(
+                    npmRegistryMode: mode,
+                    customNpmRegistry: customRegistry,
+                    fallbackToOfficial: fallbackToOfficial
+                )
+            )
+            toolSettings = updated
+            notify("已更新工具安装源设置：\(updated.effectiveNpmRegistry)")
+            _ = try? await client.scanTools()
+            tools = (try? await client.listTools())?.tools ?? tools
+            return true
+        } catch {
+            notify("保存工具更新源失败：\(error.localizedDescription)")
+            return false
+        }
+    }
+
+    public func runToolAction(tool: ToolSnapshotDTO, action: String, forceOfficialRegistry: Bool = false) async {
+        guard let client = apiClient else { return }
+        activeToolOperationTask?.cancel()
+        activeToolOperationTask = nil
+        do {
+            let accepted = try await client.startToolAction(id: tool.id, action: action, forceOfficialRegistry: forceOfficialRegistry)
+            let opID = accepted.operationId
+            let actionLabel = action == "repair" ? (forceOfficialRegistry ? "官方源重装" : "重新安装") : action
+            activeToolOperationOutput = "正在启动 \(actionLabel) \(tool.definition.name)…\n"
+            activeToolOperation = ToolOperationDTO(
+                id: opID,
+                toolId: tool.id,
+                action: action,
+                status: accepted.status ?? "queued",
+                startedAt: nil,
+                completedAt: nil,
+                finishedAt: nil,
+                output: nil,
+                summary: nil,
+                failure: nil
+            )
+            toolOperationSheetPresented = true
+
+            activeToolOperationTask = Task { [weak self] in
+                guard let self else { return }
+                let streamTask = Task { [weak self] in
+                    guard let self else { return }
+                    do {
+                        for try await event in client.streamToolOperation(id: opID) {
+                            guard !Task.isCancelled else { break }
+                            if event.type == "output", let chunk = event.data, !chunk.isEmpty {
+                                self.activeToolOperationOutput += chunk
+                            } else if event.type == "status", let status = event.status, let current = self.activeToolOperation, current.id == opID {
+                                self.activeToolOperation = ToolOperationDTO(
+                                    id: current.id,
+                                    toolId: current.toolId,
+                                    action: current.action,
+                                    status: status,
+                                    startedAt: current.startedAt,
+                                    completedAt: current.completedAt,
+                                    finishedAt: current.finishedAt,
+                                    output: current.output,
+                                    summary: current.summary,
+                                    failure: current.failure
+                                )
+                            }
+                        }
+                    } catch {
+                        // Stream errors fall back cleanly to status polling below.
+                    }
+                }
+                defer { streamTask.cancel() }
+
+                let terminalStates: Set<String> = ["succeeded", "failed", "cancelled", "interrupted"]
+                for _ in 0..<360 {
+                    if Task.isCancelled { break }
+                    if let op = try? await client.getToolOperation(id: opID) {
+                        self.activeToolOperation = op
+                        let lowered = op.status.lowercased()
+                        if terminalStates.contains(lowered) {
+                            if lowered == "failed", let failure = op.failure {
+                                var line = "\n[失败] \(failure.message)"
+                                if let detail = failure.detail, !detail.isEmpty {
+                                    line += "\n\(detail)"
+                                }
+                                self.activeToolOperationOutput += line + "\n"
+                            } else if lowered == "succeeded" {
+                                self.activeToolOperationOutput += "\n[完成] \(tool.definition.name) \(action) 已完成。\n"
+                            }
+                            await self.refreshAll()
+                            break
+                        }
+                    }
+                    try? await Task.sleep(for: .seconds(1))
+                }
+            }
+        } catch {
+            notify("启动工具操作失败：\(error.localizedDescription)")
+        }
+    }
+
+    // MARK: - Marketplace
+
+    public func scheduleMarketplaceSearch(immediate: Bool = false) {
+        let trimmed = marketplaceQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        let target = trimmed.count >= 2 ? trimmed : ""
+
+        // If cleared back to empty and we already have the popular cache, restore immediately without flicker
+        if target.isEmpty {
+            marketplaceSearchTask?.cancel()
+            if marketplaceSubmittedQuery != "" {
+                marketplaceSubmittedQuery = ""
+                if !marketplacePopularCache.isEmpty {
+                    marketplaceItems = marketplacePopularCache
+                    marketplaceLoading = false
+                    return
+                }
+            } else if !marketplaceItems.isEmpty {
+                return
+            }
+        } else if target == marketplaceSubmittedQuery && !marketplaceItems.isEmpty && !immediate {
+            return
+        }
+
+        marketplaceSearchTask?.cancel()
+        marketplaceSearchTask = Task {
+            if !immediate && !target.isEmpty {
+                try? await Task.sleep(for: .milliseconds(300))
+            }
+            guard !Task.isCancelled else { return }
+            marketplaceSubmittedQuery = target
+            await loadMarketplace(queryOverride: target)
+        }
+    }
+
+    public func loadMarketplace(queryOverride: String? = nil) async {
+        guard let client = apiClient else { return }
+        let query = queryOverride ?? marketplaceQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        marketplaceLoading = true
+        defer {
+            if marketplaceSubmittedQuery == query || queryOverride == nil {
+                marketplaceLoading = false
+            }
+        }
+        do {
+            let items = (try await client.listMarketplaceSkills(query: query)).items ?? []
+            guard !Task.isCancelled else { return }
+            marketplaceItems = items
+            if query.isEmpty {
+                marketplacePopularCache = items
+            }
+        } catch {
+            if !Task.isCancelled && (error as? URLError)?.code != .cancelled {
+                notify("加载商城失败：\(error.localizedDescription)")
+            }
+        }
+    }
+
+    public func openMarketplaceDetail(id: String) {
+        selectedMarketplaceID = id
+        marketplaceDetail = nil
+        marketplaceDetailError = nil
+        marketplaceDetailSheetPresented = true
+        Task {
+            guard let client = apiClient else { return }
+            do {
+                marketplaceDetail = try await client.getMarketplaceSkill(id: id)
+            } catch {
+                marketplaceDetailError = error.localizedDescription
+                notify("加载源码证据失败：\(error.localizedDescription)")
+            }
+        }
+    }
+
+    public func requestMarketplaceInstall(itemId: String) async {
+        guard let client = apiClient else { return }
+        do {
+            let intent = try await client.createMarketplaceInstallIntent(itemId: itemId)
+            pendingPlan = try await client.createMarketplaceInstallPlan(intentId: intent.id)
+        } catch {
+            notify("生成商城安装 Plan 失败：\(error.localizedDescription)")
+        }
+    }
+
+    // MARK: - Logs
+
+    public func refreshLogs() async {
+        guard let client = apiClient else { return }
+        async let opsReq = try? client.listOperations()
+        async let toolOpsReq = try? client.listToolOperations()
+        async let pluginOpsReq = try? client.listPluginOperations()
+        async let logsReq = logPaused ? nil : (try? client.listApplicationLogs())
+
+        if let ops = await opsReq { operations = ops.operations ?? [] }
+        if let tops = await toolOpsReq { toolOperations = tops.operations ?? [] }
+        if let pops = await pluginOpsReq { pluginOperations = pops.operations ?? [] }
+        if !logPaused, let logs = await logsReq { applicationLogs = logs.entries ?? [] }
+    }
+
+    // MARK: - Global Rules
+
+    public func loadRules() async {
+        guard let client = apiClient else { return }
+        if let snap = try? await client.getRulesSnapshot() {
+            rules = snap.rules
+            ruleTargets = snap.targets
+        }
+    }
+
+    public func saveRule(_ rule: RuleItemDTO) async {
+        guard let client = apiClient else { return }
+        do {
+            _ = try await client.saveRule(rule)
+            await loadRules()
+            notify("已保存规则「\(rule.title)」")
+        } catch {
+            notify("保存规则失败：\(error.localizedDescription)")
+        }
+    }
+
+    public func deleteRule(id: String) async {
+        guard let client = apiClient else { return }
+        do {
+            try await client.deleteRule(id: id)
+            await loadRules()
+            notify("已删除规则")
+        } catch {
+            notify("删除规则失败：\(error.localizedDescription)")
+        }
+    }
+
+    public func reorderRules(scope: String, ids: [String]) async {
+        guard let client = apiClient else { return }
+        do {
+            let snap = try await client.reorderRules(scope: scope, ids: ids)
+            rules = snap.rules
+            ruleTargets = snap.targets
+        } catch {
+            notify("调整规则顺序失败：\(error.localizedDescription)")
+        }
+    }
+
+    public func setTargetRuleOrder(targetId: String, ids: [String]) async -> Bool {
+        guard let client = apiClient else { return false }
+        do {
+            let snap = try await client.setTargetRuleOrder(targetId: targetId, ids: ids)
+            rules = snap.rules
+            ruleTargets = snap.targets
+            notify(ids.isEmpty ? "已恢复默认规则顺序" : "已保存该端规则生效顺序")
+            return true
+        } catch {
+            notify("保存生效顺序失败：\(error.localizedDescription)")
+            return false
+        }
+    }
+
+    public func adoptRuleBlocks(targetId: String, decisions: [RuleAdoptDecisionBody], skipBackup: Bool = false) async -> Bool {
+        guard let client = apiClient else { return false }
+        do {
+            let snap = try await client.adoptRuleBlocks(targetId: targetId, decisions: decisions, skipBackup: skipBackup)
+            rules = snap.rules
+            ruleTargets = snap.targets
+            return true
+        } catch {
+            notify("收编失败：\(error.localizedDescription)")
+            return false
+        }
+    }
+
+    public func previewRuleDiff(targetId: String) async -> TargetDiffPreviewDTO? {
+        guard let client = apiClient else { return nil }
+        return try? await client.previewRuleDiff(targetId: targetId)
+    }
+
+    public func syncRules(targetIds: [String] = []) async {
+        guard let client = apiClient else { return }
+        busyMessage = "正在同步全局规则到客户端…"
+        defer { busyMessage = nil }
+        do {
+            let res = try await client.syncRules(targetIds: targetIds)
+            await loadRules()
+            notify("已备份并同步 \(res.syncedTargets.count) 个客户端规则文件")
+        } catch {
+            notify("同步规则失败：\(error.localizedDescription)")
+        }
+    }
+
+    // MARK: - MCP Servers
+
+    public func loadMCPServers() async {
+        guard let client = apiClient else { return }
+        if let res = try? await client.listMCPServers() {
+            mcpServers = res.servers
+            mcpSummary = res.summary
+        }
+    }
+
+    public func fixMCPServer(id: String, harness: String) async {
+        guard let client = apiClient else { return }
+        do {
+            let res = try await client.fixMCPServer(id: id, harness: harness)
+            mcpServers = res.servers
+            mcpSummary = res.summary
+            notify("已备份并修复 \(id) 的失效路径")
+        } catch {
+            notify("修复 MCP 失败：\(error.localizedDescription)")
+        }
+    }
+
+    public func upsertMCPServer(_ body: UpsertMCPRequestBody) async {
+        guard let client = apiClient else { return }
+        do {
+            let res = try await client.upsertMCPServer(body)
+            mcpServers = res.servers
+            mcpSummary = res.summary
+            notify("已写入 MCP「\(body.name)」并自动备份原文件")
+        } catch {
+            notify("写入 MCP 失败：\(error.localizedDescription)")
+        }
+    }
+
+    public func deleteMCPServer(id: String, skipBackup: Bool = true) async {
+        guard let client = apiClient else { return }
+        busyMessage = "正在删除 MCP「\(id)」…"
+        defer { busyMessage = nil }
+        do {
+            let res = try await client.deleteMCPServer(id: id, skipBackup: skipBackup)
+            mcpServers = res.servers
+            mcpSummary = res.summary
+            notify(skipBackup ? "已直接从客户端删除 MCP「\(id)」" : "已备份并从客户端删除 MCP「\(id)」")
+        } catch {
+            notify("删除 MCP 失败：\(error.localizedDescription)")
+        }
+    }
+
+    // MARK: - Hooks
+
+    public func loadHooks() async {
+        guard let client = apiClient else { return }
+        if let res = try? await client.listHooks() {
+            hooks = res.items
+            hooksSummary = res.summary
+        }
+    }
+
+    public func cleanHooks(ids: [String] = [], backup: Bool = false) async {
+        guard let client = apiClient else { return }
+        busyMessage = "正在清理 Hook 配置…"
+        defer { busyMessage = nil }
+        do {
+            let res = try await client.cleanHooks(ids: ids, backup: backup)
+            hooks = res.snapshot.items
+            hooksSummary = res.snapshot.summary
+            notify(backup ? "已备份并清理 \(res.cleanedIds.count) 处 Hook 配置" : "已直接清理 \(res.cleanedIds.count) 处 Hook 配置")
+        } catch {
+            notify("清理 Hook 失败：\(error.localizedDescription)")
+        }
+    }
+
+    // MARK: - Slash Commands
+
+    public func loadCommands() async {
+        guard let client = apiClient else { return }
+        if let res = try? await client.listCommands() {
+            commands = res.items
+            commandsSummary = res.summary
+        }
+    }
+
+    public func saveCommand(name: String, body: String, targets: [String: Bool]) async -> Bool {
+        guard let client = apiClient else { return false }
+        do {
+            let res = try await client.saveCommand(SaveCommandRequestBody(name: name, body: body, targets: targets))
+            commands = res.items
+            commandsSummary = res.summary
+            notify("已备份并同步保存 /\(name)")
+            return true
+        } catch {
+            notify("保存斜杠命令失败：\(error.localizedDescription)")
+            return false
+        }
+    }
+
+    public func deleteCommand(name: String, skipBackup: Bool = true) async {
+        guard let client = apiClient else { return }
+        busyMessage = "正在删除 /\(name)…"
+        defer { busyMessage = nil }
+        do {
+            let res = try await client.deleteCommand(name: name, skipBackup: skipBackup)
+            commands = res.items
+            commandsSummary = res.summary
+            notify(skipBackup ? "已直接从所有客户端删除 /\(name)" : "已备份并从所有客户端删除 /\(name)")
+        } catch {
+            notify("删除斜杠命令失败：\(error.localizedDescription)")
+        }
+    }
+}
