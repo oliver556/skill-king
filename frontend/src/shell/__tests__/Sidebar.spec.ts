@@ -68,9 +68,11 @@ describe("Sidebar", () => {
     expect(within(assetGroup).getAllByRole("link").map((link) => link.textContent?.trim())).toEqual([
       "Skill0",
       "Plugin",
+      "Global rules",
       "MCP server",
       "Slash command",
-      "CLI",
+      "Hooks",
+      "AI tools",
     ]);
     expect(within(marketplaceGroup).getAllByRole("link").map((link) => link.textContent?.trim())).toEqual([
       "Skill",
@@ -79,7 +81,7 @@ describe("Sidebar", () => {
     ]);
     expect(Array.from(navigation.children).map((item) => item.textContent?.replace(/\s+/g, "").trim())).toEqual([
       "Overview",
-      "AssetsSkill0PluginMCPserverSlashcommandCLI",
+      "AssetsSkill0PluginGlobalrulesMCPserverSlashcommandHooksAItools",
       "MarketplaceSkillMCPCLI",
       "Logs",
     ]);

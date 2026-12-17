@@ -37,14 +37,20 @@
           <RouterLink :class="[navSubLinkClass, isAsset('plugins') && activeSubLinkClass]" :to="assetTo('plugins')" :aria-label="glossary.plugin" @click="emit('closeMobileNav')">
             <span class="block size-1.5 rounded-full bg-current opacity-70"></span><span :class="navLabelClass">{{ glossary.plugin }}</span>
           </RouterLink>
+          <RouterLink :class="[navSubLinkClass, route.path === '/rules' && activeSubLinkClass]" to="/rules" :aria-label="glossary.rules" @click="emit('closeMobileNav')">
+            <span class="block size-1.5 rounded-full bg-current opacity-70"></span><span :class="navLabelClass">{{ glossary.rules }}</span>
+          </RouterLink>
           <RouterLink :class="[navSubLinkClass, isAsset('mcp') && activeSubLinkClass]" :to="assetTo('mcp')" :aria-label="glossary.mcpServer" @click="emit('closeMobileNav')">
             <span class="block size-1.5 rounded-full bg-current opacity-70"></span><span :class="navLabelClass">{{ glossary.mcpServer }}</span>
           </RouterLink>
           <RouterLink :class="[navSubLinkClass, isAsset('slash-commands') && activeSubLinkClass]" :to="assetTo('slash-commands')" :aria-label="glossary.slashCommand" @click="emit('closeMobileNav')">
             <span class="block size-1.5 rounded-full bg-current opacity-70"></span><span :class="navLabelClass">{{ glossary.slashCommand }}</span>
           </RouterLink>
-          <RouterLink :class="[navSubLinkClass, isAsset('cli') && activeSubLinkClass]" :to="assetTo('cli')" :aria-label="glossary.cli" @click="emit('closeMobileNav')">
-            <span class="block size-1.5 rounded-full bg-current opacity-70"></span><span :class="navLabelClass">{{ glossary.cli }}</span>
+          <RouterLink :class="[navSubLinkClass, route.path === '/hooks' && activeSubLinkClass]" to="/hooks" :aria-label="glossary.hooks" @click="emit('closeMobileNav')">
+            <span class="block size-1.5 rounded-full bg-current opacity-70"></span><span :class="navLabelClass">{{ glossary.hooks }}</span>
+          </RouterLink>
+          <RouterLink :class="[navSubLinkClass, isAsset('cli') && activeSubLinkClass]" :to="assetTo('cli')" :aria-label="glossary.aiTools" @click="emit('closeMobileNav')">
+            <span class="block size-1.5 rounded-full bg-current opacity-70"></span><span :class="navLabelClass">{{ glossary.aiTools }}</span>
           </RouterLink>
         </div>
       </div>
