@@ -729,6 +729,247 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Scan five AI tools and list managed global rules and target statuses (REQ-023). */
+        get: operations["listRules"];
+        put?: never;
+        /** Create or update one global or harness-specific rule (REQ-023). */
+        post: operations["saveRule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/rules/reorder": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reorder rules within a scope (REQ-023). */
+        post: operations["reorderRules"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/rules/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete one managed rule by ID (REQ-023). */
+        delete: operations["deleteRule"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/rules/targets/{targetId}/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Set custom effective rule ordering for a single target harness (REQ-023). */
+        post: operations["reorderTargetRules"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/rules/targets/{targetId}/adopt": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Adopt unmanaged blocks discovered in a target rule file (REQ-023). */
+        post: operations["adoptRuleBlocks"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/rules/targets/{targetId}/diff": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Preview managed-block diff for one target rule file (REQ-024). */
+        get: operations["previewRuleTargetDiff"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/rules/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Sync managed rule blocks into target files with backup (REQ-024). */
+        post: operations["syncRules"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hooks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Scan local AI tool hook configs and diagnose zombie hooks (REQ-025). */
+        get: operations["listHooks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hooks/clean": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Clean selected removable zombie hooks with per-file backup (REQ-025). */
+        post: operations["cleanHooks"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/mcp/servers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Scan five AI tools for MCP servers with redacted env and broken-path diagnostics (REQ-012). */
+        get: operations["listMCPServers"];
+        put?: never;
+        /** Create or update an MCP server across selected harnesses with backup (REQ-012). */
+        post: operations["upsertMCPServer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/mcp/servers/{id}/fix": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Apply suggested command fix for a broken MCP server path with backup (REQ-012). */
+        post: operations["fixMCPServerIssue"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/mcp/servers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete an MCP server from configured harnesses with backup by default (REQ-012). */
+        delete: operations["deleteMCPServer"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/commands": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Scan five AI tools for slash commands and detect cross-tool drift (REQ-011). */
+        get: operations["listCommands"];
+        put?: never;
+        /** Save and sync a slash command across selected harnesses with backup (REQ-011). */
+        post: operations["saveCommand"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/commands/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a slash command from all harnesses with backup by default (REQ-011). */
+        delete: operations["deleteCommand"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1573,6 +1814,218 @@ export interface components {
             harnesses: components["schemas"]["HarnessDiagnostic"][];
             storage: components["schemas"]["StorageDiagnostic"][];
             sanitizedReport: string;
+        };
+        OkResponse: {
+            ok: boolean;
+        };
+        /** @enum {string} */
+        RuleScope: "base" | "harness";
+        RuleItem: {
+            id: string;
+            scope: components["schemas"]["RuleScope"];
+            harness?: string;
+            order: number;
+            title: string;
+            summary: string;
+            body: string;
+            targets: {
+                [key: string]: boolean;
+            };
+            updatedAt: string;
+        };
+        /** @enum {string} */
+        DiscoveredRuleBlockStatus: "synced" | "conflict" | "local_only";
+        DiscoveredRuleBlock: {
+            id: string;
+            title: string;
+            status: components["schemas"]["DiscoveredRuleBlockStatus"];
+            matchedRuleId?: string;
+            localText: string;
+            baseText?: string;
+        };
+        /** @enum {string} */
+        RuleTargetSyncStatus: "synced" | "drift" | "unmanaged" | "missing";
+        RuleTargetStatus: {
+            id: string;
+            label: string;
+            path: string;
+            exists: boolean;
+            status: components["schemas"]["RuleTargetSyncStatus"];
+            needsSync: boolean;
+            customOrder: boolean;
+            effectiveOrder: string[];
+            note: string;
+            activeRuleCount: number;
+            discoveredBlocks: components["schemas"]["DiscoveredRuleBlock"][];
+        };
+        RulesSnapshot: {
+            rules: components["schemas"]["RuleItem"][];
+            targets: components["schemas"]["RuleTargetStatus"][];
+        };
+        RuleReorderRequest: {
+            scope: string;
+            ids: string[];
+        };
+        RuleTargetOrderRequest: {
+            ids: string[];
+        };
+        /** @enum {string} */
+        RuleAdoptChoice: "base" | "harness" | "use_base" | "ignore";
+        RuleAdoptDecision: {
+            blockId: string;
+            title: string;
+            choice: components["schemas"]["RuleAdoptChoice"];
+            mergedText: string;
+        };
+        RuleAdoptRequest: {
+            decisions: components["schemas"]["RuleAdoptDecision"][];
+            skipBackup?: boolean;
+        };
+        /** @enum {string} */
+        RuleDiffLineType: "meta" | "add" | "del" | "ctx";
+        RuleDiffLine: {
+            type: components["schemas"]["RuleDiffLineType"];
+            text: string;
+        };
+        TargetDiffPreview: {
+            targetId: string;
+            label: string;
+            path: string;
+            status: string;
+            backupPath: string;
+            activeRuleCount: number;
+            lines: components["schemas"]["RuleDiffLine"][];
+        };
+        RuleSyncRequest: {
+            targetIds?: string[];
+        };
+        RuleSyncResult: {
+            syncedTargets: string[];
+            backupDir: string;
+        };
+        /** @enum {string} */
+        HookHealthStatus: "healthy" | "zombie" | "disabled";
+        HookItem: {
+            id: string;
+            harness: string;
+            harnessLabel: string;
+            group: string;
+            source: string;
+            configPath: string;
+            scriptPath?: string;
+            events: string[];
+            command: string;
+            status: components["schemas"]["HookHealthStatus"];
+            reason?: string;
+            removable: boolean;
+        };
+        HooksSummary: {
+            total: number;
+            healthy: number;
+            zombie: number;
+            disabled: number;
+        };
+        HooksListResponse: {
+            items: components["schemas"]["HookItem"][];
+            summary: components["schemas"]["HooksSummary"];
+        };
+        HooksCleanRequest: {
+            ids?: string[];
+            backup?: boolean;
+        };
+        HooksCleanResult: {
+            cleanedIds: string[];
+            backupDir?: string;
+            snapshot: components["schemas"]["HooksListResponse"];
+        };
+        /** @enum {string} */
+        MCPTransport: "stdio" | "http";
+        /** @enum {string} */
+        MCPHealthStatus: "healthy" | "broken_path" | "drift";
+        MCPIssue: {
+            harness: string;
+            configPath: string;
+            reason: string;
+            currentCommand?: string;
+            suggestedCommand?: string;
+        };
+        MCPServerItem: {
+            id: string;
+            name: string;
+            transport: components["schemas"]["MCPTransport"];
+            command?: string;
+            args?: string[];
+            url?: string;
+            sourceType: string;
+            sourceLabel: string;
+            sourceDetail?: string;
+            configPaths?: {
+                [key: string]: string;
+            };
+            maskedEnv?: {
+                [key: string]: string;
+            };
+            bindings: {
+                [key: string]: boolean;
+            };
+            health: components["schemas"]["MCPHealthStatus"];
+            healthNote: string;
+            issues: components["schemas"]["MCPIssue"][];
+        };
+        MCPSummary: {
+            total: number;
+            healthy: number;
+            issues: number;
+        };
+        MCPListResponse: {
+            servers: components["schemas"]["MCPServerItem"][];
+            summary: components["schemas"]["MCPSummary"];
+        };
+        UpsertMCPServerRequest: {
+            name: string;
+            transport: components["schemas"]["MCPTransport"];
+            command?: string;
+            args?: string[];
+            url?: string;
+            env?: {
+                [key: string]: string;
+            };
+            targets?: {
+                [key: string]: boolean;
+            };
+        };
+        FixMCPServerRequest: {
+            harness?: string;
+        };
+        CommandItem: {
+            name: string;
+            slash: string;
+            description: string;
+            body: string;
+            targets: {
+                [key: string]: boolean;
+            };
+            paths: {
+                [key: string]: string;
+            };
+            inSync: boolean;
+            updatedAt?: string;
+        };
+        CommandsSummary: {
+            total: number;
+            synced: number;
+            drifted: number;
+        };
+        CommandsListResponse: {
+            items: components["schemas"]["CommandItem"][];
+            summary: components["schemas"]["CommandsSummary"];
+        };
+        SaveCommandRequest: {
+            name: string;
+            body: string;
+            targets: {
+                [key: string]: boolean;
+            };
         };
     };
     responses: never;
@@ -3264,6 +3717,737 @@ export interface operations {
                 };
             };
             /** @description Operation or plan service is unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current rules and target sync snapshot. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RulesSnapshot"];
+                };
+            };
+            /** @description Rules snapshot failed. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Rules service unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    saveRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RuleItem"];
+            };
+        };
+        responses: {
+            /** @description Saved rule item. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleItem"];
+                };
+            };
+            /** @description Invalid rule payload. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Rules service unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    reorderRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RuleReorderRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated rules snapshot. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RulesSnapshot"];
+                };
+            };
+            /** @description Invalid reorder payload. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Reorder failed. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Rules service unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deletion succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OkResponse"];
+                };
+            };
+            /** @description Delete rule failed. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Rules service unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    reorderTargetRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                targetId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RuleTargetOrderRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated rules snapshot. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RulesSnapshot"];
+                };
+            };
+            /** @description Invalid target ordering request. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Rules service unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    adoptRuleBlocks: {
+        parameters: {
+            query?: {
+                backup?: "true" | "false";
+            };
+            header?: never;
+            path: {
+                targetId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RuleAdoptRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated rules snapshot after adoption. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RulesSnapshot"];
+                };
+            };
+            /** @description Invalid adopt payload. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Rules service unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    previewRuleTargetDiff: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                targetId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Managed-block diff preview. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TargetDiffPreview"];
+                };
+            };
+            /** @description Invalid target ID. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Rules service unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    syncRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RuleSyncRequest"];
+            };
+        };
+        responses: {
+            /** @description Sync result with target list and backup directory. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleSyncResult"];
+                };
+            };
+            /** @description Invalid sync payload. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Sync failed. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Rules service unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listHooks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Discovered hooks and health summary. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HooksListResponse"];
+                };
+            };
+            /** @description Hooks scan failed. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Hooks service unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    cleanHooks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["HooksCleanRequest"];
+            };
+        };
+        responses: {
+            /** @description Cleanup result and refreshed hook snapshot. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HooksCleanResult"];
+                };
+            };
+            /** @description Invalid JSON payload. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Cleanup failed. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Hooks service unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listMCPServers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Aggregated MCP servers and health summary. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MCPListResponse"];
+                };
+            };
+            /** @description MCP scan failed. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description MCP service unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    upsertMCPServer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpsertMCPServerRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated MCP server list. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MCPListResponse"];
+                };
+            };
+            /** @description Invalid MCP upsert request. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description MCP service unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    fixMCPServerIssue: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["FixMCPServerRequest"];
+            };
+        };
+        responses: {
+            /** @description Refreshed MCP server list after fix. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MCPListResponse"];
+                };
+            };
+            /** @description Invalid fix request or fix failed. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description MCP service unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteMCPServer: {
+        parameters: {
+            query?: {
+                backup?: "true" | "false";
+                skipBackup?: "true" | "false";
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Refreshed MCP server list after deletion. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MCPListResponse"];
+                };
+            };
+            /** @description Delete MCP server failed. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description MCP service unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listCommands: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Aggregated slash commands and sync summary. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommandsListResponse"];
+                };
+            };
+            /** @description Commands scan failed. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Commands service unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    saveCommand: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveCommandRequest"];
+            };
+        };
+        responses: {
+            /** @description Refreshed slash commands list. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommandsListResponse"];
+                };
+            };
+            /** @description Invalid command name or body. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Commands service unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteCommand: {
+        parameters: {
+            query?: {
+                backup?: "true" | "false";
+                skipBackup?: "true" | "false";
+            };
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Refreshed slash commands list after deletion. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommandsListResponse"];
+                };
+            };
+            /** @description Invalid command name or delete failed. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Commands service unavailable. */
             503: {
                 headers: {
                     [name: string]: unknown;

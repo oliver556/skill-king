@@ -57,6 +57,7 @@
 | 文档 | 路径 | 用途 |
 | --- | --- | --- |
 | [变更单模板（11 项影响面）](docs/changes/_template.md) | `docs/changes/_template.md` | 需求与接口变更单标准模板（含 OpenAPI 与双壳同步检查）。 |
+| [CR-001 · 补齐 Rules/Hooks/MCP/Commands OpenAPI 契约](docs/changes/CR-001.md) | `docs/changes/CR-001.md` | 将四个治理模块（14 条路径 / 17 个操作）补入 `api/openapi.yaml` 并同步生成物与契约单测。 |
 | [门禁评审记录（reviews）](docs/reviews.md) | `docs/reviews.md` | 各阶段出口门禁、基线评审与大变更再评审流水表。 |
 
 ## 专题细则与开发规范

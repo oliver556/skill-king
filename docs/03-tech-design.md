@@ -1,10 +1,11 @@
 # Skill King · 技术方案（03-tech-design）
 
-> 版本：v1.0 ｜ 状态：基线对齐（待小李总签核） ｜ 负责人：小李总
+> 版本：v1.1 ｜ 状态：基线对齐（待小李总签核） ｜ 负责人：小李总
 
 | 版本 | 日期 | 变更内容 | 关联 CR |
 |---|---|---|---|
 | v1.0 | 2026-12-17 | 基于仓库真实代码反推并固化一核双壳架构、真实 SQLite DDL、JSON Manifest Schema、API 契约总表、安全不变量、容量评估与可执行故障回滚方案 | - |
+| v1.1 | 2026-12-18 | 补齐 Rules/Hooks/MCP/Commands 四个治理模块（14 条路径 / 17 个操作）的 OpenAPI 3.1 契约并同步生成物 | CR-001 |
 
 ---
 
@@ -17,7 +18,7 @@
 - **硬性约束**：
   1. 默认零遥测、纯本地运行，HTTP 服务默认仅绑定 `127.0.0.1`。
   2. 前端（Vue / SwiftUI）零业务下沉，禁止直接读写宿主配置、`<SK_DATA>` 或 SQLite。
-  3. OpenAPI (`api/openapi.yaml`) 作为 HTTP API 唯一契约源（Rules/Hooks/MCP/Commands 四个模块的契约缺口按 `CR-001` 补齐）。
+  3. OpenAPI (`api/openapi.yaml`) 作为 HTTP API 唯一契约源（全部模块含 Rules/Hooks/MCP/Commands 均已通过 `CR-001` 纳入契约）。
   4. 所有自动化测试与冒烟脚本必须严格在临时沙盒中执行，严禁访问开发者真实 `$HOME`。
 - **技术非目标（本版不做）**：不做云端同步、不做多节点分布式锁、不做 Windows 符号链接/Junction 写入、不做内嵌自动更新器。
 
@@ -198,10 +199,10 @@ HTTP 接口以 `api/openapi.yaml` 为唯一契约源（基础路径 `/api`），
 | AI Tools & Clients | `GET /api/tools`, `POST /api/tools/scan`, `POST /api/tools/{id}/{install\|update\|repair\|uninstall}`, `GET/PUT /api/tools/settings`, `GET /api/clients`, `POST /api/clients/scan` | 支持 `Idempotency-Key` 幂等头；工具操作支持 SSE 实时流 `GET /api/tool-operations/{id}/stream` | `400`, `404`, `409`（桌面端只读/运行中冲突） | REQ-018, REQ-019, REQ-020 | 已纳入 OpenAPI |
 | Plugins | `GET /api/plugins`, `POST /api/plugins/scan`, `GET /api/plugins/{id}`, `POST /api/plugins/{id}/plans/{enable\|disable\|update\|uninstall}` | 返回来源分组 Codex Plugin 清单及组件列表；生命周期操作全部返回 `SkillPlan` | `400`, `404`, `409` | REQ-021, REQ-022 | 已纳入 OpenAPI |
 | 日志与审计 | `GET /api/logs/application`, `GET /api/logs/application/stream`, `GET /api/operations`, `GET /api/operations/{id}`, `GET /api/tool-operations` | 支持 SSE 实时追加应用日志与查询历史操作详情（含 `canRollback`/`backupPath`） | `404` | REQ-015, REQ-016 | 已纳入 OpenAPI |
-| Rules 治理 | `GET/POST /api/rules`, `DELETE /api/rules/{id}`, `POST /api/rules/reorder`, `POST /api/rules/targets/{targetId}/{order\|adopt}`, `GET /api/rules/targets/{targetId}/diff`, `POST /api/rules/sync` | 返回 `RulesSnapshot`、`TargetDiffPreview`、`SyncResult` | `400 invalid_json`, `500`, `503` | REQ-023, REQ-024 | 待通过 `CR-001` 纳入 OpenAPI |
-| Hooks 治理 | `GET /api/hooks`, `POST /api/hooks/clean` | 返回 5 类 Hook 源清单与健康统计；`clean` 接收 `ids[]` 与 `backup` 开关 | `400 invalid_json`, `500`, `503` | REQ-025 | 待通过 `CR-001` 纳入 OpenAPI |
-| MCP 治理 | `GET/POST /api/mcp/servers`, `POST /api/mcp/servers/{id}/fix`, `DELETE /api/mcp/servers/{id}` | 返回脱敏 `maskedEnv` 与 `broken_path` 建议修复命令；`DELETE` 支持 `?backup=false`（默认备份） | `400 invalid_json / mcp_*_failed`, `500`, `503` | REQ-012 | 待通过 `CR-001` 纳入 OpenAPI |
-| Commands 治理 | `GET/POST /api/commands`, `DELETE /api/commands/{name}` | 返回五端 `.md` 命令清单与 `inSync` 状态；校验合法命令名防路径穿越 | `400 invalid_json / command_*_failed`, `500`, `503` | REQ-011 | 待通过 `CR-001` 纳入 OpenAPI |
+| Rules 治理 | `GET/POST /api/rules`, `DELETE /api/rules/{id}`, `POST /api/rules/reorder`, `POST /api/rules/targets/{targetId}/{order\|adopt}`, `GET /api/rules/targets/{targetId}/diff`, `POST /api/rules/sync` | 返回 `RulesSnapshot`、`TargetDiffPreview`、`RuleSyncResult` | `400 invalid_json`, `500`, `503` | REQ-023, REQ-024 | 已纳入 OpenAPI（CR-001） |
+| Hooks 治理 | `GET /api/hooks`, `POST /api/hooks/clean` | 返回 5 类 Hook 源清单与健康统计；`clean` 接收 `ids[]` 与 `backup` 开关 | `400 invalid_json`, `500`, `503` | REQ-025 | 已纳入 OpenAPI（CR-001） |
+| MCP 治理 | `GET/POST /api/mcp/servers`, `POST /api/mcp/servers/{id}/fix`, `DELETE /api/mcp/servers/{id}` | 返回脱敏 `maskedEnv` 与 `broken_path` 建议修复命令；`DELETE` 支持 `?backup=false`（默认备份） | `400 invalid_json / mcp_*_failed`, `500`, `503` | REQ-012 | 已纳入 OpenAPI（CR-001） |
+| Commands 治理 | `GET/POST /api/commands`, `DELETE /api/commands/{name}` | 返回五端 `.md` 命令清单与 `inSync` 状态；校验合法命令名防路径穿越 | `400 invalid_json / command_*_failed`, `500`, `503` | REQ-011 | 已纳入 OpenAPI（CR-001） |
 
 ---
 

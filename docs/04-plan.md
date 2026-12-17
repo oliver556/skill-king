@@ -1,10 +1,11 @@
 # Skill King · 里程碑与开发计划（04-plan）
 
-> 版本：v1.0 ｜ 状态：基线对齐（待小李总签核） ｜ 负责人：小李总
+> 版本：v1.1 ｜ 状态：基线对齐（待小李总签核） ｜ 负责人：小李总
 
 | 版本 | 日期 | 变更内容 | 关联 CR |
 |---|---|---|---|
 | v1.0 | 2026-12-17 | 汇总 V1 历史交付里程碑（M1~M5）与本次大厂规范补齐及 `v0.1.0` 发布收口计划（M6~M7） | - |
+| v1.1 | 2026-12-18 | 更新 M6 任务进度（T-02~T-05 及 CR-001 已完成） | CR-001 |
 
 ---
 
@@ -29,10 +30,10 @@
 | 任务 ID | 任务描述（含对应单测/文档） | 关联 REQ / CR | 前置依赖 | 估时（≤ 1d） | 所属里程碑 | 状态 |
 |---|---|---|---|---|---|---|
 | T-01 | 落地定制版 `AGENTS.md`、`CLAUDE.md` 软链、CR/ADR/PR 模板、`reviews.md`、多端 `scripts/check.sh` 及自测与 CI 工作流 | 工程治理 | - | 0.5d | M6 | 已完成 |
-| T-02 | 迁移重构 `PRD.md` → `docs/01-prd.md`（REQ-001~026），编写 `00-discovery`、`02-design`、`03-tech-design`、`04-plan` 及 `ADR-001~007`，同步 `README`/`DOCS.md` 并完成历史归档 | REQ-001~REQ-026 | T-01 | 1.0d | M6 | 进行中 |
-| T-03 | 编写 `docs/05-test-plan.md`（5 层策略 + 38 条 TC + 基线报告），在多端测试中追加轻量 `TC-xxx` 标识、在核心源码追加 `REQ-xxx` 注释并生成 `docs/traceability.md` | REQ-001~REQ-026 | T-02 | 0.5d | M6 | 待办 |
-| T-04 | 编写 `docs/06-release.md`（v0.1.0 GitHub Release + 本地构建）、`docs/07-ops.md`（本地 SLO + 4 份 Runbook）、`docs/08-retro.md`、基线 `CHANGELOG.md` 并在 `reviews.md` 登记待签核基线评审 | REQ-001~REQ-026 | T-03 | 0.5d | M6 | 待办 |
-| T-05 | 按 CR 协议建 `CR-001.md`，将 Rules/Hooks/MCP/Commands 17 条路由与 Schema 补入 `api/openapi.yaml`，重生成 Go/TS 类型、补齐契约测试并同步文档与追溯矩阵 | CR-001, REQ-011, REQ-012, REQ-023~REQ-025 | T-04 | 0.5d | M6 | 待办 |
+| T-02 | 迁移重构 `PRD.md` → `docs/01-prd.md`（REQ-001~026），编写 `00-discovery`、`02-design`、`03-tech-design`、`04-plan` 及 `ADR-001~007`，同步 `README`/`DOCS.md` 并完成历史归档 | REQ-001~REQ-026 | T-01 | 1.0d | M6 | 已完成 |
+| T-03 | 编写 `docs/05-test-plan.md`（5 层策略 + 36 条 TC + 基线报告），在多端测试中追加轻量 `TC-xxx` 标识、在核心源码追加 `REQ-xxx` 注释并生成 `docs/traceability.md` | REQ-001~REQ-026 | T-02 | 0.5d | M6 | 已完成 |
+| T-04 | 编写 `docs/06-release.md`（v0.1.0 GitHub Release + 本地构建）、`docs/07-ops.md`（本地 SLO + 4 份 Runbook）、`docs/08-retro.md`、基线 `CHANGELOG.md` 并在 `reviews.md` 登记待签核基线评审 | REQ-001~REQ-026 | T-03 | 0.5d | M6 | 已完成 |
+| T-05 | 按 CR 协议建 `CR-001.md`，将 Rules/Hooks/MCP/Commands 14 条路径 / 17 个操作与 Schema 补入 `api/openapi.yaml`，重生成 Go/TS 类型、补齐契约测试并同步文档与追溯矩阵 | CR-001, REQ-011, REQ-012, REQ-023~REQ-025 | T-04 | 0.5d | M6 | 已完成 |
 | T-06 | 执行全量验证（`check.sh` + 自测 + Go 单测/契约测试 + 前端单测/类型检查 + 沙盒冒烟），合并入 `main` 并由小李总签核基线 | 全部 | T-05 | 0.5d | M6 | 待办 |
 | T-07 | 执行 `v0.1.0` 发布清单：本地打包 Go 二进制与 macOS dev `.app`、旧备份样本升级/回滚演练、创建 GitHub Release | 全部 | T-06 | 0.5d | M7 | 待办 |
 

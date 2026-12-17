@@ -1,10 +1,11 @@
 # Skill King · 测试计划与用例（05-test-plan）
 
-> 版本：v1.0 ｜ 状态：基线对齐（待小李总签核） ｜ 负责人：小李总
+> 版本：v1.1 ｜ 状态：基线对齐（待小李总签核） ｜ 负责人：小李总
 
 | 版本 | 日期 | 变更内容 | 关联 CR |
 |---|---|---|---|
 | v1.0 | 2026-12-17 | 建立 5 层沙盒测试策略、精简主干 36 条 TC 清单（覆盖 `REQ-001`~`REQ-026`）、Go/No-Go 准出标准与基线测试报告 | - |
+| v1.1 | 2026-12-18 | 补充 `TestOpenAPIDeclaresGovernanceModules` 契约守护测试并关闭 `BUG-001` | CR-001 |
 
 ---
 
@@ -101,7 +102,7 @@ Skill King 采用「5 层自动化测试 + 真机手工核验」体系，所有�
 
 | BUG 编号 | 严重级别 | 关联 REQ / TC | 问题描述 | 状态与修复版本 |
 |---|---|---|---|---|
-| BUG-001 | P2（轻微） | REQ-011, REQ-012, REQ-023~025 | Rules/Hooks/MCP/Commands 四个治理模块曾先于 OpenAPI 实现，缺少契约声明与生成类型 | 通过 `CR-001` 于本轮 `v0.1.0` 基线修复关闭 |
+| BUG-001 | P2（轻微） | REQ-011, REQ-012, REQ-023~025 | Rules/Hooks/MCP/Commands 四个治理模块曾先于 OpenAPI 实现，缺少契约声明与生成类型 | **已关闭**（通过 `CR-001` 补齐 14 条路径与生成物并通过 `TestOpenAPIDeclaresGovernanceModules`） |
 | BUG-002 | P2（轻微） | REQ-018 / E2E | 2026-07-17 早期记录的 7 项旧版 E2E 快照差异（已在 `951d41a` 更新 Settings/Doctor/Overview mock 与视觉基线快照） | 已在 `951d41a` 修复，发版前结合 `--with-e2e` 复核 |
 
 - **第 6 阶段出口门禁**：

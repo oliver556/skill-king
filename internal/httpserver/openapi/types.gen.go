@@ -64,6 +64,27 @@ func (e ClientInstallationKind) Valid() bool {
 	}
 }
 
+// Defines values for DiscoveredRuleBlockStatus.
+const (
+	DiscoveredRuleBlockStatusConflict  DiscoveredRuleBlockStatus = "conflict"
+	DiscoveredRuleBlockStatusLocalOnly DiscoveredRuleBlockStatus = "local_only"
+	DiscoveredRuleBlockStatusSynced    DiscoveredRuleBlockStatus = "synced"
+)
+
+// Valid indicates whether the value is a known member of the DiscoveredRuleBlockStatus enum.
+func (e DiscoveredRuleBlockStatus) Valid() bool {
+	switch e {
+	case DiscoveredRuleBlockStatusConflict:
+		return true
+	case DiscoveredRuleBlockStatusLocalOnly:
+		return true
+	case DiscoveredRuleBlockStatusSynced:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for DoctorStatus.
 const (
 	DoctorStatusError   DoctorStatus = "error"
@@ -136,6 +157,66 @@ func (e HarnessKind) Valid() bool {
 	case Openclaw:
 		return true
 	case Opencode:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for HookHealthStatus.
+const (
+	HookHealthStatusDisabled HookHealthStatus = "disabled"
+	HookHealthStatusHealthy  HookHealthStatus = "healthy"
+	HookHealthStatusZombie   HookHealthStatus = "zombie"
+)
+
+// Valid indicates whether the value is a known member of the HookHealthStatus enum.
+func (e HookHealthStatus) Valid() bool {
+	switch e {
+	case HookHealthStatusDisabled:
+		return true
+	case HookHealthStatusHealthy:
+		return true
+	case HookHealthStatusZombie:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MCPHealthStatus.
+const (
+	MCPHealthStatusBrokenPath MCPHealthStatus = "broken_path"
+	MCPHealthStatusDrift      MCPHealthStatus = "drift"
+	MCPHealthStatusHealthy    MCPHealthStatus = "healthy"
+)
+
+// Valid indicates whether the value is a known member of the MCPHealthStatus enum.
+func (e MCPHealthStatus) Valid() bool {
+	switch e {
+	case MCPHealthStatusBrokenPath:
+		return true
+	case MCPHealthStatusDrift:
+		return true
+	case MCPHealthStatusHealthy:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MCPTransport.
+const (
+	Http  MCPTransport = "http"
+	Stdio MCPTransport = "stdio"
+)
+
+// Valid indicates whether the value is a known member of the MCPTransport enum.
+func (e MCPTransport) Valid() bool {
+	switch e {
+	case Http:
+		return true
+	case Stdio:
 		return true
 	default:
 		return false
@@ -490,6 +571,96 @@ func (e QueueSummaryKind) Valid() bool {
 	case QueueSummaryKindSlashCommand:
 		return true
 	case QueueSummaryKindTool:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RuleAdoptChoice.
+const (
+	RuleAdoptChoiceBase    RuleAdoptChoice = "base"
+	RuleAdoptChoiceHarness RuleAdoptChoice = "harness"
+	RuleAdoptChoiceIgnore  RuleAdoptChoice = "ignore"
+	RuleAdoptChoiceUseBase RuleAdoptChoice = "use_base"
+)
+
+// Valid indicates whether the value is a known member of the RuleAdoptChoice enum.
+func (e RuleAdoptChoice) Valid() bool {
+	switch e {
+	case RuleAdoptChoiceBase:
+		return true
+	case RuleAdoptChoiceHarness:
+		return true
+	case RuleAdoptChoiceIgnore:
+		return true
+	case RuleAdoptChoiceUseBase:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RuleDiffLineType.
+const (
+	Add  RuleDiffLineType = "add"
+	Ctx  RuleDiffLineType = "ctx"
+	Del  RuleDiffLineType = "del"
+	Meta RuleDiffLineType = "meta"
+)
+
+// Valid indicates whether the value is a known member of the RuleDiffLineType enum.
+func (e RuleDiffLineType) Valid() bool {
+	switch e {
+	case Add:
+		return true
+	case Ctx:
+		return true
+	case Del:
+		return true
+	case Meta:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RuleScope.
+const (
+	RuleScopeBase    RuleScope = "base"
+	RuleScopeHarness RuleScope = "harness"
+)
+
+// Valid indicates whether the value is a known member of the RuleScope enum.
+func (e RuleScope) Valid() bool {
+	switch e {
+	case RuleScopeBase:
+		return true
+	case RuleScopeHarness:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RuleTargetSyncStatus.
+const (
+	RuleTargetSyncStatusDrift     RuleTargetSyncStatus = "drift"
+	RuleTargetSyncStatusMissing   RuleTargetSyncStatus = "missing"
+	RuleTargetSyncStatusSynced    RuleTargetSyncStatus = "synced"
+	RuleTargetSyncStatusUnmanaged RuleTargetSyncStatus = "unmanaged"
+)
+
+// Valid indicates whether the value is a known member of the RuleTargetSyncStatus enum.
+func (e RuleTargetSyncStatus) Valid() bool {
+	switch e {
+	case RuleTargetSyncStatusDrift:
+		return true
+	case RuleTargetSyncStatusMissing:
+		return true
+	case RuleTargetSyncStatusSynced:
+		return true
+	case RuleTargetSyncStatusUnmanaged:
 		return true
 	default:
 		return false
@@ -1318,6 +1489,78 @@ func (e WritableSkillScope) Valid() bool {
 	}
 }
 
+// Defines values for DeleteCommandParamsBackup.
+const (
+	DeleteCommandParamsBackupFalse DeleteCommandParamsBackup = "false"
+	DeleteCommandParamsBackupTrue  DeleteCommandParamsBackup = "true"
+)
+
+// Valid indicates whether the value is a known member of the DeleteCommandParamsBackup enum.
+func (e DeleteCommandParamsBackup) Valid() bool {
+	switch e {
+	case DeleteCommandParamsBackupFalse:
+		return true
+	case DeleteCommandParamsBackupTrue:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for DeleteCommandParamsSkipBackup.
+const (
+	DeleteCommandParamsSkipBackupFalse DeleteCommandParamsSkipBackup = "false"
+	DeleteCommandParamsSkipBackupTrue  DeleteCommandParamsSkipBackup = "true"
+)
+
+// Valid indicates whether the value is a known member of the DeleteCommandParamsSkipBackup enum.
+func (e DeleteCommandParamsSkipBackup) Valid() bool {
+	switch e {
+	case DeleteCommandParamsSkipBackupFalse:
+		return true
+	case DeleteCommandParamsSkipBackupTrue:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for DeleteMCPServerParamsBackup.
+const (
+	DeleteMCPServerParamsBackupFalse DeleteMCPServerParamsBackup = "false"
+	DeleteMCPServerParamsBackupTrue  DeleteMCPServerParamsBackup = "true"
+)
+
+// Valid indicates whether the value is a known member of the DeleteMCPServerParamsBackup enum.
+func (e DeleteMCPServerParamsBackup) Valid() bool {
+	switch e {
+	case DeleteMCPServerParamsBackupFalse:
+		return true
+	case DeleteMCPServerParamsBackupTrue:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for DeleteMCPServerParamsSkipBackup.
+const (
+	DeleteMCPServerParamsSkipBackupFalse DeleteMCPServerParamsSkipBackup = "false"
+	DeleteMCPServerParamsSkipBackupTrue  DeleteMCPServerParamsSkipBackup = "true"
+)
+
+// Valid indicates whether the value is a known member of the DeleteMCPServerParamsSkipBackup enum.
+func (e DeleteMCPServerParamsSkipBackup) Valid() bool {
+	switch e {
+	case DeleteMCPServerParamsSkipBackupFalse:
+		return true
+	case DeleteMCPServerParamsSkipBackupTrue:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for CreatePluginPlanParamsPluginAction.
 const (
 	CreatePluginPlanParamsPluginActionDisable   CreatePluginPlanParamsPluginAction = "disable"
@@ -1336,6 +1579,24 @@ func (e CreatePluginPlanParamsPluginAction) Valid() bool {
 	case CreatePluginPlanParamsPluginActionUninstall:
 		return true
 	case CreatePluginPlanParamsPluginActionUpdate:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AdoptRuleBlocksParamsBackup.
+const (
+	False AdoptRuleBlocksParamsBackup = "false"
+	True  AdoptRuleBlocksParamsBackup = "true"
+)
+
+// Valid indicates whether the value is a known member of the AdoptRuleBlocksParamsBackup enum.
+func (e AdoptRuleBlocksParamsBackup) Valid() bool {
+	switch e {
+	case False:
+		return true
+	case True:
 		return true
 	default:
 		return false
@@ -1447,6 +1708,44 @@ type ClientSnapshot struct {
 	Name          string               `json:"name"`
 }
 
+// CommandItem defines model for CommandItem.
+type CommandItem struct {
+	Body        string            `json:"body"`
+	Description string            `json:"description"`
+	InSync      bool              `json:"inSync"`
+	Name        string            `json:"name"`
+	Paths       map[string]string `json:"paths"`
+	Slash       string            `json:"slash"`
+	Targets     map[string]bool   `json:"targets"`
+	UpdatedAt   *string           `json:"updatedAt,omitempty"`
+}
+
+// CommandsListResponse defines model for CommandsListResponse.
+type CommandsListResponse struct {
+	Items   []CommandItem   `json:"items"`
+	Summary CommandsSummary `json:"summary"`
+}
+
+// CommandsSummary defines model for CommandsSummary.
+type CommandsSummary struct {
+	Drifted int `json:"drifted"`
+	Synced  int `json:"synced"`
+	Total   int `json:"total"`
+}
+
+// DiscoveredRuleBlock defines model for DiscoveredRuleBlock.
+type DiscoveredRuleBlock struct {
+	BaseText      *string                   `json:"baseText,omitempty"`
+	Id            string                    `json:"id"`
+	LocalText     string                    `json:"localText"`
+	MatchedRuleId *string                   `json:"matchedRuleId,omitempty"`
+	Status        DiscoveredRuleBlockStatus `json:"status"`
+	Title         string                    `json:"title"`
+}
+
+// DiscoveredRuleBlockStatus defines model for DiscoveredRuleBlockStatus.
+type DiscoveredRuleBlockStatus string
+
 // DoctorPlatformInfo defines model for DoctorPlatformInfo.
 type DoctorPlatformInfo struct {
 	Arch string `json:"arch"`
@@ -1495,6 +1794,11 @@ type ErrorResponse struct {
 		Detail  *string `json:"detail,omitempty"`
 		Message string  `json:"message"`
 	} `json:"error"`
+}
+
+// FixMCPServerRequest defines model for FixMCPServerRequest.
+type FixMCPServerRequest struct {
+	Harness *string `json:"harness,omitempty"`
 }
 
 // GeneralSettings defines model for GeneralSettings.
@@ -1572,6 +1876,99 @@ type HealthResponse struct {
 	Service     *string `json:"service,omitempty"`
 	Version     string  `json:"version"`
 }
+
+// HookHealthStatus defines model for HookHealthStatus.
+type HookHealthStatus string
+
+// HookItem defines model for HookItem.
+type HookItem struct {
+	Command      string           `json:"command"`
+	ConfigPath   string           `json:"configPath"`
+	Events       []string         `json:"events"`
+	Group        string           `json:"group"`
+	Harness      string           `json:"harness"`
+	HarnessLabel string           `json:"harnessLabel"`
+	Id           string           `json:"id"`
+	Reason       *string          `json:"reason,omitempty"`
+	Removable    bool             `json:"removable"`
+	ScriptPath   *string          `json:"scriptPath,omitempty"`
+	Source       string           `json:"source"`
+	Status       HookHealthStatus `json:"status"`
+}
+
+// HooksCleanRequest defines model for HooksCleanRequest.
+type HooksCleanRequest struct {
+	Backup *bool     `json:"backup,omitempty"`
+	Ids    *[]string `json:"ids,omitempty"`
+}
+
+// HooksCleanResult defines model for HooksCleanResult.
+type HooksCleanResult struct {
+	BackupDir  *string           `json:"backupDir,omitempty"`
+	CleanedIds []string          `json:"cleanedIds"`
+	Snapshot   HooksListResponse `json:"snapshot"`
+}
+
+// HooksListResponse defines model for HooksListResponse.
+type HooksListResponse struct {
+	Items   []HookItem   `json:"items"`
+	Summary HooksSummary `json:"summary"`
+}
+
+// HooksSummary defines model for HooksSummary.
+type HooksSummary struct {
+	Disabled int `json:"disabled"`
+	Healthy  int `json:"healthy"`
+	Total    int `json:"total"`
+	Zombie   int `json:"zombie"`
+}
+
+// MCPHealthStatus defines model for MCPHealthStatus.
+type MCPHealthStatus string
+
+// MCPIssue defines model for MCPIssue.
+type MCPIssue struct {
+	ConfigPath       string  `json:"configPath"`
+	CurrentCommand   *string `json:"currentCommand,omitempty"`
+	Harness          string  `json:"harness"`
+	Reason           string  `json:"reason"`
+	SuggestedCommand *string `json:"suggestedCommand,omitempty"`
+}
+
+// MCPListResponse defines model for MCPListResponse.
+type MCPListResponse struct {
+	Servers []MCPServerItem `json:"servers"`
+	Summary MCPSummary      `json:"summary"`
+}
+
+// MCPServerItem defines model for MCPServerItem.
+type MCPServerItem struct {
+	Args         *[]string          `json:"args,omitempty"`
+	Bindings     map[string]bool    `json:"bindings"`
+	Command      *string            `json:"command,omitempty"`
+	ConfigPaths  *map[string]string `json:"configPaths,omitempty"`
+	Health       MCPHealthStatus    `json:"health"`
+	HealthNote   string             `json:"healthNote"`
+	Id           string             `json:"id"`
+	Issues       []MCPIssue         `json:"issues"`
+	MaskedEnv    *map[string]string `json:"maskedEnv,omitempty"`
+	Name         string             `json:"name"`
+	SourceDetail *string            `json:"sourceDetail,omitempty"`
+	SourceLabel  string             `json:"sourceLabel"`
+	SourceType   string             `json:"sourceType"`
+	Transport    MCPTransport       `json:"transport"`
+	Url          *string            `json:"url,omitempty"`
+}
+
+// MCPSummary defines model for MCPSummary.
+type MCPSummary struct {
+	Healthy int `json:"healthy"`
+	Issues  int `json:"issues"`
+	Total   int `json:"total"`
+}
+
+// MCPTransport defines model for MCPTransport.
+type MCPTransport string
 
 // MarketplaceCacheStatus defines model for MarketplaceCacheStatus.
 type MarketplaceCacheStatus string
@@ -1696,6 +2093,11 @@ type MarketplaceSkillSummaryCatalogSource string
 
 // MarketplaceTrustLevel defines model for MarketplaceTrustLevel.
 type MarketplaceTrustLevel string
+
+// OkResponse defines model for OkResponse.
+type OkResponse struct {
+	Ok bool `json:"ok"`
+}
 
 // Operation defines model for Operation.
 type Operation struct {
@@ -1895,6 +2297,101 @@ type QueueSummary struct {
 
 // QueueSummaryKind defines model for QueueSummary.Kind.
 type QueueSummaryKind string
+
+// RuleAdoptChoice defines model for RuleAdoptChoice.
+type RuleAdoptChoice string
+
+// RuleAdoptDecision defines model for RuleAdoptDecision.
+type RuleAdoptDecision struct {
+	BlockId    string          `json:"blockId"`
+	Choice     RuleAdoptChoice `json:"choice"`
+	MergedText string          `json:"mergedText"`
+	Title      string          `json:"title"`
+}
+
+// RuleAdoptRequest defines model for RuleAdoptRequest.
+type RuleAdoptRequest struct {
+	Decisions  []RuleAdoptDecision `json:"decisions"`
+	SkipBackup *bool               `json:"skipBackup,omitempty"`
+}
+
+// RuleDiffLine defines model for RuleDiffLine.
+type RuleDiffLine struct {
+	Text string           `json:"text"`
+	Type RuleDiffLineType `json:"type"`
+}
+
+// RuleDiffLineType defines model for RuleDiffLineType.
+type RuleDiffLineType string
+
+// RuleItem defines model for RuleItem.
+type RuleItem struct {
+	Body      string          `json:"body"`
+	Harness   *string         `json:"harness,omitempty"`
+	Id        string          `json:"id"`
+	Order     int             `json:"order"`
+	Scope     RuleScope       `json:"scope"`
+	Summary   string          `json:"summary"`
+	Targets   map[string]bool `json:"targets"`
+	Title     string          `json:"title"`
+	UpdatedAt string          `json:"updatedAt"`
+}
+
+// RuleReorderRequest defines model for RuleReorderRequest.
+type RuleReorderRequest struct {
+	Ids   []string `json:"ids"`
+	Scope string   `json:"scope"`
+}
+
+// RuleScope defines model for RuleScope.
+type RuleScope string
+
+// RuleSyncRequest defines model for RuleSyncRequest.
+type RuleSyncRequest struct {
+	TargetIds *[]string `json:"targetIds,omitempty"`
+}
+
+// RuleSyncResult defines model for RuleSyncResult.
+type RuleSyncResult struct {
+	BackupDir     string   `json:"backupDir"`
+	SyncedTargets []string `json:"syncedTargets"`
+}
+
+// RuleTargetOrderRequest defines model for RuleTargetOrderRequest.
+type RuleTargetOrderRequest struct {
+	Ids []string `json:"ids"`
+}
+
+// RuleTargetStatus defines model for RuleTargetStatus.
+type RuleTargetStatus struct {
+	ActiveRuleCount  int                   `json:"activeRuleCount"`
+	CustomOrder      bool                  `json:"customOrder"`
+	DiscoveredBlocks []DiscoveredRuleBlock `json:"discoveredBlocks"`
+	EffectiveOrder   []string              `json:"effectiveOrder"`
+	Exists           bool                  `json:"exists"`
+	Id               string                `json:"id"`
+	Label            string                `json:"label"`
+	NeedsSync        bool                  `json:"needsSync"`
+	Note             string                `json:"note"`
+	Path             string                `json:"path"`
+	Status           RuleTargetSyncStatus  `json:"status"`
+}
+
+// RuleTargetSyncStatus defines model for RuleTargetSyncStatus.
+type RuleTargetSyncStatus string
+
+// RulesSnapshot defines model for RulesSnapshot.
+type RulesSnapshot struct {
+	Rules   []RuleItem         `json:"rules"`
+	Targets []RuleTargetStatus `json:"targets"`
+}
+
+// SaveCommandRequest defines model for SaveCommandRequest.
+type SaveCommandRequest struct {
+	Body    string          `json:"body"`
+	Name    string          `json:"name"`
+	Targets map[string]bool `json:"targets"`
+}
 
 // SkillAdoptPlanRequest defines model for SkillAdoptPlanRequest.
 type SkillAdoptPlanRequest struct {
@@ -2316,6 +2813,17 @@ type StoragePaths struct {
 	SharedSkillsDir        string `json:"sharedSkillsDir"`
 }
 
+// TargetDiffPreview defines model for TargetDiffPreview.
+type TargetDiffPreview struct {
+	ActiveRuleCount int            `json:"activeRuleCount"`
+	BackupPath      string         `json:"backupPath"`
+	Label           string         `json:"label"`
+	Lines           []RuleDiffLine `json:"lines"`
+	Path            string         `json:"path"`
+	Status          string         `json:"status"`
+	TargetId        string         `json:"targetId"`
+}
+
 // ToolAction defines model for ToolAction.
 type ToolAction string
 
@@ -2486,6 +2994,17 @@ type ToolSnapshot struct {
 // ToolUpdateState defines model for ToolUpdateState.
 type ToolUpdateState string
 
+// UpsertMCPServerRequest defines model for UpsertMCPServerRequest.
+type UpsertMCPServerRequest struct {
+	Args      *[]string          `json:"args,omitempty"`
+	Command   *string            `json:"command,omitempty"`
+	Env       *map[string]string `json:"env,omitempty"`
+	Name      string             `json:"name"`
+	Targets   *map[string]bool   `json:"targets,omitempty"`
+	Transport MCPTransport       `json:"transport"`
+	Url       *string            `json:"url,omitempty"`
+}
+
 // UserSkillScope Scope allowed for new Skill bindings.
 type UserSkillScope string
 
@@ -2497,6 +3016,18 @@ type MarketplaceLimit = int
 
 // MarketplaceOffset defines model for MarketplaceOffset.
 type MarketplaceOffset = int
+
+// DeleteCommandParams defines parameters for DeleteCommand.
+type DeleteCommandParams struct {
+	Backup     *DeleteCommandParamsBackup     `form:"backup,omitempty" json:"backup,omitempty"`
+	SkipBackup *DeleteCommandParamsSkipBackup `form:"skipBackup,omitempty" json:"skipBackup,omitempty"`
+}
+
+// DeleteCommandParamsBackup defines parameters for DeleteCommand.
+type DeleteCommandParamsBackup string
+
+// DeleteCommandParamsSkipBackup defines parameters for DeleteCommand.
+type DeleteCommandParamsSkipBackup string
 
 // ListApplicationLogsParams defines parameters for ListApplicationLogs.
 type ListApplicationLogsParams struct {
@@ -2516,6 +3047,18 @@ type SearchMarketplaceSkillsParams struct {
 	Offset *MarketplaceOffset `form:"offset,omitempty" json:"offset,omitempty"`
 }
 
+// DeleteMCPServerParams defines parameters for DeleteMCPServer.
+type DeleteMCPServerParams struct {
+	Backup     *DeleteMCPServerParamsBackup     `form:"backup,omitempty" json:"backup,omitempty"`
+	SkipBackup *DeleteMCPServerParamsSkipBackup `form:"skipBackup,omitempty" json:"skipBackup,omitempty"`
+}
+
+// DeleteMCPServerParamsBackup defines parameters for DeleteMCPServer.
+type DeleteMCPServerParamsBackup string
+
+// DeleteMCPServerParamsSkipBackup defines parameters for DeleteMCPServer.
+type DeleteMCPServerParamsSkipBackup string
+
 // ListOperationsParams defines parameters for ListOperations.
 type ListOperationsParams struct {
 	PlanId  *string          `form:"planId,omitempty" json:"planId,omitempty"`
@@ -2527,6 +3070,14 @@ type ListOperationsParams struct {
 
 // CreatePluginPlanParamsPluginAction defines parameters for CreatePluginPlan.
 type CreatePluginPlanParamsPluginAction string
+
+// AdoptRuleBlocksParams defines parameters for AdoptRuleBlocks.
+type AdoptRuleBlocksParams struct {
+	Backup *AdoptRuleBlocksParamsBackup `form:"backup,omitempty" json:"backup,omitempty"`
+}
+
+// AdoptRuleBlocksParamsBackup defines parameters for AdoptRuleBlocks.
+type AdoptRuleBlocksParamsBackup string
 
 // ListSkillsParams defines parameters for ListSkills.
 type ListSkillsParams struct {
@@ -2542,11 +3093,38 @@ type StartToolActionParams struct {
 	IdempotencyKey string `json:"Idempotency-Key"`
 }
 
+// SaveCommandJSONRequestBody defines body for SaveCommand for application/json ContentType.
+type SaveCommandJSONRequestBody = SaveCommandRequest
+
+// CleanHooksJSONRequestBody defines body for CleanHooks for application/json ContentType.
+type CleanHooksJSONRequestBody = HooksCleanRequest
+
 // CreateMarketplaceSkillInstallPlanJSONRequestBody defines body for CreateMarketplaceSkillInstallPlan for application/json ContentType.
 type CreateMarketplaceSkillInstallPlanJSONRequestBody = MarketplaceInstallPlanRequest
 
+// UpsertMCPServerJSONRequestBody defines body for UpsertMCPServer for application/json ContentType.
+type UpsertMCPServerJSONRequestBody = UpsertMCPServerRequest
+
+// FixMCPServerIssueJSONRequestBody defines body for FixMCPServerIssue for application/json ContentType.
+type FixMCPServerIssueJSONRequestBody = FixMCPServerRequest
+
 // CreatePluginPlanJSONRequestBody defines body for CreatePluginPlan for application/json ContentType.
 type CreatePluginPlanJSONRequestBody = PluginPlanRequest
+
+// SaveRuleJSONRequestBody defines body for SaveRule for application/json ContentType.
+type SaveRuleJSONRequestBody = RuleItem
+
+// ReorderRulesJSONRequestBody defines body for ReorderRules for application/json ContentType.
+type ReorderRulesJSONRequestBody = RuleReorderRequest
+
+// SyncRulesJSONRequestBody defines body for SyncRules for application/json ContentType.
+type SyncRulesJSONRequestBody = RuleSyncRequest
+
+// AdoptRuleBlocksJSONRequestBody defines body for AdoptRuleBlocks for application/json ContentType.
+type AdoptRuleBlocksJSONRequestBody = RuleAdoptRequest
+
+// ReorderTargetRulesJSONRequestBody defines body for ReorderTargetRules for application/json ContentType.
+type ReorderTargetRulesJSONRequestBody = RuleTargetOrderRequest
 
 // UpdateSettingsJSONRequestBody defines body for UpdateSettings for application/json ContentType.
 type UpdateSettingsJSONRequestBody = AppSettingsUpdateRequest

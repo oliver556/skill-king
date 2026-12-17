@@ -1197,6 +1197,521 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /rules:
+    get:
+      operationId: listRules
+      summary: Scan five AI tools and list managed global rules and target statuses (REQ-023).
+      responses:
+        "200":
+          description: Current rules and target sync snapshot.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RulesSnapshot"
+        "500":
+          description: Rules snapshot failed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: Rules service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      operationId: saveRule
+      summary: Create or update one global or harness-specific rule (REQ-023).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RuleItem"
+      responses:
+        "200":
+          description: Saved rule item.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RuleItem"
+        "400":
+          description: Invalid rule payload.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: Rules service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /rules/reorder:
+    post:
+      operationId: reorderRules
+      summary: Reorder rules within a scope (REQ-023).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RuleReorderRequest"
+      responses:
+        "200":
+          description: Updated rules snapshot.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RulesSnapshot"
+        "400":
+          description: Invalid reorder payload.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Reorder failed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: Rules service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /rules/{id}:
+    delete:
+      operationId: deleteRule
+      summary: Delete one managed rule by ID (REQ-023).
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Deletion succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OkResponse"
+        "500":
+          description: Delete rule failed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: Rules service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /rules/targets/{targetId}/order:
+    post:
+      operationId: reorderTargetRules
+      summary: Set custom effective rule ordering for a single target harness (REQ-023).
+      parameters:
+        - name: targetId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RuleTargetOrderRequest"
+      responses:
+        "200":
+          description: Updated rules snapshot.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RulesSnapshot"
+        "400":
+          description: Invalid target ordering request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: Rules service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /rules/targets/{targetId}/adopt:
+    post:
+      operationId: adoptRuleBlocks
+      summary: Adopt unmanaged blocks discovered in a target rule file (REQ-023).
+      parameters:
+        - name: targetId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: backup
+          in: query
+          required: false
+          schema: { type: string, enum: ["true", "false"] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RuleAdoptRequest"
+      responses:
+        "200":
+          description: Updated rules snapshot after adoption.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RulesSnapshot"
+        "400":
+          description: Invalid adopt payload.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: Rules service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /rules/targets/{targetId}/diff:
+    get:
+      operationId: previewRuleTargetDiff
+      summary: Preview managed-block diff for one target rule file (REQ-024).
+      parameters:
+        - name: targetId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Managed-block diff preview.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TargetDiffPreview"
+        "400":
+          description: Invalid target ID.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: Rules service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /rules/sync:
+    post:
+      operationId: syncRules
+      summary: Sync managed rule blocks into target files with backup (REQ-024).
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RuleSyncRequest"
+      responses:
+        "200":
+          description: Sync result with target list and backup directory.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RuleSyncResult"
+        "400":
+          description: Invalid sync payload.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Sync failed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: Rules service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /hooks:
+    get:
+      operationId: listHooks
+      summary: Scan local AI tool hook configs and diagnose zombie hooks (REQ-025).
+      responses:
+        "200":
+          description: Discovered hooks and health summary.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HooksListResponse"
+        "500":
+          description: Hooks scan failed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: Hooks service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /hooks/clean:
+    post:
+      operationId: cleanHooks
+      summary: Clean selected removable zombie hooks with per-file backup (REQ-025).
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HooksCleanRequest"
+      responses:
+        "200":
+          description: Cleanup result and refreshed hook snapshot.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HooksCleanResult"
+        "400":
+          description: Invalid JSON payload.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Cleanup failed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: Hooks service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /mcp/servers:
+    get:
+      operationId: listMCPServers
+      summary: Scan five AI tools for MCP servers with redacted env and broken-path diagnostics (REQ-012).
+      responses:
+        "200":
+          description: Aggregated MCP servers and health summary.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MCPListResponse"
+        "500":
+          description: MCP scan failed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: MCP service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      operationId: upsertMCPServer
+      summary: Create or update an MCP server across selected harnesses with backup (REQ-012).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpsertMCPServerRequest"
+      responses:
+        "200":
+          description: Updated MCP server list.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MCPListResponse"
+        "400":
+          description: Invalid MCP upsert request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: MCP service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /mcp/servers/{id}/fix:
+    post:
+      operationId: fixMCPServerIssue
+      summary: Apply suggested command fix for a broken MCP server path with backup (REQ-012).
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FixMCPServerRequest"
+      responses:
+        "200":
+          description: Refreshed MCP server list after fix.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MCPListResponse"
+        "400":
+          description: Invalid fix request or fix failed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: MCP service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /mcp/servers/{id}:
+    delete:
+      operationId: deleteMCPServer
+      summary: Delete an MCP server from configured harnesses with backup by default (REQ-012).
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: backup
+          in: query
+          required: false
+          schema: { type: string, enum: ["true", "false"] }
+        - name: skipBackup
+          in: query
+          required: false
+          schema: { type: string, enum: ["true", "false"] }
+      responses:
+        "200":
+          description: Refreshed MCP server list after deletion.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MCPListResponse"
+        "400":
+          description: Delete MCP server failed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: MCP service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /commands:
+    get:
+      operationId: listCommands
+      summary: Scan five AI tools for slash commands and detect cross-tool drift (REQ-011).
+      responses:
+        "200":
+          description: Aggregated slash commands and sync summary.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommandsListResponse"
+        "500":
+          description: Commands scan failed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: Commands service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      operationId: saveCommand
+      summary: Save and sync a slash command across selected harnesses with backup (REQ-011).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SaveCommandRequest"
+      responses:
+        "200":
+          description: Refreshed slash commands list.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommandsListResponse"
+        "400":
+          description: Invalid command name or body.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: Commands service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /commands/{name}:
+    delete:
+      operationId: deleteCommand
+      summary: Delete a slash command from all harnesses with backup by default (REQ-011).
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema: { type: string }
+        - name: backup
+          in: query
+          required: false
+          schema: { type: string, enum: ["true", "false"] }
+        - name: skipBackup
+          in: query
+          required: false
+          schema: { type: string, enum: ["true", "false"] }
+      responses:
+        "200":
+          description: Refreshed slash commands list after deletion.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommandsListResponse"
+        "400":
+          description: Invalid command name or delete failed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: Commands service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 components:
   parameters:
     MarketplaceLimit:
@@ -2676,3 +3191,314 @@ components:
           type: array
           items: { $ref: "#/components/schemas/StorageDiagnostic" }
         sanitizedReport: { type: string }
+    OkResponse:
+      type: object
+      required: [ok]
+      properties:
+        ok: { type: boolean }
+    RuleScope:
+      type: string
+      enum: [base, harness]
+    RuleItem:
+      type: object
+      required: [id, scope, order, title, summary, body, targets, updatedAt]
+      properties:
+        id: { type: string }
+        scope: { $ref: "#/components/schemas/RuleScope" }
+        harness: { type: string }
+        order: { type: integer }
+        title: { type: string }
+        summary: { type: string }
+        body: { type: string }
+        targets:
+          type: object
+          additionalProperties: { type: boolean }
+        updatedAt: { type: string }
+    DiscoveredRuleBlockStatus:
+      type: string
+      enum: [synced, conflict, local_only]
+    DiscoveredRuleBlock:
+      type: object
+      required: [id, title, status, localText]
+      properties:
+        id: { type: string }
+        title: { type: string }
+        status: { $ref: "#/components/schemas/DiscoveredRuleBlockStatus" }
+        matchedRuleId: { type: string }
+        localText: { type: string }
+        baseText: { type: string }
+    RuleTargetSyncStatus:
+      type: string
+      enum: [synced, drift, unmanaged, missing]
+    RuleTargetStatus:
+      type: object
+      required: [id, label, path, exists, status, needsSync, customOrder, effectiveOrder, note, activeRuleCount, discoveredBlocks]
+      properties:
+        id: { type: string }
+        label: { type: string }
+        path: { type: string }
+        exists: { type: boolean }
+        status: { $ref: "#/components/schemas/RuleTargetSyncStatus" }
+        needsSync: { type: boolean }
+        customOrder: { type: boolean }
+        effectiveOrder:
+          type: array
+          items: { type: string }
+        note: { type: string }
+        activeRuleCount: { type: integer }
+        discoveredBlocks:
+          type: array
+          items: { $ref: "#/components/schemas/DiscoveredRuleBlock" }
+    RulesSnapshot:
+      type: object
+      required: [rules, targets]
+      properties:
+        rules:
+          type: array
+          items: { $ref: "#/components/schemas/RuleItem" }
+        targets:
+          type: array
+          items: { $ref: "#/components/schemas/RuleTargetStatus" }
+    RuleReorderRequest:
+      type: object
+      required: [scope, ids]
+      properties:
+        scope: { type: string }
+        ids:
+          type: array
+          items: { type: string }
+    RuleTargetOrderRequest:
+      type: object
+      required: [ids]
+      properties:
+        ids:
+          type: array
+          items: { type: string }
+    RuleAdoptChoice:
+      type: string
+      enum: [base, harness, use_base, ignore]
+    RuleAdoptDecision:
+      type: object
+      required: [blockId, title, choice, mergedText]
+      properties:
+        blockId: { type: string }
+        title: { type: string }
+        choice: { $ref: "#/components/schemas/RuleAdoptChoice" }
+        mergedText: { type: string }
+    RuleAdoptRequest:
+      type: object
+      required: [decisions]
+      properties:
+        decisions:
+          type: array
+          items: { $ref: "#/components/schemas/RuleAdoptDecision" }
+        skipBackup: { type: boolean }
+    RuleDiffLineType:
+      type: string
+      enum: [meta, add, del, ctx]
+    RuleDiffLine:
+      type: object
+      required: [type, text]
+      properties:
+        type: { $ref: "#/components/schemas/RuleDiffLineType" }
+        text: { type: string }
+    TargetDiffPreview:
+      type: object
+      required: [targetId, label, path, status, backupPath, activeRuleCount, lines]
+      properties:
+        targetId: { type: string }
+        label: { type: string }
+        path: { type: string }
+        status: { type: string }
+        backupPath: { type: string }
+        activeRuleCount: { type: integer }
+        lines:
+          type: array
+          items: { $ref: "#/components/schemas/RuleDiffLine" }
+    RuleSyncRequest:
+      type: object
+      properties:
+        targetIds:
+          type: array
+          items: { type: string }
+    RuleSyncResult:
+      type: object
+      required: [syncedTargets, backupDir]
+      properties:
+        syncedTargets:
+          type: array
+          items: { type: string }
+        backupDir: { type: string }
+    HookHealthStatus:
+      type: string
+      enum: [healthy, zombie, disabled]
+    HookItem:
+      type: object
+      required: [id, harness, harnessLabel, group, source, configPath, events, command, status, removable]
+      properties:
+        id: { type: string }
+        harness: { type: string }
+        harnessLabel: { type: string }
+        group: { type: string }
+        source: { type: string }
+        configPath: { type: string }
+        scriptPath: { type: string }
+        events:
+          type: array
+          items: { type: string }
+        command: { type: string }
+        status: { $ref: "#/components/schemas/HookHealthStatus" }
+        reason: { type: string }
+        removable: { type: boolean }
+    HooksSummary:
+      type: object
+      required: [total, healthy, zombie, disabled]
+      properties:
+        total: { type: integer }
+        healthy: { type: integer }
+        zombie: { type: integer }
+        disabled: { type: integer }
+    HooksListResponse:
+      type: object
+      required: [items, summary]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/HookItem" }
+        summary: { $ref: "#/components/schemas/HooksSummary" }
+    HooksCleanRequest:
+      type: object
+      properties:
+        ids:
+          type: array
+          items: { type: string }
+        backup: { type: boolean }
+    HooksCleanResult:
+      type: object
+      required: [cleanedIds, snapshot]
+      properties:
+        cleanedIds:
+          type: array
+          items: { type: string }
+        backupDir: { type: string }
+        snapshot: { $ref: "#/components/schemas/HooksListResponse" }
+    MCPTransport:
+      type: string
+      enum: [stdio, http]
+    MCPHealthStatus:
+      type: string
+      enum: [healthy, broken_path, drift]
+    MCPIssue:
+      type: object
+      required: [harness, configPath, reason]
+      properties:
+        harness: { type: string }
+        configPath: { type: string }
+        reason: { type: string }
+        currentCommand: { type: string }
+        suggestedCommand: { type: string }
+    MCPServerItem:
+      type: object
+      required: [id, name, transport, sourceType, sourceLabel, bindings, health, healthNote, issues]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        transport: { $ref: "#/components/schemas/MCPTransport" }
+        command: { type: string }
+        args:
+          type: array
+          items: { type: string }
+        url: { type: string }
+        sourceType: { type: string }
+        sourceLabel: { type: string }
+        sourceDetail: { type: string }
+        configPaths:
+          type: object
+          additionalProperties: { type: string }
+        maskedEnv:
+          type: object
+          additionalProperties: { type: string }
+        bindings:
+          type: object
+          additionalProperties: { type: boolean }
+        health: { $ref: "#/components/schemas/MCPHealthStatus" }
+        healthNote: { type: string }
+        issues:
+          type: array
+          items: { $ref: "#/components/schemas/MCPIssue" }
+    MCPSummary:
+      type: object
+      required: [total, healthy, issues]
+      properties:
+        total: { type: integer }
+        healthy: { type: integer }
+        issues: { type: integer }
+    MCPListResponse:
+      type: object
+      required: [servers, summary]
+      properties:
+        servers:
+          type: array
+          items: { $ref: "#/components/schemas/MCPServerItem" }
+        summary: { $ref: "#/components/schemas/MCPSummary" }
+    UpsertMCPServerRequest:
+      type: object
+      required: [name, transport]
+      properties:
+        name: { type: string }
+        transport: { $ref: "#/components/schemas/MCPTransport" }
+        command: { type: string }
+        args:
+          type: array
+          items: { type: string }
+        url: { type: string }
+        env:
+          type: object
+          additionalProperties: { type: string }
+        targets:
+          type: object
+          additionalProperties: { type: boolean }
+    FixMCPServerRequest:
+      type: object
+      properties:
+        harness: { type: string }
+    CommandItem:
+      type: object
+      required: [name, slash, description, body, targets, paths, inSync]
+      properties:
+        name: { type: string }
+        slash: { type: string }
+        description: { type: string }
+        body: { type: string }
+        targets:
+          type: object
+          additionalProperties: { type: boolean }
+        paths:
+          type: object
+          additionalProperties: { type: string }
+        inSync: { type: boolean }
+        updatedAt: { type: string }
+    CommandsSummary:
+      type: object
+      required: [total, synced, drifted]
+      properties:
+        total: { type: integer }
+        synced: { type: integer }
+        drifted: { type: integer }
+    CommandsListResponse:
+      type: object
+      required: [items, summary]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/CommandItem" }
+        summary: { $ref: "#/components/schemas/CommandsSummary" }
+    SaveCommandRequest:
+      type: object
+      required: [name, body, targets]
+      properties:
+        name: { type: string }
+        body: { type: string }
+        targets:
+          type: object
+          additionalProperties: { type: boolean }

@@ -5,7 +5,7 @@
 ## [Unreleased]
 
 ### 变更
-- 待通过 `CR-001` 补齐 Rules / Hooks / MCP / Commands 四个模块的 `api/openapi.yaml` 契约与 Go/TS 生成物。
+- [CR-001][BUG-001] 补齐 Rules、Hooks、MCP、Commands 四个治理模块（14 条路径 / 17 个操作）的 `api/openapi.yaml` 契约定义，重新生成 `internal/httpserver/openapi/types.gen.go` 与 `frontend/src/api/generated.ts`，并新增 `TestOpenAPIDeclaresGovernanceModules` 契约守护测试。
 
 ---
 

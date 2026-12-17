@@ -1,10 +1,11 @@
 # Skill King · 复盘与迭代规划（08-retro）
 
-> 版本：v1.0 ｜ 状态：基线复盘（待小李总签核与 30 天实测回填） ｜ 负责人：小李总
+> 版本：v1.1 ｜ 状态：基线复盘（待小李总签核与 30 天实测回填） ｜ 负责人：小李总
 
 | 版本 | 日期 | 变更内容 | 关联 CR |
 |---|---|---|---|
 | v1.0 | 2026-12-17 | 汇总 V1 研发基线阶段复盘、对照 `00-discovery.md` 指标基线、沉淀 Keep / Problem & Try、行动项、技术债与 V2 需求池 | - |
+| v1.1 | 2026-12-18 | 标记 `AI-01` 与 `NEXT-01` 已通过 `CR-001` 完成闭环 | CR-001 |
 
 ---
 
@@ -42,7 +43,7 @@
 
 | 编号 | 行动项与验收产出 | 负责人 | 截止日期 | 状态 |
 |---|---|---|---|---|
-| AI-01 | 执行 `CR-001`：将 Rules / Hooks / MCP / Commands 17 条路由与 Schema 补齐至 `api/openapi.yaml`，重新生成 Go/TS 类型并通过 `api/contract_test.go` 与 `check.sh` | AI 助手 / 小李总 | 2026-12-18 | 进行中（Step 5） |
+| AI-01 | 执行 `CR-001`：将 Rules / Hooks / MCP / Commands 14 条路径 / 17 个操作与 Schema 补齐至 `api/openapi.yaml`，重新生成 Go/TS 类型并通过 `api/contract_test.go` 与 `check.sh` | AI 助手 / 小李总 | 2026-12-18 | 已完成 |
 | AI-02 | 小李总在 macOS 26 真机完成 `TC-036` 手工验收并签核 `docs/reviews.md` 基线评审记录 | 小李总 | 2026-12-19 | 待办 |
 | AI-03 | 按 `docs/06-release.md` 完成 `v0.1.0` 本地构建、沙盒升级演练与 GitHub Release 发布 | 小李总 | 2026-12-20 | 待办 |
 | AI-04 | `v0.1.0` 自用满 30 天后，回填 §1 真实日常使用数据（同步耗时抽样、零损坏率复核与事故数） | 小李总 | 2027-01-20 | 待办 |
@@ -53,7 +54,7 @@
 
 | 编号 | 事项（功能需求 / 技术债） | 类型 | 来源与依据 | 建议优先级 | 目标版本 |
 |---|---|---|---|---|---|
-| NEXT-01 | Rules / Hooks / MCP / Commands 补齐 `api/openapi.yaml` 契约与生成物 | 技术债（BUG-001） | 差距分析 & 复盘 §3 | P0 | `v0.1.0`（CR-001） |
+| NEXT-01 | Rules / Hooks / MCP / Commands 补齐 `api/openapi.yaml` 契约与生成物 | 技术债（BUG-001） | 差距分析 & 复盘 §3 | P0 | `v0.1.0`（CR-001 · 已完成） |
 | NEXT-02 | macOS 端评估全面切换至 `swift-openapi-generator` 自动生成客户端 | 技术债 | `ADR-003` & 复盘 §3 | P1 | `v0.2.0` |
 | NEXT-03 | LLM 安全扫描与脱敏 Provider 配置（原 F-12） | 需求 | `01-prd.md §5` Out of Scope | P1 | `v0.2.0` / V2 |
 | NEXT-04 | 配置全量导入与跨机导出打包（原 F-13） | 需求 | `01-prd.md §5` Out of Scope | P1 | `v0.2.0` / V2 |

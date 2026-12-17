@@ -1,10 +1,11 @@
 # Skill King · 需求追溯矩阵（traceability）
 
-> 版本：v1.0 ｜ 状态：基线对齐（待小李总签核） ｜ 负责人：小李总
+> 版本：v1.1 ｜ 状态：基线对齐（待小李总签核） ｜ 负责人：小李总
 
 | 版本 | 日期 | 变更内容 | 关联 CR |
 |---|---|---|---|
 | v1.0 | 2026-12-17 | 建立 V1 基线完整追溯矩阵，映射 `REQ-001`~`REQ-026` 至设计页面、Go/Vue/Swift 三端代码路径与符号及 `TC-001`~`TC-036` | - |
+| v1.1 | 2026-12-18 | 为 `REQ-011`、`REQ-012`、`REQ-023`、`REQ-024`、`REQ-025` 关联 `api/openapi.yaml` 契约与 `CR-001` 记录 | CR-001 |
 
 ---
 
@@ -24,8 +25,8 @@
 | REQ-008 | 01-prd §3 | P-03, M-01 | `internal/app/skills/merge_directory.go:SkillFileChangeKind`, `internal/app/skills/merge.go`, `frontend/src/features/assets/components/SkillUpdateDialog.vue` | TC-011, TC-012 | 已完成 | - |
 | REQ-009 | 01-prd §3 | P-03, M-02 | `internal/app/skills/apply.go`, `frontend/src/features/assets/components/SkillDeleteDialog.vue` | TC-013 | 已完成 | - |
 | REQ-010 | 01-prd §3 | M-02 | `internal/store/lock.go:ApplyLock.Acquire`, `internal/store/backup.go:BackupStore.Backup`, `internal/store/atomic.go`, `internal/store/plan_store.go:PlanStore.Save` | TC-010, TC-014, TC-015 | 已完成 | - |
-| REQ-011 | 01-prd §3 | P-04 | `internal/app/commands/service.go:CommandItem`, `internal/httpserver/commands.go:registerCommandRoutes` | TC-016, TC-017 | 已完成 | - |
-| REQ-012 | 01-prd §3 | P-05 | `internal/app/mcp/service.go:MCPIssue`, `internal/httpserver/mcp.go:registerMCPRoutes` | TC-018, TC-019 | 已完成 | - |
+| REQ-011 | 01-prd §3 | P-04 | `api/openapi.yaml`, `internal/app/commands/service.go:CommandItem`, `internal/httpserver/commands.go:registerCommandRoutes` | TC-016, TC-017 | 已完成 | CR-001 |
+| REQ-012 | 01-prd §3 | P-05 | `api/openapi.yaml`, `internal/app/mcp/service.go:MCPIssue`, `internal/httpserver/mcp.go:registerMCPRoutes` | TC-018, TC-019 | 已完成 | CR-001 |
 | REQ-013 | 01-prd §3 | P-09 | `internal/app/marketplace/service.go`, `internal/app/marketplace/skills_sh.go`, `internal/app/marketplace/github.go`, `frontend/src/features/marketplace/pages/MarketplacePage.vue` | TC-020 | 已完成 | - |
 | REQ-014 | 01-prd §3 | P-09, M-02 | `internal/app/marketplace/install.go`, `internal/app/marketplace/intents.go`, `internal/app/skills/marketplace_install.go` | TC-021 | 已完成 | - |
 | REQ-015 | 01-prd §3 | P-10, M-05 | `internal/applog/store.go:Entry`, `internal/httpserver/logs.go`, `internal/store/audit.go:AuditStore.ListOperations`, `frontend/src/features/logs/pages/LogsPage.vue` | TC-022 | 已完成 | - |
@@ -36,7 +37,7 @@
 | REQ-020 | 01-prd §3 | P-01, P-02 | `internal/clientinventory/service.go:Dependencies`, `internal/httpserver/clients.go` | TC-029 | 已完成 | - |
 | REQ-021 | 01-prd §3 | P-06 | `internal/app/plugins/service.go`, `internal/app/plugins/discovery.go`, `frontend/src/features/plugins/pages/PluginsPage.vue` | TC-030 | 已完成 | - |
 | REQ-022 | 01-prd §3 | P-06, M-02 | `internal/app/plugins/planner.go`, `internal/app/plugins/apply.go:ApplyResult`, `internal/httpserver/plugins.go`, `frontend/src/features/plugins/pages/PluginDetailPage.vue` | TC-031 | 已完成 | - |
-| REQ-023 | 01-prd §3 | P-07, M-04 | `internal/app/rules/service.go:ManagedStartMarker`, `internal/httpserver/rules.go:registerRuleRoutes`, `frontend/src/features/rules/pages/RulesPage.vue` | TC-032 | 已完成 | - |
-| REQ-024 | 01-prd §3 | P-07, M-04 | `internal/app/rules/service.go:ManagedEndMarker`, `internal/httpserver/rules.go:registerRuleRoutes` | TC-033 | 已完成 | - |
-| REQ-025 | 01-prd §3 | P-08 | `internal/app/hooks/service.go:HookItem`, `internal/httpserver/hooks.go:registerHookRoutes`, `frontend/src/features/hooks/pages/HooksPage.vue` | TC-034 | 已完成 | - |
+| REQ-023 | 01-prd §3 | P-07, M-04 | `api/openapi.yaml`, `internal/app/rules/service.go:ManagedStartMarker`, `internal/httpserver/rules.go:registerRuleRoutes`, `frontend/src/features/rules/pages/RulesPage.vue` | TC-032 | 已完成 | CR-001 |
+| REQ-024 | 01-prd §3 | P-07, M-04 | `api/openapi.yaml`, `internal/app/rules/service.go:ManagedEndMarker`, `internal/httpserver/rules.go:registerRuleRoutes` | TC-033 | 已完成 | CR-001 |
+| REQ-025 | 01-prd §3 | P-08 | `api/openapi.yaml`, `internal/app/hooks/service.go:HookItem`, `internal/httpserver/hooks.go:registerHookRoutes`, `frontend/src/features/hooks/pages/HooksPage.vue` | TC-034 | 已完成 | CR-001 |
 | REQ-026 | 01-prd §3 | P-01~P-11 | `macos/Sources/Core/Sidecar/SidecarSupervisor.swift:SidecarSupervisor`, `macos/Sources/Core/API/SkillKingAPIClient.swift`, `macos/Sources/Features/Shell/MainWindowView.swift:SidebarColumnView` | TC-035, TC-036 | 已完成 | - |

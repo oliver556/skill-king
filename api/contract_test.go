@@ -226,6 +226,42 @@ func TestOpenAPIDeclaresLogAndOperationStreams(t *testing.T) {
 	}
 }
 
+// TC-016, TC-018, TC-032, TC-034: CR-001 守护 Rules/Hooks/MCP/Commands 全部 14 条路径与 17 个操作
+func TestOpenAPIDeclaresGovernanceModules(t *testing.T) {
+	document := loadOpenAPI(t)
+	paths := mappingValue(document, "paths")
+
+	expected := map[string][]string{
+		"/rules":                          {"get", "post"},
+		"/rules/reorder":                  {"post"},
+		"/rules/{id}":                     {"delete"},
+		"/rules/targets/{targetId}/order": {"post"},
+		"/rules/targets/{targetId}/adopt": {"post"},
+		"/rules/targets/{targetId}/diff":  {"get"},
+		"/rules/sync":                     {"post"},
+		"/hooks":                          {"get"},
+		"/hooks/clean":                    {"post"},
+		"/mcp/servers":                    {"get", "post"},
+		"/mcp/servers/{id}/fix":           {"post"},
+		"/mcp/servers/{id}":               {"delete"},
+		"/commands":                       {"get", "post"},
+		"/commands/{name}":                {"delete"},
+	}
+
+	for path, methods := range expected {
+		pathNode := mappingValue(paths, path)
+		if pathNode == nil {
+			t.Errorf("governance path %s is missing from OpenAPI", path)
+			continue
+		}
+		for _, method := range methods {
+			if mappingValue(pathNode, method) == nil {
+				t.Errorf("%s %s: missing governance operation in OpenAPI", strings.ToUpper(method), path)
+			}
+		}
+	}
+}
+
 func TestOpenAPILocalRefsExist(t *testing.T) {
 	document := loadOpenAPI(t)
 	walkYAML(document, func(node *yaml.Node) {
