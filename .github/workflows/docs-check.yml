@@ -1,0 +1,74 @@
+name: Docs, Contract & Consistency Check
+
+on:
+  pull_request:
+    branches: [main, master]
+  push:
+    branches: [main, master]
+
+jobs:
+  consistency-check:
+    name: 文档追溯、OpenAPI 与多端规范校验
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          # 拉取完整历史以支持 .check-since 基线提交范围校验
+          fetch-depth: 0
+
+      - name: Run check.sh selftest
+        run: |
+          chmod +x scripts/check.sh scripts/tests/run-check-selftest.sh
+          bash scripts/tests/run-check-selftest.sh
+
+      - name: Run Skill King consistency check
+        run: |
+          bash scripts/check.sh
+
+  go-and-contract-test:
+    name: Go 单测与 OpenAPI 契约测试
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Run Go unit and contract tests
+        run: go test ./...
+
+  frontend-test:
+    name: Vue 前端单测、类型检查与 OpenAPI 生成校验
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: pnpm install --frozen-lockfile
+
+      - name: Verify OpenAPI TypeScript generation sync
+        run: bash scripts/check.sh --verify-openapi-gen
+
+      - name: Run Vue unit tests and typecheck
+        working-directory: frontend
+        run: |
+          pnpm run test:unit
+          pnpm run typecheck
