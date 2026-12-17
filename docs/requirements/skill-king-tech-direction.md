@@ -19,7 +19,7 @@
 |---|---|---|---|---|---|
 | 产品形态 | 第一入口 | `skill-manager start` 启动本地 Web UI | CLI 启动 Web UI，Web UI 主导资产管理；先做 `skill-king start/stop/status/doctor` | 调整 | 先沿用成熟的“CLI 启动、本地 Web UI 操作”路径；V1 补完整资产管理 CLI |
 | 产品形态 | Web UI | React 管理台，由 CLI 拉起 | Vue 管理台，由 CLI 拉起 | 替换 | 目标偏 Vue；Web UI 仍保留为可视化入口 |
-| 产品形态 | 桌面 App | 当前没有桌面 App | 暂不做 | 后置 | 当前方向是 CLI 启动本地 Web UI，不做桌面壳 |
+| 产品形态 | 桌面 App | 当前没有桌面 App | macOS 提供 SwiftUI 原生独立窗口客户端（内嵌 Go Sidecar）；Linux/远程保留 CLI + Vue Web UI | 演进 | 一核双壳：macOS 主力开发机获得原生 Liquid Glass 体验，同时保留跨平台 Web 能力 |
 | 核心策略 | Local-first | 本地读写配置，本机保存状态 | 保留并加强 | 一致 | AI 工具配置天然在本机 |
 | 核心策略 | Canonical store | 统一 Skill/MCP/Slash 规范库存 | 保留独立资产规范库存；Plugin 只记录宿主 Installation、状态和 Component 归属 | 调整 | 普通 Plugin Package 由 Harness/Marketplace 管理，Skill King 不复制或接管 Package |
 | 核心策略 | Adapter per harness | Codex/Claude/Cursor/OpenCode/Hermes/OpenClaw 各自适配 | 保留，适配范围扩大 | 一致 | 每个 AI 工具配置格式不同，必须隔离 |
@@ -57,7 +57,7 @@
 | 模块 | 技术点 | skill-manager 当前做法 | skill-king 方向 | 结论 | 原因 |
 |---|---|---|---|---|---|
 | API | API 形态 | FastAPI REST `/api/*` | Go REST `/api/*` | 一致思路 | Vue UI 消费 HTTP API，简单直接 |
-| API | OpenAPI | FastAPI 自动生成，前端有 generated types | OpenAPI schema-first；`oapi-codegen` 生成 Go 类型/接口，`openapi-typescript` 生成前端类型 | 调整 | Go 没有 FastAPI 这种天然自动 schema；用 OpenAPI 作为契约源，同样能自动生成类型 |
+| API | OpenAPI | FastAPI 自动生成，前端有 generated types | OpenAPI schema-first；`oapi-codegen` 生成 Go 类型/接口，`openapi-typescript` 生成 Vue 类型，`swift-openapi-generator` 生成 SwiftUI 客户端 | 加强 | 三端（Go / Vue / SwiftUI）共用唯一 OpenAPI 契约源，避免手写模型漂移 |
 | API | Handler 职责 | router 调 application service | handler 只调 `internal/app` | 一致 | 防止业务逻辑散在 HTTP 层 |
 | API | 错误模型 | FastAPI exception handlers | 统一 JSON error envelope | 调整 | CLI、HTTP、未来桌面要共享错误码 |
 | API | Overview | `/api/health`、各模块 API 聚合 | `/api/overview` | 新增 | UI 首页需要统一资产状态 |
@@ -115,12 +115,12 @@
 
 | 模块 | 技术点 | skill-manager 当前做法 | skill-king 方向 | 结论 | 原因 |
 |---|---|---|---|---|---|
-| 桌面 | 是否第一阶段做 | 不做 | 不做 | 一致 | 第一阶段先稳定 core |
-| 桌面 | 首选方案 | 无 | 暂不做 | 后置 | 当前只做 CLI 启动 Web UI |
-| 桌面 | 备选方案 | 无 | 暂不做 | 后置 | 不在当前阶段选择桌面技术 |
+| 桌面 | 是否做 macOS 原生端 | 不做 | 做（一核双壳，核心稳定后推进） | 演进 | 在保留 CLI + Vue Web 覆盖 Linux/远程的前提下，为 macOS 提供旗舰原生体验 |
+| 桌面 | 首选方案 | 无 | **SwiftUI 原生独立窗口 App（macOS 26 Liquid Glass）+ 内嵌 Go Sidecar** | 定稿 | 极致的 macOS 原生质感、低内存与系统集成，且零重写 Go 业务逻辑 |
+| 桌面 | 备选方案 | 无 | Wails（封装现有 Go + Vue） | 备选 | 改造成本最低，但无法获得纯血 macOS 26 Liquid Glass 原生控件体验 |
 | 桌面 | 不优先方案 | 无 | Electron | 不优先 | 包大、资源占用高 |
-| 桌面 | 不建议方案 | 无 | Swift + WinUI 双原生 | 不建议 | 两套 UI 和平台逻辑，成本过高 |
-| 桌面 | 核心复用 | 无 | 若未来做桌面，只调用同一 Go app service 或 HTTP API | 新增后置 | 防止桌面版重写业务逻辑 |
+| 桌面 | 不建议方案 | 无 | Swift + WinUI 双原生 | 不建议 | 仍不做跨平台双原生；非 macOS 平台通过 CLI + Web UI 覆盖 |
+| 桌面 | 核心复用 | 无 | SwiftUI 通过本地动态端口 + 临时 Bearer Token 调用内嵌 Go Sidecar 的 OpenAPI HTTP 接口 | 定稿 | 防止桌面版重写业务逻辑，且与终端 `skill-king start` 端口隔离共存 |
 
 ## AI 资产模型
 
@@ -198,14 +198,14 @@
 | 第一入口 | CLI 启动 Web UI |
 | 主要操作入口 | Web UI |
 | Web UI | `skill-king start` 拉起本地 Vue 管理台 |
-| 桌面 App | 暂不做 |
+| 桌面 App | macOS SwiftUI 原生独立窗口客户端（Liquid Glass）+ 内嵌 Go Sidecar；详见 `docs/superpowers/specs/2026-12-14-macos-swiftui-app-design.md` |
 | 数据策略 | SQLite + manifest + backup + audit |
 | Manifest | JSON |
 | Plugin 模型 | PluginRecord + PluginComponent + PluginInstallationEvidence；不归入普通 AssetKind，不接管普通 Package |
 | 扩展商城类型 | Skill + MCP + CLI；Plugin 不进入 Skill King Marketplace |
 | 共享库存路径 | macOS: `$HOME/Library/Application Support/skill-king/shared` |
 | CLI 框架 | Cobra |
-| API 类型生成 | OpenAPI schema-first + `oapi-codegen` + `openapi-typescript` |
+| API 类型生成 | OpenAPI schema-first + `oapi-codegen` + `openapi-typescript` + `swift-openapi-generator` |
 | 前端数据请求 | TanStack Vue Query + fetch/OpenAPI client |
 | 前端状态管理 | composables 为主，Pinia 只放全局状态 |
 | UI 基础组件 | shadcn-vue + TailwindCSS |

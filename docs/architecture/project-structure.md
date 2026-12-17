@@ -6,11 +6,10 @@
 
 设计原则：
 
-- CLI 启动 Web UI。
-- Web UI 主导日常操作。
-- Go 后端负责本地扫描、计划、写入、备份、审计。
-- Vue 前端按当前信息架构分模块：总览、AI 工具、资产、Plugins、商城、设置。
-- OpenAPI 作为前后端契约源。
+- 一核双壳：Go 后端作为唯一核心引擎，同时支撑 CLI 启动的 Vue Web UI（macOS/Linux）与 SwiftUI macOS 原生独立窗口客户端。
+- Go 后端负责本地扫描、计划、写入、备份、审计，并可作为 macOS `.app` 内嵌 Sidecar 运行。
+- 前端（Vue Web 与 macOS SwiftUI）按统一信息架构分模块：总览、AI 工具、资产、Plugins、商城、操作日志、设置。
+- OpenAPI 作为三端（Go / Vue / SwiftUI）唯一契约源。
 
 ## 总体目录
 
@@ -53,8 +52,13 @@ skill-king/
 │   ├── public/                     # Vite 默认 public 资源
 │   └── dist/                       # Vite build 输出；Go embed/托管使用
 │
+├── macos/                          # SwiftUI macOS 原生独立窗口客户端（内嵌 Go Sidecar）
+│   ├── Sources/                    # App / Core(Sidecar, API, State) / DesignSystem / Features
+│   └── Resources/                  # AppIcon、Harness 矢量资源
+│
 ├── packaging/                      # 发布和安装渠道
 │   ├── homebrew/                   # Homebrew formula 模板
+│   ├── macos/                      # macOS DMG 打包、Entitlements 与公证配置
 │   └── npm/                        # npm wrapper，下载原生包
 │
 ├── scripts/                        # 开发、生成、校验、打包脚本
@@ -179,7 +183,8 @@ api/
 ```text
 api/openapi.yaml
   ├── oapi-codegen -> internal/httpserver/openapi 或 internal/api/generated
-  └── openapi-typescript -> frontend/src/api/generated.ts
+  ├── openapi-typescript -> frontend/src/api/generated.ts
+  └── swift-openapi-generator -> macos/Sources/Core/API/Generated
 ```
 
 规则：

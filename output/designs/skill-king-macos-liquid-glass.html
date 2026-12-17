@@ -1,0 +1,3021 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Skill King — macOS 26 Liquid Glass 全功能高保真可点击设计稿 (v2)</title>
+<style>
+  /* ==========================================================================
+     macOS 26 Liquid Glass Tokens (Strict Two-Layer Discipline)
+     Functional Layer: Sidebar, Floating Toolbar, Sheets, Cmd+K, Settings
+     Content Layer: Opaque High-Contrast Surfaces (WCAG AA >= 4.5:1)
+     ========================================================================== */
+  :root {
+    --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", "Hiragino Sans GB", sans-serif;
+    --font-mono: ui-monospace, "SF Mono", Menlo, Monaco, Consolas, monospace;
+
+    --wallpaper: radial-gradient(1100px 760px at 14% 12%, #dbeafe 0%, transparent 62%),
+                 radial-gradient(960px 700px at 88% 18%, #e0e7ff 0%, transparent 58%),
+                 radial-gradient(900px 680px at 52% 94%, #fce7f3 0%, transparent 60%),
+                 linear-gradient(135deg, #eef2ff 0%, #e2e8f0 50%, #f1f5f9 100%);
+
+    --window-bg: #f6f7f9;
+    --window-border: rgba(15, 23, 42, 0.14);
+    --window-shadow: 0 32px 80px rgba(15, 23, 42, 0.22), 0 8px 24px rgba(15, 23, 42, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.75);
+
+    --content-bg: #ffffff;
+    --content-subtle: #f5f6f8;
+    --content-elevated: #ffffff;
+    --row-hover: #f2f5fa;
+    --row-selected: rgba(0, 113, 227, 0.10);
+    --row-selected-border: rgba(0, 113, 227, 0.30);
+    --separator: rgba(15, 23, 42, 0.08);
+    --separator-strong: rgba(15, 23, 42, 0.14);
+
+    --glass-sidebar-bg: rgba(247, 249, 253, 0.66);
+    --glass-pill-bg: rgba(255, 255, 255, 0.74);
+    --glass-pill-hover: rgba(255, 255, 255, 0.92);
+    --glass-modal-bg: rgba(250, 251, 254, 0.84);
+    --glass-border: rgba(255, 255, 255, 0.76);
+    --glass-outer-ring: rgba(15, 23, 42, 0.09);
+    --glass-shadow: 0 8px 24px rgba(15, 23, 42, 0.08), 0 1px 2px rgba(15, 23, 42, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+    --glass-blur: blur(28px) saturate(1.55);
+    --scroll-edge-top: linear-gradient(180deg, rgba(255, 255, 255, 0.94) 0%, rgba(255, 255, 255, 0.70) 60%, rgba(255, 255, 255, 0) 100%);
+
+    --label: #111827;
+    --label-2: #4b5563;
+    --label-3: #64748b;
+
+    --accent: #0071e3;
+    --accent-hover: #0062c4;
+    --accent-soft: rgba(0, 113, 227, 0.11);
+    --accent-text: #005bb5;
+
+    --green: #15803d;
+    --green-bg: #dcfce7;
+    --green-dot: #16a34a;
+
+    --amber: #b45309;
+    --amber-bg: #fef3c7;
+    --amber-dot: #d97706;
+
+    --red: #b91c1c;
+    --red-bg: #fee2e2;
+    --red-dot: #dc2626;
+
+    --purple: #6d28d9;
+    --purple-bg: #ede9fe;
+
+    --radius-window: 20px;
+    --radius-sidebar: 14px;
+    --radius-card: 12px;
+    --radius-row: 10px;
+    --radius-pill: 999px;
+  }
+
+  [data-theme="dark"] {
+    --wallpaper: radial-gradient(1000px 720px at 16% 12%, rgba(37, 99, 235, 0.34) 0%, transparent 62%),
+                 radial-gradient(900px 660px at 86% 16%, rgba(99, 102, 241, 0.28) 0%, transparent 58%),
+                 radial-gradient(880px 640px at 52% 94%, rgba(14, 165, 233, 0.22) 0%, transparent 60%),
+                 linear-gradient(145deg, #0b1020 0%, #111827 52%, #0f172a 100%);
+
+    --window-bg: #14171d;
+    --window-border: rgba(255, 255, 255, 0.14);
+    --window-shadow: 0 36px 90px rgba(0, 0, 0, 0.62), 0 8px 28px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+
+    --content-bg: #181c23;
+    --content-subtle: #1f242e;
+    --content-elevated: #222834;
+    --row-hover: #212733;
+    --row-selected: rgba(56, 152, 255, 0.18);
+    --row-selected-border: rgba(96, 165, 250, 0.38);
+    --separator: rgba(255, 255, 255, 0.08);
+    --separator-strong: rgba(255, 255, 255, 0.15);
+
+    --glass-sidebar-bg: rgba(28, 33, 44, 0.68);
+    --glass-pill-bg: rgba(38, 44, 58, 0.74);
+    --glass-pill-hover: rgba(52, 60, 78, 0.88);
+    --glass-modal-bg: rgba(26, 31, 42, 0.86);
+    --glass-border: rgba(255, 255, 255, 0.16);
+    --glass-outer-ring: rgba(0, 0, 0, 0.38);
+    --glass-shadow: 0 10px 28px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+    --scroll-edge-top: linear-gradient(180deg, rgba(24, 28, 35, 0.94) 0%, rgba(24, 28, 35, 0.72) 60%, rgba(24, 28, 35, 0) 100%);
+
+    --label: #f3f4f6;
+    --label-2: #b4bcc9;
+    --label-3: #8c96a8;
+
+    --accent: #2f8cff;
+    --accent-hover: #479bff;
+    --accent-soft: rgba(47, 140, 255, 0.18);
+    --accent-text: #7cc0ff;
+
+    --green: #4ade80;
+    --green-bg: rgba(34, 197, 94, 0.16);
+    --green-dot: #4ade80;
+
+    --amber: #fbbf24;
+    --amber-bg: rgba(245, 158, 11, 0.18);
+    --amber-dot: #fbbf24;
+
+    --red: #f87171;
+    --red-bg: rgba(239, 68, 68, 0.18);
+    --red-dot: #f87171;
+
+    --purple: #c4b5fd;
+    --purple-bg: rgba(139, 92, 246, 0.20);
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    height: 100%; font-family: var(--font-sans); font-size: 13px; line-height: 1.45;
+    color: var(--label); background: var(--wallpaper); -webkit-font-smoothing: antialiased; overflow: hidden;
+  }
+
+  .desktop-stage { height: 100vh; width: 100vw; display: flex; flex-direction: column; padding: 0 18px 14px; gap: 8px; }
+
+  .macos-menubar {
+    height: 28px; margin: 0 -18px; padding: 0 16px; display: flex; align-items: center; justify-content: space-between;
+    font-size: 12px; font-weight: 500; color: var(--label); background: var(--glass-sidebar-bg);
+    backdrop-filter: blur(22px) saturate(1.4); -webkit-backdrop-filter: blur(22px) saturate(1.4);
+    border-bottom: 1px solid var(--separator); user-select: none;
+  }
+  .menubar-left, .menubar-right { display: flex; align-items: center; gap: 10px; }
+  .menubar-item { opacity: 0.88; }
+  .menubar-item.bold { font-weight: 700; opacity: 1; }
+  .menubar-btn {
+    background: none; border: none; color: inherit; font: inherit; cursor: pointer;
+    padding: 2px 7px; border-radius: 5px; display: inline-flex; align-items: center; gap: 5px;
+    transition: background 0.14s ease;
+  }
+  .menubar-btn:hover { background: var(--accent-soft); }
+
+  .app-window {
+    flex: 1; min-height: 0; display: flex; border-radius: var(--radius-window);
+    background: var(--window-bg); border: 1px solid var(--window-border);
+    box-shadow: var(--window-shadow); overflow: hidden; position: relative;
+  }
+
+  .sidebar-backdrop-wash {
+    position: absolute; left: 0; top: 0; bottom: 0; width: 262px; pointer-events: none; z-index: 0;
+    background: radial-gradient(280px 320px at 20% 10%, rgba(59, 130, 246, 0.16), transparent 72%),
+                radial-gradient(260px 340px at 80% 88%, rgba(139, 92, 246, 0.12), transparent 72%);
+    transition: opacity 0.25s ease;
+  }
+  .app-window.sidebar-collapsed .sidebar-backdrop-wash { opacity: 0; }
+
+  /* Sidebar (Liquid Glass) */
+  .sidebar-shell {
+    width: 240px; flex-shrink: 0; padding: 10px 0 10px 10px; display: flex; z-index: 2;
+    transition: width 0.24s cubic-bezier(0.22, 1, 0.36, 1), padding 0.24s ease, opacity 0.2s ease;
+  }
+  .app-window.sidebar-collapsed .sidebar-shell { width: 0; padding: 10px 0; opacity: 0; overflow: hidden; pointer-events: none; }
+  .sidebar-glass {
+    flex: 1; min-width: 224px; border-radius: var(--radius-sidebar); background: var(--glass-sidebar-bg);
+    backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur);
+    border: 1px solid var(--glass-border); box-shadow: var(--glass-shadow), 0 0 0 0.5px var(--glass-outer-ring);
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  .sidebar-header { height: 42px; padding: 0 12px; display: flex; align-items: center; justify-content: space-between; }
+  .traffic-lights { display: flex; align-items: center; gap: 7px; }
+  .tl-dot { width: 12px; height: 12px; border-radius: 50%; border: 0.5px solid rgba(0,0,0,0.14); }
+  .tl-red { background: #ff5f57; } .tl-yellow { background: #febc2e; } .tl-green { background: #28c840; }
+
+  .sidebar-scroll { flex: 1; overflow-y: auto; padding: 4px 8px 12px; }
+  .nav-group-label { font-size: 11px; font-weight: 600; color: var(--label-3); padding: 10px 10px 5px; letter-spacing: 0.02em; }
+  .nav-item {
+    width: 100%; height: 32px; padding: 0 10px; border: none; border-radius: 9px; background: transparent;
+    color: var(--label); font: inherit; font-weight: 500; display: flex; align-items: center; gap: 9px;
+    cursor: pointer; text-align: left; transition: background 0.14s ease, color 0.14s ease;
+  }
+  .nav-item:hover { background: rgba(128, 138, 158, 0.12); }
+  .nav-item.active { background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
+  .nav-item svg { width: 15px; height: 15px; flex-shrink: 0; opacity: 0.85; }
+  .nav-item.active svg { opacity: 1; color: var(--accent); }
+  .nav-badge { margin-left: auto; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; background: rgba(128,138,158,0.14); color: var(--label-2); }
+  .nav-badge.warn { background: var(--amber-bg); color: var(--amber); }
+
+  .sidebar-footer {
+    padding: 9px 12px; border-top: 1px solid var(--separator); display: flex; align-items: center;
+    justify-content: space-between; font-size: 11.5px; color: var(--label-2);
+  }
+  .engine-pill { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; cursor: pointer; background: none; border: none; color: inherit; font-size: 11.5px; }
+  .status-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green-dot); box-shadow: 0 0 0 3px var(--green-bg); }
+  .status-dot.amber { background: var(--amber-dot); box-shadow: 0 0 0 3px var(--amber-bg); }
+  .status-dot.gray { background: var(--label-3); box-shadow: none; }
+
+  /* Main Pane */
+  .main-pane {
+    flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--content-bg);
+    margin: 10px; border-radius: 14px; border: 1px solid var(--separator); position: relative; overflow: hidden; z-index: 1;
+  }
+  .floating-toolbar-wrap {
+    position: absolute; top: 0; left: 0; right: 0; padding: 11px 16px 20px; background: var(--scroll-edge-top);
+    z-index: 10; pointer-events: none; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  }
+  .toolbar-cluster { display: flex; align-items: center; gap: 8px; pointer-events: auto; }
+
+  .glass-capsule {
+    height: 33px; padding: 0 11px; border-radius: var(--radius-pill); background: var(--glass-pill-bg);
+    backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur);
+    border: 1px solid var(--glass-border); box-shadow: var(--glass-shadow), 0 0 0 0.5px var(--glass-outer-ring);
+    color: var(--label); font: inherit; font-size: 12.5px; font-weight: 500; display: inline-flex; align-items: center; gap: 6px;
+    cursor: pointer; transition: background 0.14s ease, transform 0.12s ease;
+  }
+  .glass-capsule:hover { background: var(--glass-pill-hover); }
+  .glass-capsule:active { transform: scale(0.98); }
+  .glass-capsule.icon-only { width: 33px; padding: 0; justify-content: center; }
+  .glass-capsule.prominent {
+    background: var(--accent); border-color: rgba(255,255,255,0.28); color: #ffffff; font-weight: 600;
+    box-shadow: 0 6px 18px rgba(0, 113, 227, 0.30), inset 0 1px 0 rgba(255,255,255,0.30);
+  }
+  .glass-capsule.prominent:hover { background: var(--accent-hover); }
+
+  .glass-segmented {
+    height: 33px; padding: 3px; border-radius: var(--radius-pill); background: var(--glass-pill-bg);
+    backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur);
+    border: 1px solid var(--glass-border); box-shadow: var(--glass-shadow), 0 0 0 0.5px var(--glass-outer-ring);
+    display: inline-flex; align-items: center; gap: 2px;
+  }
+  .seg-btn {
+    height: 25px; padding: 0 11px; border: none; border-radius: var(--radius-pill); background: transparent;
+    color: var(--label-2); font: inherit; font-size: 12px; font-weight: 500; cursor: pointer;
+  }
+  .seg-btn:hover { color: var(--label); }
+  .seg-btn.active { background: var(--content-bg); color: var(--label); font-weight: 600; box-shadow: 0 1px 4px rgba(15,23,42,0.10); }
+  .kbd-chip { font-family: var(--font-mono); font-size: 10.5px; padding: 1px 5px; border-radius: 5px; background: rgba(128,138,158,0.16); color: var(--label-2); }
+
+  .main-scroll { flex: 1; overflow-y: auto; padding: 62px 20px 24px; }
+  .view-header { display: flex; align-items: flex-end; justify-content: space-between; margin-bottom: 14px; gap: 12px; }
+  .view-title { font-size: 21px; font-weight: 700; letter-spacing: -0.02em; color: var(--label); }
+  .view-subtitle { font-size: 12.5px; color: var(--label-2); margin-top: 2px; }
+
+  /* Content Layer Widgets */
+  .metrics-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 16px; }
+  .metric-card {
+    background: var(--content-subtle); border: 1px solid var(--separator); border-radius: var(--radius-card);
+    padding: 13px 14px; cursor: pointer; transition: border-color 0.14s ease, background 0.14s ease;
+  }
+  .metric-card:hover { border-color: var(--separator-strong); background: var(--row-hover); }
+  .metric-label { font-size: 11.5px; font-weight: 600; color: var(--label-2); display: flex; align-items: center; justify-content: space-between; }
+  .metric-value { font-size: 23px; font-weight: 700; letter-spacing: -0.02em; margin-top: 5px; }
+  .metric-foot { font-size: 11.5px; color: var(--label-3); margin-top: 3px; }
+
+  .callout-banner {
+    display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 11px 14px;
+    border-radius: var(--radius-card); background: var(--amber-bg); border: 1px solid rgba(217,119,6,0.24); margin-bottom: 16px;
+  }
+  .callout-title { font-weight: 600; color: var(--amber); font-size: 13px; }
+  .callout-desc { font-size: 12px; color: var(--label-2); margin-top: 2px; }
+
+  .overview-split { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr); gap: 14px; align-items: start; }
+  .overview-panel {
+    background: var(--content-subtle); border: 1px solid var(--separator); border-radius: var(--radius-card);
+    overflow: hidden;
+  }
+  .overview-panel-head {
+    display: flex; align-items: center; justify-content: space-between; padding: 11px 14px;
+    border-bottom: 1px solid var(--separator); background: rgba(128,138,158,0.05);
+  }
+  .overview-panel-body { padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+  .overview-item {
+    display: flex; align-items: center; gap: 11px; padding: 9px 11px; border-radius: 9px;
+    background: transparent; border: 1px solid transparent; cursor: pointer; transition: all 0.13s ease;
+  }
+  .overview-item:hover { background: var(--row-hover); border-color: var(--separator); }
+  .overview-count-pill {
+    width: 34px; height: 34px; border-radius: 9px; display: flex; align-items: center; justify-content: center;
+    font-family: var(--font-mono); font-size: 13px; font-weight: 700; flex-shrink: 0;
+  }
+  .overview-count-pill.amber { background: var(--amber-bg); color: var(--amber); }
+  .overview-count-pill.purple { background: var(--purple-bg); color: var(--purple); }
+  .overview-count-pill.green { background: var(--green-bg); color: var(--green); }
+
+  .section-bar { display: flex; align-items: center; justify-content: space-between; margin: 16px 0 9px; }
+  .section-title { font-size: 11.5px; font-weight: 700; color: var(--label-2); letter-spacing: 0.03em; text-transform: uppercase; }
+
+  .filter-bar { display: flex; align-items: center; gap: 7px; margin-bottom: 12px; flex-wrap: wrap; }
+  .inline-search {
+    height: 28px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--separator-strong);
+    background: var(--content-subtle); color: var(--label); font: inherit; font-size: 12px; min-width: 190px; outline: none;
+  }
+  .inline-search:focus { border-color: var(--accent); background: var(--content-bg); }
+  .chip-btn {
+    height: 27px; padding: 0 10px; border-radius: var(--radius-pill); border: 1px solid var(--separator-strong);
+    background: var(--content-subtle); color: var(--label-2); font: inherit; font-size: 11.5px; font-weight: 500;
+    cursor: pointer; display: inline-flex; align-items: center; gap: 5px;
+  }
+  .chip-btn:hover { background: var(--row-hover); color: var(--label); }
+  .chip-btn.active { background: var(--accent-soft); border-color: var(--row-selected-border); color: var(--accent-text); font-weight: 600; }
+
+  /* Collapsible Source Group */
+  .source-group { margin-bottom: 12px; }
+  .source-group-head {
+    width: 100%; background: none; border: none; padding: 6px 4px; display: flex; align-items: center; gap: 8px;
+    color: var(--label-2); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; text-align: left;
+  }
+  .source-group-head:hover { color: var(--label); }
+  .source-group-body { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
+
+  .asset-list { display: flex; flex-direction: column; gap: 6px; }
+  .asset-row {
+    display: flex; align-items: center; gap: 11px; padding: 10px 12px; border-radius: var(--radius-row);
+    background: var(--content-bg); border: 1px solid var(--separator); cursor: pointer; transition: all 0.13s ease;
+  }
+  .asset-row:hover { background: var(--row-hover); border-color: var(--separator-strong); }
+  .asset-row.selected { background: var(--row-selected); border-color: var(--row-selected-border); }
+  .asset-icon {
+    width: 32px; height: 32px; border-radius: 8px; background: var(--content-subtle); border: 1px solid var(--separator);
+    display: flex; align-items: center; justify-content: center; flex-shrink: 0; color: var(--accent-text);
+  }
+  .asset-main { flex: 1; min-width: 0; }
+  .asset-top { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+  .asset-name { font-weight: 600; font-size: 13px; color: var(--label); }
+  .asset-desc { font-size: 12px; color: var(--label-2); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .asset-meta { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+
+  .badge {
+    display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 600;
+    padding: 2px 7px; border-radius: 999px; white-space: nowrap;
+  }
+  .badge-green { background: var(--green-bg); color: var(--green); }
+  .badge-amber { background: var(--amber-bg); color: var(--amber); }
+  .badge-red { background: var(--red-bg); color: var(--red); }
+  .badge-purple { background: var(--purple-bg); color: var(--purple); }
+  .badge-neutral { background: var(--content-subtle); color: var(--label-2); border: 1px solid var(--separator); }
+
+  .harness-pill { font-size: 10.5px; font-weight: 600; padding: 2px 6px; border-radius: 5px; background: var(--content-subtle); border: 1px solid var(--separator); color: var(--label-3); }
+  .harness-pill.on { background: var(--accent-soft); border-color: var(--row-selected-border); color: var(--accent-text); }
+
+  .cards-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 11px; }
+  .card-item {
+    background: var(--content-subtle); border: 1px solid var(--separator); border-radius: var(--radius-card);
+    padding: 13px 15px; display: flex; flex-direction: column; gap: 8px; cursor: pointer;
+  }
+  .card-item:hover { border-color: var(--separator-strong); background: var(--row-hover); }
+  .card-item.selected { border-color: var(--row-selected-border); background: var(--row-selected); }
+
+  .btn {
+    height: 28px; padding: 0 11px; border-radius: 8px; border: 1px solid var(--separator-strong);
+    background: var(--content-elevated); color: var(--label); font: inherit; font-size: 12px; font-weight: 600;
+    cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 5px; white-space: nowrap;
+  }
+  .btn:hover { background: var(--row-hover); }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .btn-primary { background: var(--accent); border-color: transparent; color: #ffffff; }
+  .btn-primary:hover { background: var(--accent-hover); }
+  .btn-danger { background: var(--red-bg); border-color: rgba(220,38,38,0.28); color: var(--red); }
+  .btn-sm { height: 24px; padding: 0 8px; font-size: 11.5px; border-radius: 6px; }
+
+  /* Right Inspector */
+  .inspector-pane {
+    width: 358px; flex-shrink: 0; margin: 10px 10px 10px 0; border-radius: 14px; background: var(--content-bg);
+    border: 1px solid var(--separator); display: flex; flex-direction: column; overflow: hidden;
+    transition: width 0.24s cubic-bezier(0.22, 1, 0.36, 1), margin 0.24s ease, opacity 0.2s ease;
+  }
+  .app-window.inspector-collapsed .inspector-pane { width: 0; margin: 10px 0; border-width: 0; opacity: 0; pointer-events: none; }
+  .inspector-header { padding: 13px 15px 11px; border-bottom: 1px solid var(--separator); display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+  .inspector-title { font-size: 15px; font-weight: 700; }
+  .inspector-sub { font-size: 11px; color: var(--label-2); margin-top: 2px; font-family: var(--font-mono); word-break: break-all; }
+  .inspector-body { flex: 1; overflow-y: auto; padding: 13px 15px; display: flex; flex-direction: column; gap: 14px; }
+  .inspector-footer { padding: 10px 15px; border-top: 1px solid var(--separator); display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+
+  .insp-section-title { font-size: 11px; font-weight: 700; color: var(--label-3); text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 6px; display: flex; align-items: center; justify-content: space-between; }
+  .insp-box { background: var(--content-subtle); border: 1px solid var(--separator); border-radius: 10px; padding: 9px 11px; }
+  .kv-row { display: flex; align-items: center; justify-content: space-between; padding: 5px 0; font-size: 12px; gap: 8px; }
+  .kv-row + .kv-row { border-top: 1px solid var(--separator); }
+  .kv-key { color: var(--label-2); }
+  .kv-val { color: var(--label); font-weight: 500; text-align: right; }
+  .mono { font-family: var(--font-mono); font-size: 11.5px; }
+
+  .code-preview {
+    font-family: var(--font-mono); font-size: 11.5px; line-height: 1.55; background: var(--content-subtle);
+    border: 1px solid var(--separator); border-radius: 10px; padding: 10px 12px; color: var(--label);
+    white-space: pre-wrap; overflow-x: auto; max-height: 220px; overflow-y: auto;
+  }
+  .code-editor {
+    width: 100%; min-height: 260px; font-family: var(--font-mono); font-size: 12px; line-height: 1.55;
+    background: var(--content-bg); border: 1px solid var(--accent); border-radius: 10px; padding: 12px;
+    color: var(--label); resize: vertical; outline: none;
+  }
+
+  /* Log Console (Application Logs) */
+  .log-console-wrap {
+    display: grid; grid-template-columns: 165px minmax(0, 1fr); border-radius: 12px;
+    border: 1px solid var(--separator-strong); overflow: hidden; background: #0c1017; color: #cbd5e1; height: 420px;
+  }
+  .log-modules { background: #111622; border-right: 1px solid rgba(255,255,255,0.08); padding: 8px; overflow-y: auto; }
+  .log-mod-btn {
+    width: 100%; border: none; background: transparent; color: #94a3b8; font-size: 12px; padding: 6px 8px;
+    border-radius: 7px; display: flex; justify-content: space-between; cursor: pointer; text-align: left;
+  }
+  .log-mod-btn.active { background: rgba(47,140,255,0.2); color: #f8fafc; font-weight: 600; }
+  .log-stream { padding: 10px 12px; font-family: var(--font-mono); font-size: 11px; line-height: 1.7; overflow-y: auto; }
+  .log-row { display: grid; grid-template-columns: 74px 48px 82px minmax(0, 1fr); gap: 8px; }
+  .lvl-info { color: #60a5fa; font-weight: 700; }
+  .lvl-warn { color: #fbbf24; font-weight: 700; }
+  .lvl-error { color: #f87171; font-weight: 700; }
+
+  /* Registration Chain (Plugin Detail) */
+  .reg-chain { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 12px; border-radius: 10px; background: var(--content-subtle); border: 1px solid var(--separator); }
+  .reg-node { padding: 6px 10px; border-radius: 8px; background: var(--content-bg); border: 1px solid var(--separator-strong); font-size: 11.5px; }
+
+  /* Modals & Sheets (Liquid Glass) */
+  .overlay-backdrop {
+    position: fixed; inset: 0; background: rgba(15, 23, 42, 0.32); backdrop-filter: blur(5px);
+    display: none; align-items: center; justify-content: center; z-index: 100; padding: 18px;
+  }
+  .overlay-backdrop.open { display: flex; }
+  .glass-sheet {
+    width: 100%; max-width: 620px; border-radius: 18px; background: var(--glass-modal-bg);
+    backdrop-filter: blur(36px) saturate(1.6); -webkit-backdrop-filter: blur(36px) saturate(1.6);
+    border: 1px solid var(--glass-border); box-shadow: 0 28px 72px rgba(15,23,42,0.36), inset 0 1px 0 rgba(255,255,255,0.65);
+    overflow: hidden; animation: sheetIn 0.2s cubic-bezier(0.22, 1, 0.36, 1); display: flex; flex-direction: column; max-height: 90vh;
+  }
+  .glass-sheet.xl { max-width: 980px; }
+  .glass-sheet.fullscreen { max-width: calc(100vw - 44px); height: calc(100vh - 44px); max-height: calc(100vh - 44px); }
+  @keyframes sheetIn { from { opacity: 0; transform: scale(0.97) translateY(6px); } to { opacity: 1; transform: scale(1) translateY(0); } }
+  .sheet-head { padding: 15px 20px 12px; display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--separator); }
+  .sheet-body { padding: 16px 20px; background: var(--content-bg); overflow-y: auto; flex: 1; }
+  .sheet-foot { padding: 11px 20px; display: flex; align-items: center; justify-content: space-between; gap: 8px; border-top: 1px solid var(--separator); flex-wrap: wrap; }
+
+  .detail-split { display: grid; grid-template-columns: minmax(0, 1fr) 310px; gap: 16px; }
+  .form-field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 12px; }
+  .form-label { font-size: 12px; font-weight: 600; color: var(--label); }
+  .form-input, .form-textarea, .form-select {
+    width: 100%; border-radius: 8px; border: 1px solid var(--separator-strong); background: var(--content-subtle);
+    color: var(--label); font: inherit; font-size: 12.5px; padding: 7px 10px; outline: none;
+  }
+  .form-input:focus, .form-textarea:focus, .form-select:focus { border-color: var(--accent); background: var(--content-bg); }
+  .form-textarea { min-height: 96px; resize: vertical; font-family: var(--font-mono); }
+
+  .cmdk-box { max-width: 580px; align-self: flex-start; margin-top: 10vh; }
+  .cmdk-input-wrap { display: flex; align-items: center; gap: 10px; padding: 13px 18px; border-bottom: 1px solid var(--separator); }
+  .cmdk-input { flex: 1; border: none; outline: none; background: transparent; color: var(--label); font-size: 15px; }
+  .cmdk-list { padding: 8px; max-height: 340px; overflow-y: auto; background: var(--content-bg); }
+  .cmdk-item { width: 100%; padding: 8px 12px; border: none; border-radius: 9px; background: transparent; color: var(--label); font: inherit; display: flex; align-items: center; justify-content: space-between; cursor: pointer; text-align: left; }
+  .cmdk-item:hover, .cmdk-item.active { background: var(--row-selected); color: var(--accent-text); }
+
+  .settings-tabs { display: flex; justify-content: center; gap: 6px; padding: 10px 16px; border-bottom: 1px solid var(--separator); }
+  .settings-tab { padding: 5px 13px; border-radius: 9px; border: none; background: transparent; color: var(--label-2); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+  .settings-tab.active { background: var(--accent-soft); color: var(--accent-text); }
+
+  .diff-line { padding: 8px 11px; border-radius: 8px; border: 1px solid var(--separator); background: var(--content-subtle); margin-bottom: 8px; font-size: 12px; }
+  .diff-path { font-family: var(--font-mono); font-size: 11.5px; color: var(--label); margin-top: 3px; word-break: break-all; }
+
+  .code-diff {
+    font-family: var(--font-mono); font-size: 11.5px; line-height: 1.6; border-radius: 9px;
+    border: 1px solid var(--separator); background: rgba(0,0,0,0.28); overflow: hidden; margin-top: 8px;
+  }
+  .code-diff-head {
+    display: flex; align-items: center; justify-content: space-between; padding: 6px 11px;
+    background: rgba(128,138,158,0.09); border-bottom: 1px solid var(--separator); font-size: 11px; color: var(--label-2);
+  }
+  .code-diff-row { display: flex; gap: 10px; padding: 1.5px 11px; white-space: pre-wrap; word-break: break-word; }
+  .code-diff-row.add { background: rgba(34,197,94,0.13); color: #86efac; }
+  .code-diff-row.del { background: rgba(239,68,68,0.14); color: #fca5a5; }
+  .code-diff-row.ctx { color: var(--label-2); }
+  .code-diff-row.meta { background: rgba(59,130,246,0.10); color: #93c5fd; font-weight: 600; }
+  .code-diff-sign { width: 12px; flex-shrink: 0; user-select: none; opacity: 0.85; }
+  .adopt-block {
+    border: 1px solid var(--separator); border-radius: 10px; background: var(--content-subtle);
+    padding: 11px 13px; margin-bottom: 10px;
+  }
+  .adopt-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 9px; }
+  .adopt-choice {
+    height: 26px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--separator-strong);
+    background: var(--content-bg); color: var(--label-2); font: inherit; font-size: 11.5px; font-weight: 600; cursor: pointer;
+  }
+  .adopt-choice.active { background: var(--accent-soft); border-color: var(--row-selected-border); color: var(--accent-text); }
+
+  /* WebStorm-style 3-Pane Merge Workbench */
+  .glass-sheet.wide-merge { width: min(1180px, 95vw); max-width: 95vw; }
+  .merge-block-tabs {
+    display: flex; gap: 6px; padding: 10px 16px; border-bottom: 1px solid var(--separator);
+    background: var(--content-subtle); overflow-x: auto; flex-wrap: nowrap;
+  }
+  .merge-tab {
+    display: inline-flex; align-items: center; gap: 6px; height: 29px; padding: 0 11px; border-radius: 8px;
+    border: 1px solid var(--separator); background: var(--content-bg); color: var(--label-2);
+    font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; flex-shrink: 0;
+  }
+  .merge-tab.active { background: var(--accent-soft); border-color: var(--row-selected-border); color: var(--accent-text); }
+  .merge-toolbar {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+    padding: 10px 16px; border-bottom: 1px solid var(--separator); background: rgba(128,138,158,0.04);
+  }
+  .merge-grid {
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr) minmax(0, 1fr);
+    min-height: 360px; max-height: 54vh; background: rgba(0,0,0,0.22);
+  }
+  .merge-pane { display: flex; flex-direction: column; min-width: 0; border-right: 1px solid var(--separator); overflow: hidden; }
+  .merge-pane:last-child { border-right: none; }
+  .merge-pane-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 8px 11px; border-bottom: 1px solid var(--separator); background: rgba(128,138,158,0.08);
+    font-size: 11.5px; font-weight: 600; color: var(--label-2);
+  }
+  .merge-pane-body { flex: 1; overflow-y: auto; font-family: var(--font-mono); font-size: 12px; line-height: 1.6; }
+  .merge-line {
+    display: flex; align-items: flex-start; gap: 6px; padding: 3px 8px; border-bottom: 1px solid rgba(255,255,255,0.03);
+  }
+  .merge-line.picked { background: rgba(34,197,94,0.12); color: #bbf7d0; }
+  .merge-line.skipped { opacity: 0.42; text-decoration: line-through; }
+  .merge-line.conflict-src { background: rgba(245,158,11,0.10); }
+  .merge-ln { width: 20px; text-align: right; color: var(--label-3); user-select: none; flex-shrink: 0; font-size: 11px; }
+  .merge-gutter-btn {
+    width: 22px; height: 20px; border-radius: 5px; border: 1px solid var(--separator-strong);
+    background: var(--content-elevated); color: var(--label); font-family: var(--font-mono);
+    font-size: 11px; font-weight: 700; cursor: pointer; flex-shrink: 0; display: inline-flex;
+    align-items: center; justify-content: center; padding: 0;
+  }
+  .merge-gutter-btn:hover { background: var(--accent-soft); border-color: var(--row-selected-border); color: var(--accent-text); }
+  .merge-gutter-btn.on { background: rgba(34,197,94,0.22); border-color: rgba(34,197,94,0.45); color: #86efac; }
+  .merge-result-editor {
+    width: 100%; height: 100%; min-height: 310px; border: none; outline: none; resize: none;
+    background: rgba(15,23,42,0.38); color: var(--label); font-family: var(--font-mono);
+    font-size: 12px; line-height: 1.65; padding: 10px 12px;
+  }
+
+  .toast {
+    position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%) translateY(18px); padding: 9px 16px;
+    border-radius: 999px; background: var(--glass-modal-bg); backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur);
+    border: 1px solid var(--glass-border); box-shadow: var(--glass-shadow); color: var(--label); font-size: 12.5px; font-weight: 600;
+    display: flex; align-items: center; gap: 8px; opacity: 0; pointer-events: none; transition: all 0.2s ease; z-index: 300;
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  @media (max-width: 1100px) {
+    .metrics-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .cards-grid, .detail-split { grid-template-columns: 1fr; }
+    .inspector-pane { width: 310px; }
+  }
+</style>
+</head>
+<body>
+<div class="desktop-stage">
+  <header class="macos-menubar">
+    <div class="menubar-left">
+      <span class="menubar-item bold">Skill King</span>
+      <button class="menubar-btn" onclick="openSettings()">设置… (⌘,)</button>
+      <button class="menubar-btn" onclick="openCmdK()">命令面板 (⌘K)</button>
+      <button class="menubar-btn" onclick="toggleSidebar()">侧边栏</button>
+      <button class="menubar-btn" onclick="toggleInspector()">Inspector</button>
+    </div>
+    <div class="menubar-right">
+      <button class="menubar-btn" onclick="toggleTheme()"><span id="themeLabel">深色预览</span></button>
+      <button class="menubar-btn mono" onclick="openSettings('sidecar')">Go Core :54821</button>
+      <span class="menubar-item">周一 20:50</span>
+    </div>
+  </header>
+
+  <main class="app-window" id="appWindow">
+    <div class="sidebar-backdrop-wash" aria-hidden="true"></div>
+
+    <!-- Floating Liquid Glass Sidebar -->
+    <aside class="sidebar-shell">
+      <div class="sidebar-glass">
+        <div class="sidebar-header">
+          <div class="traffic-lights"><span class="tl-dot tl-red"></span><span class="tl-dot tl-yellow"></span><span class="tl-dot tl-green"></span></div>
+          <button class="menubar-btn" onclick="toggleSidebar()" title="折叠侧边栏">◧</button>
+        </div>
+        <nav class="sidebar-scroll" id="sidebarNav"></nav>
+        <div class="sidebar-footer">
+          <button class="engine-pill" onclick="openSettings('sidecar')"><span class="status-dot" id="coreDot"></span><span id="coreText">Core 已连接</span></button>
+          <button class="menubar-btn" onclick="openSettings()" title="设置 (⌘,)">⚙</button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Canvas + Floating Glass Toolbar -->
+    <section class="main-pane">
+      <div class="floating-toolbar-wrap">
+        <div class="toolbar-cluster">
+          <button class="glass-capsule icon-only" id="expandSidebarBtn" style="display:none" onclick="toggleSidebar()" title="展开侧边栏">◧</button>
+          <div class="glass-segmented" id="toolbarSegments"></div>
+        </div>
+        <div class="toolbar-cluster">
+          <button class="glass-capsule" onclick="openCmdK()"><span>搜索</span><span class="kbd-chip">⌘K</span></button>
+          <button class="glass-capsule icon-only" onclick="triggerRescan()" title="重新扫描本机资产">↻</button>
+          <button class="glass-capsule icon-only" onclick="toggleInspector()" title="折叠/展开 Inspector">◨</button>
+          <button class="glass-capsule prominent" onclick="handlePrimaryAction()"><span id="primaryActionLabel">导入 Skill</span></button>
+        </div>
+      </div>
+      <div class="main-scroll" id="mainContent"></div>
+    </section>
+
+    <!-- Collapsible Right Inspector -->
+    <aside class="inspector-pane" id="inspectorPane"></aside>
+  </main>
+</div>
+
+<!-- Universal Dynamic Modal Host (Skill Detail / Update Diff / Import / Delete / Create MCP & Command / Plugin Detail & Op / Tool Manage & Stream / Marketplace Detail / Operation Detail) -->
+<div class="overlay-backdrop" id="modalOverlay" onclick="if(event.target===this) closeModal()">
+  <div class="glass-sheet" id="modalSheet" role="dialog" aria-modal="true"></div>
+</div>
+
+<!-- Change Plan Confirmation Overlay (Stacks cleanly above detail modals) -->
+<div class="overlay-backdrop" id="planOverlay" style="z-index:130" onclick="if(event.target===this) closePlan()">
+  <div class="glass-sheet" role="dialog" aria-modal="true">
+    <div class="sheet-head">
+      <div>
+        <div id="planTitle" style="font-size:15px;font-weight:700;">变更计划预览（Plan）</div>
+        <div style="font-size:12px;color:var(--label-2);margin-top:2px;">应用前自动创建完整快照，支持一键回滚</div>
+      </div>
+      <span class="badge badge-green">Dry-Run 已校验</span>
+    </div>
+    <div class="sheet-body" id="planBody"></div>
+    <div class="sheet-foot" style="justify-content:flex-end;">
+      <button class="btn" onclick="closePlan()">取消</button>
+      <button class="btn btn-primary" onclick="applyCurrentPlan()">备份并应用变更</button>
+    </div>
+  </div>
+</div>
+
+<!-- Cmd+K Command Palette -->
+<div class="overlay-backdrop" id="cmdkOverlay" style="z-index:140" onclick="if(event.target===this) closeCmdK()">
+  <div class="glass-sheet cmdk-box" role="dialog" aria-modal="true">
+    <div class="cmdk-input-wrap">
+      <input class="cmdk-input" id="cmdkInput" placeholder="搜索 Skills、MCP、Plugins、AI 工具、商城或输入操作…" oninput="renderCmdK()" />
+      <span class="kbd-chip">ESC</span>
+    </div>
+    <div class="cmdk-list" id="cmdkList"></div>
+  </div>
+</div>
+
+<!-- Native Settings Window (Cmd+,) -->
+<div class="overlay-backdrop" id="settingsOverlay" style="z-index:140" onclick="if(event.target===this) closeSettings()">
+  <div class="glass-sheet" style="max-width:680px" role="dialog" aria-modal="true">
+    <div class="sheet-head" style="align-items:center;">
+      <div class="traffic-lights"><span class="tl-dot tl-red" style="cursor:pointer" onclick="closeSettings()"></span><span class="tl-dot tl-yellow"></span><span class="tl-dot tl-green"></span></div>
+      <span style="font-weight:700;font-size:13.5px;">偏好设置</span>
+      <span style="width:44px"></span>
+    </div>
+    <div class="settings-tabs" id="settingsTabs"></div>
+    <div class="sheet-body" id="settingsBody"></div>
+    <div class="sheet-foot" style="justify-content:flex-end;">
+      <button class="btn btn-primary" onclick="closeSettings()">完成</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toastEl" role="status" aria-live="polite"></div>
+
+<script>
+  /* ==========================================================================
+     6 Complete Harnesses (100% aligned with skill-king frontend)
+     ========================================================================== */
+  const HARNESSES = [
+    { id: "codex", label: "Codex", installed: true, dir: "~/.codex/skills" },
+    { id: "claude_code", label: "Claude Code", installed: true, dir: "~/.claude/skills" },
+    { id: "cursor", label: "Cursor", installed: true, dir: "~/.cursor/skills" },
+    { id: "opencode", label: "OpenCode", installed: false, dir: "~/.config/opencode/skills" },
+    { id: "openclaw", label: "OpenClaw", installed: false, dir: "~/.openclaw/skills" },
+    { id: "antigravity", label: "Antigravity", installed: true, dir: "~/.gemini/config/skills" }
+  ];
+
+  const state = {
+    route: "skills",
+    segment: "all",
+    harnessFilter: "all",
+    searchQuery: "",
+    collapsedGroups: {},
+    selectedId: "skill-apple-design",
+    logsTab: "operations",
+    logPaused: false,
+    logLevel: "all",
+    logModule: "all",
+    logSearch: "",
+    settingsTab: "storage",
+    revealSecret: false,
+    llmProvider: { vendor: "Anthropic", model: "claude-sonnet-4", apiKey: "sk-ant-api03-88412f9a9c2e41d7" },
+    pendingPlan: null,
+    activeModal: null, // { type, id, readingMode, editing, editBuffer, pluginTab, importStage, importPath }
+
+    skills: [
+      {
+        id: "skill-apple-design",
+        kind: "skill",
+        name: "apple-design",
+        version: "1.3.0",
+        group: "dickwu/apple-design-skill",
+        managementState: "managed", // managed | candidate | plugin_component
+        upstreamState: "tracked",   // tracked | detached
+        customizationState: "clean",// clean | modified
+        hasUpstreamUpdate: true,
+        repositoryLabel: "dickwu/apple-design-skill",
+        repositoryUrl: "https://github.com/dickwu/apple-design-skill",
+        sourceUrl: "https://github.com/dickwu/apple-design-skill/tree/main/SKILL.md",
+        desc: "Reviews and improves iOS, macOS, and cross-platform UI/UX designs using Apple's Human Interface Guidelines. Evaluates accessibility, typography, color, layout, navigation, components, dark mode, Liquid Glass, and visual consistency.",
+        managedLocation: "~/Library/Application Support/skill-king/shared/skills/apple-design",
+        discoveredLocations: [
+          { path: "~/.gemini/config/skills/apple-design", harnesses: ["antigravity"] }
+        ],
+        scanStatus: "pass",
+        scanModel: "claude-sonnet-4",
+        scanFindings: "未发现越权命令、敏感环境变量读取或外联注入风险。",
+        bindings: { codex: false, claude_code: false, cursor: false, opencode: false, openclaw: false, antigravity: true },
+        document: "---\nname: apple-design\ndescription: Reviews and improves iOS, macOS, and cross-platform UI/UX designs using Apple's Human Interface Guidelines.\n---\n\n# Apple Design Skill\n\n## Liquid Glass Two-Layer Rule\n1. Functional layer only: Sidebar, Floating Toolbar, Sheets, Popovers.\n2. Content layer: Opaque standard materials, WCAG AA >= 4.5:1.\n\n## Checklist\n- Respect Reduce Transparency, Increase Contrast, Reduce Motion.\n- Keep prominent buttons to 1–2 per view."
+      },
+      {
+        id: "skill-pr-review",
+        kind: "skill",
+        name: "pr-architecture-review",
+        version: "0.9.1",
+        group: "本地共享库",
+        managementState: "managed",
+        upstreamState: "detached",
+        customizationState: "modified",
+        hasUpstreamUpdate: false,
+        repositoryLabel: "oliver556/eng-skills",
+        repositoryUrl: "https://github.com/oliver556/eng-skills",
+        sourceUrl: "https://github.com/oliver556/eng-skills/tree/main/pr-architecture-review",
+        desc: "检查 Go / TypeScript OpenAPI 契约一致性、原子写入安全、错误码边界与单测覆盖。",
+        managedLocation: "~/Library/Application Support/skill-king/shared/skills/pr-architecture-review",
+        discoveredLocations: [
+          { path: "~/.codex/skills/pr-architecture-review", harnesses: ["codex"] },
+          { path: "~/.claude/skills/pr-architecture-review", harnesses: ["claude_code"] }
+        ],
+        scanStatus: "pass",
+        scanModel: "claude-sonnet-4",
+        scanFindings: "纯只读审查指令，安全等级：低风险。",
+        bindings: { codex: true, claude_code: true, cursor: false, opencode: false, openclaw: false, antigravity: false },
+        document: "---\nname: pr-architecture-review\n---\n\n1. Verify api/openapi.yaml matches Go & TS & Swift generated clients.\n2. Ensure all filesystem mutations run Plan -> Backup -> Apply."
+      },
+      {
+        id: "skill-sqlite-helper",
+        kind: "skill",
+        name: "sqlite-migration-helper",
+        version: "",
+        group: "未纳管发现（待确认）",
+        managementState: "candidate",
+        upstreamState: "detached",
+        customizationState: "clean",
+        repositoryLabel: "local://~/.claude/skills",
+        desc: "在 ~/.claude/skills 中发现未纳管的本地目录，尚未进入共享库；确认接管后将备份原目录并替换为受管软链。",
+        managedLocation: null,
+        discoveredLocations: [
+          { path: "~/.claude/skills/sqlite-migration-helper", harnesses: ["claude_code"] }
+        ],
+        scanStatus: "warn",
+        scanModel: "gpt-5-mini",
+        scanFindings: "发现 1 项提醒：脚本含 `sqlite3` 直接写库命令，建议接管后限定只读 dry-run。",
+        bindings: { codex: false, claude_code: true, cursor: false, opencode: false, openclaw: false, antigravity: false },
+        document: "---\nname: sqlite-migration-helper\n---\n\n# SQLite Migration Helper\nRun `sqlite3 app.db '.schema'` before applying DDL migrations."
+      },
+      {
+        id: "skill-codex-lint",
+        kind: "skill",
+        name: "codex-workflow-lint",
+        version: "1.4.2",
+        group: "来自 Plugin（codex-engineering-kit）",
+        managementState: "plugin_component",
+        fromPlugin: "codex-engineering-kit",
+        upstreamState: "tracked",
+        customizationState: "clean",
+        repositoryLabel: "openai/codex-marketplace",
+        desc: "由已安装 Plugin `codex-engineering-kit` 提供，随 Plugin 统一更新；如需本地修改，可点击「复制为独立 Skill」。",
+        managedLocation: "~/.codex/plugins/codex-engineering-kit/skills/codex-workflow-lint",
+        discoveredLocations: [],
+        scanStatus: "pass",
+        scanModel: "claude-sonnet-4",
+        scanFindings: "来自官方已验证 Plugin 注册链。",
+        bindings: { codex: true, claude_code: false, cursor: false, opencode: false, openclaw: false, antigravity: false },
+        document: "---\nname: codex-workflow-lint\norigin_plugin: codex-engineering-kit@1.4.2\n---\n\nRead-only component owned by Codex Plugin installation."
+      }
+    ],
+
+    mcps: [
+      {
+        id: "mcp-context7",
+        kind: "mcp",
+        name: "context7-docs",
+        title: "Context7 实时文档检索",
+        transport: "stdio",
+        status: "in_use",
+        desc: "stdio MCP Server · 为多端 Agent 提供最新版 SDK 文档检索；API Key 已脱敏。",
+        command: "npx -y @upstash/context7-mcp",
+        envSummary: "CONTEXT7_API_KEY=•••••••• (redacted)",
+        bindings: { codex: true, claude_code: true, cursor: true, opencode: false, openclaw: false, antigravity: true },
+        preview: "{\n  \"command\": \"npx\",\n  \"args\": [\"-y\", \"@upstash/context7-mcp\"],\n  \"env\": { \"CONTEXT7_API_KEY\": \"••••••••\" }\n}"
+      },
+      {
+        id: "mcp-postgres",
+        kind: "mcp",
+        name: "local-postgres-ro",
+        title: "本地只读 PostgreSQL MCP",
+        transport: "stdio",
+        status: "pending",
+        desc: "在 ~/.cursor/mcp.json 检测到 env 字段漂移，需通过 Plan 合并修复。",
+        command: "uvx mcp-server-postgres",
+        envSummary: "DATABASE_URL=•••••••• (drift in Cursor)",
+        bindings: { codex: true, claude_code: false, cursor: true, opencode: false, openclaw: false, antigravity: false },
+        preview: "{\n  \"command\": \"uvx\",\n  \"args\": [\"mcp-server-postgres\"],\n  \"env\": { \"DATABASE_URL\": \"••••••••\" }\n}"
+      }
+    ],
+
+    commands: [
+      {
+        id: "cmd-release",
+        kind: "command",
+        name: "/release-check",
+        title: "发版前契约与测试自检",
+        status: "in_use",
+        desc: "自动校验 OpenAPI、Go test、前端 typecheck 与 Swift 客户端生成一致性。",
+        bindings: { codex: true, claude_code: true, cursor: true, opencode: false, openclaw: false, antigravity: true },
+        preview: "# /release-check\n1. Run `go test ./...`\n2. Run `npm run typecheck`\n3. Verify api/openapi.yaml matches Go/TS/Swift generated code"
+      },
+      {
+        id: "cmd-triage",
+        kind: "command",
+        name: "/bug-triage",
+        title: "故障根因定位模板",
+        status: "in_use",
+        desc: "先复现、再查日志与最小 diff 修复的工程斜杠命令。",
+        bindings: { codex: false, claude_code: true, cursor: true, opencode: false, openclaw: false, antigravity: false },
+        preview: "# /bug-triage\nAlways reproduce before proposing a fix. Provide root cause + minimal patch."
+      }
+    ],
+
+    plugins: [
+      {
+        id: "plg-codex-eng",
+        kind: "plugin",
+        name: "codex-engineering-kit",
+        marketplaceName: "openai/codex-marketplace",
+        harness: "Codex CLI",
+        selector: "codex-engineering-kit@openai/codex-marketplace",
+        installedVersion: "1.4.2",
+        availableVersion: "1.5.0",
+        enabledState: "enabled",
+        updateState: "update_available",
+        contentHash: "sha256:9f84b2c1a0e7f34b8190d2a5c3...",
+        desc: "包含工作流校验 Skill、Worktree 管理 Hook 与 Git 检查 MCP 的官方工程插件包。",
+        chain: [
+          { step: "Marketplace 源", val: "openai/codex-marketplace", ok: true },
+          { step: "本地安装包", val: "~/.codex/plugins/codex-engineering-kit (v1.4.2)", ok: true },
+          { step: "宿主注册表", val: "~/.codex/config.toml → enabled", ok: true }
+        ],
+        components: [
+          { type: "skill", name: "codex-workflow-lint", relativePath: "skills/codex-workflow-lint/SKILL.md" },
+          { type: "skill", name: "worktree-guard", relativePath: "skills/worktree-guard/SKILL.md" },
+          { type: "mcp", name: "codex-git-inspector", relativePath: "mcp/git-inspector.json" },
+          { type: "hook", name: "pre-commit-check", relativePath: "hooks/pre-commit.sh" }
+        ],
+        diagnostics: [
+          { code: "UPDATE_AVAILABLE", message: "检测到上游新版本 v1.5.0", detail: "新增对 macOS Sidecar 健康探测规则的支持。" }
+        ],
+        ops: [
+          { id: "pop-1", kind: "install", startedAt: "2026-12-10 14:22", status: "succeeded", events: [{ kind: "ok", message: "Verified package checksum", path: "~/.codex/plugins/codex-engineering-kit" }] }
+        ]
+      },
+      {
+        id: "plg-claude-swift",
+        kind: "plugin",
+        name: "swiftui-pro-bundle",
+        marketplaceName: "anthropics/claude-plugins-official",
+        harness: "Claude Code",
+        selector: "swiftui-pro-bundle@anthropics/claude-plugins-official",
+        installedVersion: "2.1.0",
+        availableVersion: "2.1.0",
+        enabledState: "enabled",
+        updateState: "up_to_date",
+        contentHash: "sha256:3c71e80b9a12d664f019a7e2...",
+        desc: "macOS 26 SwiftUI Liquid Glass 开发、Instruments 性能分析与 OpenAPI Swift 生成辅助插件。",
+        chain: [
+          { step: "Marketplace 源", val: "anthropics/claude-plugins-official", ok: true },
+          { step: "本地安装包", val: "~/.claude/plugins/swiftui-pro-bundle (v2.1.0)", ok: true },
+          { step: "宿主注册表", val: "~/.claude/settings.json → enabled", ok: true }
+        ],
+        components: [
+          { type: "skill", name: "swiftui-liquid-glass", relativePath: "skills/swiftui-liquid-glass/SKILL.md" },
+          { type: "command", name: "/swift-audit", relativePath: "commands/swift-audit.md" }
+        ],
+        diagnostics: [],
+        ops: []
+      }
+    ],
+
+    tools: [
+      {
+        id: "tool-codex", kind: "tool", name: "Codex CLI", managementMode: "full", installState: "installed",
+        currentVersion: "0.42.0", latestVersion: "0.43.1", installChannel: "Homebrew", installScope: "user",
+        executablePath: "/opt/homebrew/bin/codex", detectedAt: "2026-12-14 20:45:12",
+        officialDocs: "https://github.com/openai/codex",
+        assetCounts: { skills: 2, mcpServers: 2, slashCommands: 1, plugins: 1 },
+        diagnostics: [{ code: "OUTDATED", message: "可更新至 v0.43.1（支持通过执行窗口一键更新）" }],
+        desc: "完整支持检测、更新、修复、卸载以及 Skill/MCP/Slash/Plugin 全资产接入。"
+      },
+      {
+        id: "tool-claude", kind: "tool", name: "Claude Code CLI", managementMode: "full", installState: "installed",
+        currentVersion: "1.8.4", latestVersion: "1.8.4", installChannel: "Native Installer", installScope: "user",
+        executablePath: "~/.local/bin/claude", detectedAt: "2026-12-14 20:45:12",
+        officialDocs: "https://docs.anthropic.com/en/docs/claude-code",
+        assetCounts: { skills: 2, mcpServers: 1, slashCommands: 2, plugins: 1 },
+        diagnostics: [],
+        desc: "已是最新版本；存在 1 个未纳管本地 Skill 待确认接管。"
+      },
+      {
+        id: "tool-cursor", kind: "tool", name: "Cursor", managementMode: "detect_only", installState: "installed",
+        currentVersion: "1.2.0", latestVersion: "1.2.0", installChannel: "macOS App", installScope: "system",
+        executablePath: "/Applications/Cursor.app", detectedAt: "2026-12-14 20:45:12",
+        officialDocs: "https://cursor.com/docs",
+        assetCounts: { skills: 0, mcpServers: 2, slashCommands: 2, plugins: 0 },
+        diagnostics: [{ code: "MCP_DRIFT", message: "~/.cursor/mcp.json 存在 1 项配置漂移" }],
+        desc: "桌面应用模式：支持自动检测与 Skill/MCP/Slash 资产接入。"
+      },
+      {
+        id: "tool-antigravity", kind: "tool", name: "Antigravity", managementMode: "detect_only", installState: "installed",
+        currentVersion: "2.36.0", latestVersion: "2.36.0", installChannel: "macOS App", installScope: "system",
+        executablePath: "/Applications/Antigravity.app", detectedAt: "2026-12-14 20:45:12",
+        officialDocs: "https://antigravity.dev",
+        assetCounts: { skills: 1, mcpServers: 1, slashCommands: 1, plugins: 0 },
+        diagnostics: [],
+        desc: "已检测 macOS 客户端及 ~/.gemini/config/skills 接入目录。"
+      }
+    ],
+
+    marketplace: [
+      {
+        id: "mkt-find-skills", kind: "marketplace", category: "Skill", name: "find-skills", title: "Vercel Find Skills",
+        repository: "vercel-labs/skills", sourcePath: "skills/find-skills/SKILL.md", revision: "a94f21c8e301",
+        contentHash: "sha256:41f0c8a9e2...", files: ["SKILL.md", "scripts/search.mjs"], totalBytes: 4280,
+        stars: "43.4k", installationStatus: "installable", localSkillId: null,
+        desc: "让 Agent 按任务意图自动检索并推荐社区高质量 Skill。",
+        document: "---\nname: find-skills\ndescription: Discover and install agent skills from skills.sh\n---\n\nUse `npx skills find <query>` to locate verified skills."
+      },
+      {
+        id: "mkt-apple-design", kind: "marketplace", category: "Skill", name: "apple-design", title: "Apple HIG & Liquid Glass",
+        repository: "dickwu/apple-design-skill", sourcePath: "SKILL.md", revision: "e721b9d4c082",
+        contentHash: "sha256:88a1d3f4c9...", files: ["SKILL.md", "references/hig/liquid-glass.md"], totalBytes: 18420,
+        stars: "12.6k", installationStatus: "installed", localSkillId: "skill-apple-design",
+        desc: "已在本地安装并受管，点击可直接定位打开本地 Skill 详情。",
+        document: "---\nname: apple-design\n---\nInstalled locally as managed skill."
+      },
+      {
+        id: "mkt-gh-mcp", kind: "marketplace", category: "MCP", name: "github-mcp-server", title: "GitHub Official MCP",
+        repository: "github/github-mcp-server", sourcePath: "README.md", revision: "7c30e112ab94",
+        contentHash: "sha256:72be9a0c11...", files: ["README.md"], totalBytes: 6120,
+        stars: "24.1k", installationStatus: "installable", localSkillId: null,
+        desc: "官方 GitHub MCP 服务器，支持 PR、Issue、Actions 与代码检索。",
+        document: "# GitHub MCP Server\nRequires GITHUB_PERSONAL_ACCESS_TOKEN (stored redacted)."
+      },
+      {
+        id: "mkt-opencode", kind: "marketplace", category: "CLI", name: "opencode", title: "OpenCode CLI（预览）",
+        repository: "opencode-ai/opencode", sourcePath: "Formula/opencode.rb", revision: "5b190df82a10",
+        contentHash: "sha256:19ac8e30f4...", files: ["Formula/opencode.rb"], totalBytes: 1840,
+        stars: "31.0k", installationStatus: "preview_only", localSkillId: null,
+        desc: "开源终端 AI 编程工具，当前商城提供安装渠道预览。",
+        document: "# OpenCode CLI\nInstall via Homebrew:\nbrew install opencode-ai/tap/opencode"
+      }
+    ],
+
+    operations: [
+      {
+        id: "op-104", kind: "operation", name: "Apply Binding · apple-design", time: "今天 20:14", status: "succeeded",
+        backupId: "bk-20261214-201402", target: "Antigravity",
+        desc: "写入受管软链并原子校验通过，已生成回滚快照。",
+        events: [
+          { time: "20:14:01", msg: "Validated dry-run plan (1 symlink create)", path: "~/.gemini/config/skills/apple-design" },
+          { time: "20:14:02", msg: "Created atomic backup snapshot", path: "backups/bk-20261214-201402.tar.gz" },
+          { time: "20:14:02", msg: "Applied symlink & verified target hash", path: "shared/skills/apple-design" }
+        ]
+      },
+      {
+        id: "op-103", kind: "operation", name: "LLM Scan · sqlite-migration-helper", time: "今天 19:52", status: "warning",
+        backupId: null, target: "gpt-5-mini",
+        desc: "扫描 4 个文件，标记 1 处直接写库命令提醒。",
+        events: [
+          { time: "19:52:10", msg: "Redacted secrets before sending payload", path: "~/.claude/skills/sqlite-migration-helper" },
+          { time: "19:52:14", msg: "Flagged medium finding: direct sqlite3 invocation", path: "scripts/migrate.sh" }
+        ]
+      }
+    ],
+
+    appLogs: [
+      { ts: "20:45:10.102", level: "info", module: "httpserver", msg: "Embedded sidecar listening on 127.0.0.1:54821 (token auth enabled)" },
+      { ts: "20:45:11.418", level: "info", module: "scanner", msg: "Scanned 6 harness definitions: 4 installed, 2 not detected" },
+      { ts: "20:45:12.005", level: "warn", module: "scanner", msg: "Observed unmanaged skill at ~/.claude/skills/sqlite-migration-helper" },
+      { ts: "20:45:12.311", level: "warn", module: "store", msg: "MCP config drift detected in ~/.cursor/mcp.json (local-postgres-ro)" },
+      { ts: "20:45:12.880", level: "info", module: "plugins", msg: "Loaded 2 plugin installations (1 update available: codex-engineering-kit)" }
+    ],
+
+    rules: [
+      {
+        id: "rule-persona", scope: "base", title: "称呼与回复风格", enabled: true,
+        summary: "称呼「小李总」· 中文简洁回复 · 保留命令/路径/错误细节",
+        conflict: null,
+        targets: { codex: true, antigravity: true, claude: true, cursor: true, opencode: true },
+        body: "每次回复称呼我为「小李总」。中文简洁短句回复，少铺垫，保留命令、文件路径、错误信息与代码符号。"
+      },
+      {
+        id: "rule-defensive", scope: "base", title: "防御性编程底线（去重精简版）", enabled: true,
+        summary: "先明确假设再写代码 · 不写投机抽象 · 仅改必要范围",
+        conflict: "Codex ~/.codex/AGENTS.md 中存在旧版重复规则（含「+5 行硬限制」），建议同步覆盖",
+        targets: { codex: true, antigravity: true, claude: true, cursor: true, opencode: true },
+        body: "修改前明确假设与多种理解；不做未要求的重构或抽象；清理自己改动引入的孤儿代码。"
+      },
+      {
+        id: "rule-codegraph", scope: "base", title: "CodeGraph 结构查询优先", enabled: true,
+        summary: "查符号定义、调用链、影响面优先使用 codegraph_* 工具",
+        conflict: null,
+        targets: { codex: true, antigravity: true, claude: true, cursor: true, opencode: true },
+        body: "结构性代码问题优先调用 codegraph_search / codegraph_trace / codegraph_context，文本字面量搜索再用 grep。"
+      },
+      {
+        id: "rule-agy-fast", scope: "harness", harness: "Antigravity", title: "agy-fast 批处理与缓存卫生", enabled: true,
+        summary: "仅对 Antigravity 生效 · 合并批量搜索与多文件编辑降低延迟",
+        conflict: null,
+        targets: { antigravity: true },
+        body: "单文件已知行段用并行 read_file；>=2 次搜索用 batch_search；多文件编辑用 apply_edits。"
+      }
+    ],
+
+    ruleTargets: [
+      {
+        id: "codex", label: "Codex CLI", path: "~/.codex/AGENTS.md", status: "drift",
+        note: "发现 4 段本地规则（1 处冲突、1 段基线未收录）",
+        discoveredBlocks: [
+          {
+            id: "cb-1", title: "## 称呼与回复规范", status: "synced", choice: "base",
+            localText: "每次回复称呼我为「小李总」，使用中文短句回复，保留命令与路径。",
+            baseText: "每次回复称呼我为「小李总」。中文简洁短句回复，少铺垫，保留命令、文件路径、错误信息与代码符号。"
+          },
+          {
+            id: "cb-2", title: "## 防御性编程约束（旧版重复）", status: "conflict", choice: "use_base",
+            localText: "- Bug 修复严格限制 <= +5 行改动\n- 新功能严格限制 <= +20 行\n- 不做未要求的重构",
+            baseText: "- 修改前明确假设与多种理解\n- 不做未要求的重构或投机抽象\n- 清理自己改动引入的孤儿代码"
+          },
+          {
+            id: "cb-3", title: "## Codex 终端并发偏好", status: "local_only", choice: "harness",
+            localText: "执行 Go/Node 测试优先跑单测过滤，避免全量构建阻塞。",
+            baseText: ""
+          },
+          {
+            id: "cb-4", title: "<!-- CODEGRAPH_START -->", status: "local_only", choice: "ignore",
+            localText: "CodeGraph MCP 自动注入区块（由 codegraph init 维护）。",
+            baseText: ""
+          }
+        ]
+      },
+      {
+        id: "antigravity", label: "Antigravity", path: "~/.gemini/GEMINI.md", status: "drift",
+        note: "缺少通用基线（当前仅含 CodeGraph 规则）",
+        discoveredBlocks: [
+          {
+            id: "ag-1", title: "<!-- CODEGRAPH_START -->", status: "local_only", choice: "ignore",
+            localText: "CodeGraph MCP 自动注入区块。",
+            baseText: ""
+          }
+        ]
+      },
+      {
+        id: "claude", label: "Claude Code", path: "~/.claude/CLAUDE.md", status: "missing",
+        note: "尚未创建全局规则文件，同步时将新建并写入托管区",
+        discoveredBlocks: []
+      },
+      {
+        id: "cursor", label: "Cursor", path: "~/.cursor/rules/global.mdc", status: "synced",
+        note: "已与通用基线同步",
+        discoveredBlocks: []
+      },
+      {
+        id: "opencode", label: "OpenCode", path: "~/.config/opencode/AGENTS.md", status: "drift",
+        note: "缺少通用基线（当前仅含 CodeGraph 规则）",
+        discoveredBlocks: []
+      }
+    ]
+  };
+
+  /* ==========================================================================
+     Navigation & Helpers
+     ========================================================================== */
+  const navGroups = [
+    {
+      label: "工作区",
+      items: [
+        { id: "overview", label: "总览" },
+        { id: "skills", label: "Skills", badge: () => state.skills.filter(s => s.managementState === "candidate").length },
+        { id: "rules", label: "全局规则", badge: () => state.ruleTargets.filter(t => t.status !== "synced").length },
+        { id: "mcp", label: "MCP 服务器", badge: () => state.mcps.filter(m => m.status === "pending").length },
+        { id: "commands", label: "斜杠命令" },
+        { id: "plugins", label: "插件", badge: () => state.plugins.filter(p => p.updateState === "update_available").length }
+      ]
+    },
+    {
+      label: "系统与生态",
+      items: [
+        { id: "tools", label: "AI 工具", badge: () => state.tools.filter(t => t.currentVersion !== t.latestVersion).length },
+        { id: "marketplace", label: "发现商城" },
+        { id: "logs", label: "日志与审计" }
+      ]
+    }
+  ];
+
+  function allSelectable() {
+    return [...state.skills, ...state.mcps, ...state.commands, ...state.plugins, ...state.tools, ...state.marketplace, ...state.operations];
+  }
+  function getSelected() { return allSelectable().find(x => x.id === state.selectedId) || state.skills[0]; }
+  function escapeHtml(s) { return String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c])); }
+  function enabledCount(bindings) { return HARNESSES.filter(h => bindings && bindings[h.id]).length; }
+
+  function renderSidebar() {
+    document.getElementById("sidebarNav").innerHTML = navGroups.map(g => `
+      <div class="nav-group-label">${g.label}</div>
+      ${g.items.map(it => {
+        const c = it.badge ? it.badge() : 0;
+        return `<button class="nav-item ${state.route === it.id ? "active" : ""}" onclick="navigate('${it.id}')">
+          <span>${it.label}</span>
+          ${c > 0 ? `<span class="nav-badge warn">${c}</span>` : ""}
+        </button>`;
+      }).join("")}
+    `).join("");
+  }
+
+  function renderToolbar() {
+    const segMap = {
+      overview: [{ id: "all", label: "本机全景" }],
+      skills: [
+        { id: "all", label: `全部 (${state.skills.length})` },
+        { id: "managed", label: "已接管" },
+        { id: "candidate", label: `待处理 (${state.skills.filter(s => s.managementState === "candidate").length})` }
+      ],
+      mcp: [{ id: "all", label: "全部" }, { id: "in_use", label: "正常" }, { id: "pending", label: "需修复 / 漂移" }],
+      rules: [{ id: "base", label: "通用基线" }, { id: "harness", label: "工具专属" }, { id: "targets", label: "各端生效状态" }],
+      commands: [{ id: "all", label: "全部命令" }],
+      plugins: [{ id: "all", label: "已安装" }, { id: "update", label: "可更新" }],
+      tools: [{ id: "all", label: "全部工具" }, { id: "update", label: "可更新" }],
+      marketplace: [{ id: "all", label: "全部" }, { id: "Skill", label: "Skills" }, { id: "MCP", label: "MCP" }, { id: "CLI", label: "CLI" }],
+      logs: [{ id: "operations", label: "操作审计" }, { id: "application", label: "应用日志" }]
+    };
+    const actionMap = {
+      overview: "扫描本机", skills: "导入 Skill", rules: "生成同步 Plan", mcp: "新增 MCP", commands: "新建命令",
+      plugins: "检查更新", tools: "环境诊断", marketplace: "刷新目录", logs: "模拟新日志"
+    };
+    document.getElementById("primaryActionLabel").textContent = actionMap[state.route] || "执行";
+    const segs = segMap[state.route] || [{ id: "all", label: "全部" }];
+    const activeSeg = state.route === "logs" ? state.logsTab : (segs.some(s => s.id === state.segment) ? state.segment : segs[0].id);
+    if (state.route !== "logs") state.segment = activeSeg;
+
+    document.getElementById("toolbarSegments").innerHTML = segs.map(s => `
+      <button class="seg-btn ${activeSeg === s.id ? "active" : ""}" onclick="setSegment('${s.id}')">${s.label}</button>
+    `).join("");
+  }
+
+  function skillBadge(s) {
+    if (s.managementState === "managed") return `<span class="badge badge-green">已接管</span>`;
+    if (s.managementState === "candidate") return `<span class="badge badge-amber">待确认接管</span>`;
+    return `<span class="badge badge-purple">来自 Plugin</span>`;
+  }
+
+  /* ==========================================================================
+     Main Content Views
+     ========================================================================== */
+  function renderMain() {
+    const el = document.getElementById("mainContent");
+
+    if (state.route === "overview") {
+      const inUseSkills = state.skills.filter(s => s.managementState === "managed").length;
+      const pendingSkills = state.skills.filter(s => s.managementState === "candidate").length;
+      const updatablePlugins = state.plugins.filter(p => p.updateState === "update_available").length;
+      const installedTools = state.tools.filter(t => t.installState === "installed").length;
+      const updatableTools = state.tools.filter(t => t.installState === "installed" && t.latestVersion && t.currentVersion && t.latestVersion !== t.currentVersion).length;
+
+      const todoItems = [];
+      if (pendingSkills > 0) {
+        todoItems.push({
+          count: pendingSkills, tone: "amber",
+          title: "待确认 Skill", desc: `${pendingSkills} 个本地发现的 Skill 等待接管到共享库`,
+          btn: "前往处理", onClick: "navigate('skills'); setSegment('candidate');"
+        });
+      }
+      if (updatableTools > 0) {
+        todoItems.push({
+          count: updatableTools, tone: "amber",
+          title: "AI 工具可更新", desc: `${updatableTools} 个本机工具检测到新版本`,
+          btn: "查看更新", onClick: "navigate('tools'); setSegment('update');"
+        });
+      }
+      if (updatablePlugins > 0) {
+        todoItems.push({
+          count: updatablePlugins, tone: "purple",
+          title: "Plugin 可更新", desc: `${updatablePlugins} 个已安装 Plugin 有可用上游更新`,
+          btn: "检查更新", onClick: "navigate('plugins'); setSegment('update');"
+        });
+      }
+
+      el.innerHTML = `
+        <div class="view-header">
+          <div>
+            <h1 class="view-title">总览</h1>
+            <p class="view-subtitle">本地能力控制面 · 统一确认、安装与同步 Skill、Plugin 与本机 AI 工具</p>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <button class="btn" onclick="navigate('marketplace')">探索发现商城</button>
+            ${pendingSkills > 0 ? `<button class="btn btn-primary" onclick="navigate('skills'); setSegment('candidate');">处理待确认 (${pendingSkills})</button>` : ""}
+          </div>
+        </div>
+
+        <div class="metrics-grid">
+          <div class="metric-card" onclick="navigate('skills')">
+            <div class="metric-label"><span>Skills</span><span class="badge ${pendingSkills > 0 ? "badge-amber" : "badge-green"}">${pendingSkills > 0 ? `${pendingSkills} 待确认` : "已同步"}</span></div>
+            <div class="metric-value">${inUseSkills}</div>
+            <div class="metric-foot">使用中 · 共 ${state.skills.length} 项</div>
+          </div>
+          <div class="metric-card" onclick="navigate('plugins')">
+            <div class="metric-label"><span>Plugin</span><span class="badge badge-purple">${updatablePlugins > 0 ? `${updatablePlugins} 可更新` : "已安装"}</span></div>
+            <div class="metric-value">${state.plugins.length}</div>
+            <div class="metric-foot">已安装 · ${updatablePlugins} 个可更新</div>
+          </div>
+          <div class="metric-card" onclick="navigate('tools')">
+            <div class="metric-label"><span>AI 工具</span><span class="badge ${updatableTools > 0 ? "badge-amber" : "badge-green"}">${updatableTools > 0 ? `${updatableTools} 可更新` : "已检测"}</span></div>
+            <div class="metric-value">${installedTools}</div>
+            <div class="metric-foot">已检测 · 共 ${state.tools.length} 个工具</div>
+          </div>
+          <div class="metric-card" onclick="navigate('logs')">
+            <div class="metric-label"><span>操作日志</span><span class="badge badge-neutral">可追踪</span></div>
+            <div class="metric-value">${state.operations.length}</div>
+            <div class="metric-foot">Skill / Plugin / AI 工具统一审计</div>
+          </div>
+        </div>
+
+        <div class="overview-split">
+          <div style="display:flex;flex-direction:column;gap:14px;">
+            <div class="overview-panel">
+              <div class="overview-panel-head">
+                <span class="section-title" style="margin:0;">待处理事项</span>
+                <span class="badge ${todoItems.length > 0 ? "badge-amber" : "badge-green"}">${todoItems.length > 0 ? `${todoItems.length} 类待办` : "一切就绪"}</span>
+              </div>
+              <div class="overview-panel-body">
+                ${todoItems.length > 0 ? todoItems.map(item => `
+                  <div class="overview-item" onclick="${item.onClick}">
+                    <div class="overview-count-pill ${item.tone}">${item.count}</div>
+                    <div style="flex:1;min-width:0;">
+                      <div style="font-weight:600;font-size:13px;">${item.title}</div>
+                      <div style="font-size:12px;color:var(--label-2);margin-top:2px;">${item.desc}</div>
+                    </div>
+                    <button class="btn" onclick="event.stopPropagation(); ${item.onClick}">${item.btn}</button>
+                  </div>
+                `).join("") : `
+                  <div style="padding:20px 12px;text-align:center;color:var(--label-2);font-size:12.5px;">✓ 当前无待处理差异，所有本地能力均已同步</div>
+                `}
+              </div>
+            </div>
+
+            <div class="overview-panel">
+              <div class="overview-panel-head">
+                <span class="section-title" style="margin:0;">最近操作日志</span>
+                <button class="btn" style="height:24px;font-size:11.5px;" onclick="navigate('logs')">查看全部</button>
+              </div>
+              <div class="overview-panel-body">
+                ${state.operations.slice(0, 3).map(op => `
+                  <div class="overview-item" onclick="navigate('logs')">
+                    <div style="flex:1;min-width:0;">
+                      <div style="display:flex;align-items:center;gap:7px;">
+                        <span style="font-weight:600;font-size:12.5px;">${escapeHtml(op.summary)}</span>
+                        <span class="badge badge-neutral">Skill</span>
+                      </div>
+                      <div style="font-size:11.5px;color:var(--label-3);margin-top:2px;">${escapeHtml(op.time)}</div>
+                    </div>
+                    <span class="badge ${op.status === "succeeded" ? "badge-green" : "badge-red"}">${op.status === "succeeded" ? "成功" : "失败"}</span>
+                  </div>
+                `).join("")}
+              </div>
+            </div>
+          </div>
+
+          <div class="overview-panel">
+            <div class="overview-panel-head">
+              <span class="section-title" style="margin:0;">本机 AI 工具</span>
+              <button class="btn" style="height:24px;font-size:11.5px;" onclick="navigate('tools')">管理全部</button>
+            </div>
+            <div class="overview-panel-body">
+              ${state.tools.map(t => {
+                const installed = t.installState === "installed";
+                const updatable = installed && t.latestVersion && t.currentVersion && t.latestVersion !== t.currentVersion;
+                const badgeClass = updatable ? "badge-amber" : (installed ? "badge-green" : "badge-neutral");
+                const badgeText = updatable ? "可更新" : (installed ? "已安装" : "未安装");
+                const mono = t.name.slice(0, 2).toUpperCase();
+                return `
+                  <div class="overview-item" onclick="navigate('tools'); selectItem('${t.id}');">
+                    <div class="asset-icon mono" style="font-weight:700;font-size:11px;opacity:${installed ? 1 : 0.45};">${mono}</div>
+                    <div style="flex:1;min-width:0;">
+                      <div style="font-weight:600;font-size:13px;">${escapeHtml(t.name)}</div>
+                      <div class="mono" style="font-size:11.5px;color:var(--label-3);margin-top:2px;">
+                        ${t.currentVersion ? `v${t.currentVersion}` : "未检测到版本"}${updatable ? ` → v${t.latestVersion}` : ""}
+                      </div>
+                    </div>
+                    <span class="badge ${badgeClass}">${badgeText}</span>
+                  </div>
+                `;
+              }).join("")}
+            </div>
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    if (state.route === "skills") {
+      const q = state.searchQuery.trim().toLowerCase();
+      const filtered = state.skills.filter(s => {
+        if (state.segment !== "all" && s.managementState !== state.segment) return false;
+        if (state.harnessFilter !== "all" && !s.bindings[state.harnessFilter]) return false;
+        if (q && !(s.name + " " + s.desc + " " + s.group).toLowerCase().includes(q)) return false;
+        return true;
+      });
+      const groups = [...new Set(filtered.map(s => s.group))];
+      el.innerHTML = `
+        <div class="view-header">
+          <div><h1 class="view-title">Skills</h1><p class="view-subtitle">按来源分组折叠 · 双击行或点击「完整详情」可在线编辑 SKILL.md、检查上游更新与管理 6 个 Harness</p></div>
+        </div>
+        <div class="filter-bar">
+          <input class="inline-search" placeholder="筛选 Skill 名称或来源…" value="${escapeHtml(state.searchQuery)}" oninput="state.searchQuery=this.value;renderMain();" />
+          <button class="chip-btn ${state.harnessFilter==="all"?"active":""}" onclick="setHarnessFilter('all')">全部工具</button>
+          ${HARNESSES.map(h => `<button class="chip-btn ${state.harnessFilter===h.id?"active":""}" onclick="setHarnessFilter('${h.id}')">${h.label}</button>`).join("")}
+        </div>
+        ${groups.length ? groups.map(grp => {
+          const items = filtered.filter(s => s.group === grp);
+          const collapsed = Boolean(state.collapsedGroups[grp]);
+          return `
+            <div class="source-group">
+              <button class="source-group-head" onclick="toggleGroup('${escapeHtml(grp)}')">
+                <span>${collapsed ? "▸" : "▾"}</span>
+                <span>${escapeHtml(grp)}</span>
+                <span class="badge badge-neutral">${items.length}</span>
+              </button>
+              ${collapsed ? "" : `<div class="source-group-body">${items.map(s => `
+                <div class="asset-row ${state.selectedId===s.id?"selected":""}" onclick="selectItem('${s.id}')" ondblclick="openSkillDetailModal('${s.id}')">
+                  <div class="asset-icon mono" style="font-weight:700;font-size:11px;">SK</div>
+                  <div class="asset-main">
+                    <div class="asset-top">
+                      <span class="asset-name">${escapeHtml(s.name)}</span>
+                      ${s.version ? `<span class="mono" style="color:var(--label-3)">v${s.version}</span>` : ""}
+                      ${skillBadge(s)}
+                      ${s.customizationState === "modified" ? `<span class="badge badge-amber">有本地修改</span>` : ""}
+                      ${s.scanStatus === "warn" ? `<span class="badge badge-amber">⚠ 1 项扫描提醒</span>` : `<span class="badge badge-neutral">✓ 已扫描</span>`}
+                    </div>
+                    <div class="asset-desc">${escapeHtml(s.desc)}</div>
+                  </div>
+                  <div class="asset-meta">
+                    <span class="badge badge-neutral">${enabledCount(s.bindings)}/6 已启用</span>
+                    <button class="btn btn-sm" onclick="event.stopPropagation(); openSkillDetailModal('${s.id}')">完整详情</button>
+                  </div>
+                </div>
+              `).join("")}</div>`}
+            </div>
+          `;
+        }).join("") : `<div class="insp-box" style="text-align:center;padding:28px;color:var(--label-2);">没有匹配的 Skill</div>`}
+      `;
+      return;
+    }
+
+    if (state.route === "rules") {
+      const seg = ["base", "harness", "targets"].includes(state.segment) ? state.segment : "base";
+      const driftCount = state.ruleTargets.filter(t => t.status !== "synced").length;
+      const list = state.rules.filter(r => r.scope === seg);
+      el.innerHTML = `
+        <div class="view-header">
+          <div>
+            <h1 class="view-title">全局规则（Rules）</h1>
+            <p class="view-subtitle">「通用基线 + 工具专属」分层管理 · 支持从各端反向收编 Diff 到基线，再一键正向同步至全部客户端</p>
+          </div>
+          <div style="display:flex;gap:8px;">
+            <button class="btn" onclick="openRuleEditorModal(null)">+ 新建规则块</button>
+            <button class="btn btn-primary" onclick="openRuleSyncAllModal()">同步到全部工具 (${driftCount})</button>
+          </div>
+        </div>
+
+        ${driftCount > 0 ? `
+          <div class="callout-banner">
+            <div>
+              <div class="callout-title">检测到 ${driftCount} 个客户端的全局规则未对齐或存在重复冲突</div>
+              <div class="callout-desc">可先在「各端生效状态」点「反向收编」挑出要进基线的本地规则，再点「预览 Diff / 同步到全部工具」统一覆盖托管区。</div>
+            </div>
+            <button class="btn" onclick="setSegment('targets')">查看各端差异</button>
+          </div>
+        ` : ""}
+
+        ${seg === "targets" ? `
+          <div class="overview-panel">
+            <div class="overview-panel-head">
+              <span class="section-title" style="margin:0;">各客户端规则文件生效状态</span>
+              <span class="badge badge-neutral">统一由基线编译写入 SKILL_KING_MANAGED 区块 · 保留区块外手写内容</span>
+            </div>
+            <div class="overview-panel-body">
+              ${state.ruleTargets.map(t => `
+                <div class="overview-item" onclick="openRuleDiffModal('${t.id}')">
+                  <div class="asset-icon mono" style="font-weight:700;font-size:11px;">MD</div>
+                  <div style="flex:1;min-width:0;">
+                    <div style="display:flex;align-items:center;gap:8px;">
+                      <span style="font-weight:600;font-size:13px;">${escapeHtml(t.label)}</span>
+                      <span class="mono" style="font-size:11.5px;color:var(--label-3);">${escapeHtml(t.path)}</span>
+                    </div>
+                    <div style="font-size:12px;color:var(--label-2);margin-top:2px;">${escapeHtml(t.note)}</div>
+                  </div>
+                  <span class="badge ${t.status==="synced"?"badge-green":(t.status==="missing"?"badge-red":"badge-amber")}">${t.status==="synced"?"已同步":(t.status==="missing"?"缺失文件":"待同步")}</span>
+                  ${(t.discoveredBlocks && t.discoveredBlocks.length > 0) ? `<button class="btn" style="height:26px;" onclick="event.stopPropagation(); openRuleAdoptModal('${t.id}')">反向收编 (${t.discoveredBlocks.length})</button>` : ""}
+                  <button class="btn btn-primary" style="height:26px;" onclick="event.stopPropagation(); openRuleDiffModal('${t.id}')">预览 Diff</button>
+                </div>
+              `).join("")}
+            </div>
+          </div>
+        ` : `
+          <div class="asset-list">
+            ${list.map(r => `
+              <div class="overview-panel" style="padding:14px 16px;">
+                <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;">
+                  <div style="min-width:0;flex:1;">
+                    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                      <span style="font-weight:700;font-size:14px;">${escapeHtml(r.title)}</span>
+                      <span class="badge ${r.scope==="base"?"badge-green":"badge-purple"}">${r.scope==="base"?"通用基线":`仅 ${r.harness}`}</span>
+                      ${r.conflict ? `<span class="badge badge-amber">⚠ 存在冲突</span>` : ""}
+                    </div>
+                    <div style="font-size:12.5px;color:var(--label-2);margin-top:4px;">${escapeHtml(r.summary)}</div>
+                    ${r.conflict ? `<div style="font-size:11.5px;color:var(--amber);margin-top:5px;">${escapeHtml(r.conflict)}</div>` : ""}
+                  </div>
+                  <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+                    ${r.conflict ? `<button class="btn" onclick="openRuleAdoptModal('codex')">查看冲突 Diff</button>` : ""}
+                    <button class="btn" onclick="openRuleEditorModal('${r.id}')">编辑</button>
+                  </div>
+                </div>
+                <div class="mono" style="margin-top:10px;padding:10px 12px;border-radius:8px;background:rgba(0,0,0,0.16);font-size:12px;color:var(--label-2);line-height:1.55;white-space:pre-wrap;">${escapeHtml(r.body)}</div>
+                <div style="display:flex;align-items:center;justify-content:space-between;margin-top:10px;gap:8px;flex-wrap:wrap;">
+                  <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
+                    <span style="font-size:11px;color:var(--label-3);margin-right:2px;">分发目标（点击切换）：</span>
+                    ${["codex","antigravity","claude","cursor","opencode"].map(hid => {
+                      const on = Boolean(r.targets[hid]);
+                      return `<button class="harness-pill ${on?"on":""}" style="cursor:pointer;" onclick="toggleRuleTarget('${r.id}','${hid}')">${hid}</button>`;
+                    }).join("")}
+                  </div>
+                  <span style="font-size:11.5px;color:var(--label-3);">区块级安全合并 · 同步前展示完整 Diff</span>
+                </div>
+              </div>
+            `).join("")}
+          </div>
+        `}
+      `;
+      return;
+    }
+
+    if (state.route === "mcp") {
+      const filtered = state.mcps.filter(m => state.segment === "all" || m.status === state.segment);
+      const issueCount = state.mcps.filter(m => m.status === "pending").length;
+      el.innerHTML = `
+        <div class="view-header">
+          <div>
+            <h1 class="view-title">MCP 服务器</h1>
+            <p class="view-subtitle">跨 Codex (TOML) / Antigravity / Claude / Cursor / OpenCode (JSON) 统一配置，自动脱敏密钥并检测失效路径</p>
+          </div>
+          <div style="display:flex;gap:8px;">
+            <button class="btn" onclick="showToast('正在检测全部 MCP 可执行路径与连通性…')">健康检查</button>
+            <button class="btn btn-primary" onclick="openCreateMcpModal()">+ 新增 MCP</button>
+          </div>
+        </div>
+
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px;flex-wrap:wrap;">
+          <span class="badge badge-green">${state.mcps.length - issueCount} 个健康</span>
+          ${issueCount > 0 ? `<span class="badge badge-amber">⚠ ${issueCount} 个需修复（路径失效 / 配置漂移）</span>` : ""}
+          <span class="badge badge-neutral">敏感 Env / Token 默认脱敏</span>
+        </div>
+
+        <div class="overview-panel">
+          <div class="overview-panel-head">
+            <span class="section-title" style="margin:0;">已配置 MCP 服务</span>
+            <span style="font-size:11.5px;color:var(--label-3);">点击条目可在右侧预览各端配置文件路径与脱敏参数</span>
+          </div>
+          <div class="overview-panel-body">
+            ${filtered.map(m => {
+              const isIssue = m.status === "pending";
+              return `
+                <div class="asset-row ${state.selectedId===m.id?"selected":""}" onclick="selectItem('${m.id}')">
+                  <div class="asset-icon mono" style="font-weight:700;font-size:11px;color:${isIssue?"var(--amber)":"var(--accent-text)"};">MCP</div>
+                  <div class="asset-main">
+                    <div class="asset-top">
+                      <span class="asset-name">${escapeHtml(m.name)}</span>
+                      <span class="badge ${isIssue?"badge-amber":"badge-green"}">${isIssue?"⚠ 路径失效 / 漂移":"健康"}</span>
+                      <span class="badge badge-neutral">${escapeHtml(m.transport)}</span>
+                      ${m.maskedEnv ? `<span class="badge badge-neutral mono">ENV 已脱敏</span>` : ""}
+                    </div>
+                    <div class="asset-desc">${escapeHtml(m.desc)}</div>
+                    <div style="display:flex;align-items:center;gap:5px;margin-top:6px;flex-wrap:wrap;">
+                      ${HARNESSES.slice(0,5).map(h => `<span class="harness-pill ${m.bindings && m.bindings[h.id] ? "on" : ""}">${h.label}</span>`).join("")}
+                    </div>
+                  </div>
+                  <div class="asset-meta">
+                    ${isIssue ? `<button class="btn btn-primary" onclick="event.stopPropagation(); openMcpFixModal('${m.id}')">一键修复 Diff…</button>` : `<button class="btn" onclick="event.stopPropagation(); selectItem('${m.id}'); openMcpFixModal('${m.id}')">查看配置</button>`}
+                  </div>
+                </div>
+              `;
+            }).join("")}
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    if (state.route === "commands") {
+      el.innerHTML = `
+        <div class="view-header"><div><h1 class="view-title">斜杠命令（Slash Commands）</h1><p class="view-subtitle">集中维护可复用 Prompt 模板并按需分发到各个 AI Harness</p></div></div>
+        <div class="asset-list">
+          ${state.commands.map(c => `
+            <div class="asset-row ${state.selectedId===c.id?"selected":""}" onclick="selectItem('${c.id}')">
+              <div class="asset-icon mono" style="font-weight:700;font-size:12px;">/</div>
+              <div class="asset-main">
+                <div class="asset-top"><span class="asset-name">${escapeHtml(c.name)}</span><span class="badge badge-green">使用中</span></div>
+                <div class="asset-desc">${escapeHtml(c.desc)}</div>
+              </div>
+              <div class="asset-meta"><span class="badge badge-neutral">${enabledCount(c.bindings)}/6 已启用</span></div>
+            </div>
+          `).join("")}
+        </div>
+      `;
+      return;
+    }
+
+    if (state.route === "plugins") {
+      const filtered = state.plugins.filter(p => state.segment === "all" || p.updateState === "update_available");
+      el.innerHTML = `
+        <div class="view-header"><div><h1 class="view-title">插件（Plugins）</h1><p class="view-subtitle">按来源注册链管理已安装 Plugin 的启停、更新、卸载与组件归属</p></div></div>
+        <div class="metrics-grid">
+          <div class="metric-card"><div class="metric-label"><span>已安装</span></div><div class="metric-value">${state.plugins.length}</div></div>
+          <div class="metric-card"><div class="metric-label"><span>已启用</span></div><div class="metric-value">${state.plugins.filter(p=>p.enabledState==="enabled").length}</div></div>
+          <div class="metric-card"><div class="metric-label"><span>可更新</span></div><div class="metric-value">${state.plugins.filter(p=>p.updateState==="update_available").length}</div></div>
+          <div class="metric-card"><div class="metric-label"><span>受管组件</span></div><div class="metric-value">${state.plugins.reduce((a,p)=>a+p.components.length,0)}</div></div>
+        </div>
+        <div class="asset-list">
+          ${filtered.map(p => `
+            <div class="asset-row ${state.selectedId===p.id?"selected":""}" onclick="selectItem('${p.id}')" ondblclick="openPluginDetailModal('${p.id}')">
+              <div class="asset-icon mono" style="font-weight:700;font-size:11px;">PLG</div>
+              <div class="asset-main">
+                <div class="asset-top">
+                  <span class="asset-name">${escapeHtml(p.name)}</span>
+                  <span class="mono" style="color:var(--label-3)">v${p.installedVersion}</span>
+                  <span class="badge ${p.enabledState==="enabled"?"badge-green":"badge-amber"}">${p.enabledState==="enabled"?"已启用":"已停用"}</span>
+                  ${p.updateState==="update_available" ? `<span class="badge badge-amber">可更新 v${p.availableVersion}</span>` : ""}
+                  <span class="badge badge-neutral">${p.marketplaceName}</span>
+                </div>
+                <div class="asset-desc">${escapeHtml(p.desc)}</div>
+              </div>
+              <div class="asset-meta">
+                <button class="btn btn-sm" onclick="event.stopPropagation(); openPluginDetailModal('${p.id}')">详情与注册链</button>
+              </div>
+            </div>
+          `).join("")}
+        </div>
+      `;
+      return;
+    }
+
+    if (state.route === "tools") {
+      const filtered = state.tools.filter(t => state.segment === "all" || t.currentVersion !== t.latestVersion);
+      el.innerHTML = `
+        <div class="view-header"><div><h1 class="view-title">AI 工具（Harnesses）</h1><p class="view-subtitle">查看客户端版本、可执行路径、资产计数，并支持实时日志流更新、修复与卸载</p></div></div>
+        <div class="asset-list">
+          ${filtered.map(t => `
+            <div class="asset-row ${state.selectedId===t.id?"selected":""}" onclick="selectItem('${t.id}')">
+              <div class="asset-icon mono" style="font-weight:700;font-size:11px;">CLI</div>
+              <div class="asset-main">
+                <div class="asset-top">
+                  <span class="asset-name">${escapeHtml(t.name)}</span>
+                  <span class="mono" style="color:var(--label-3)">v${t.currentVersion}</span>
+                  ${t.currentVersion !== t.latestVersion ? `<span class="badge badge-amber">可更新 v${t.latestVersion}</span>` : `<span class="badge badge-green">最新</span>`}
+                  <span class="badge badge-neutral">${t.installChannel}</span>
+                </div>
+                <div class="asset-desc">Skill ${t.assetCounts.skills} · MCP ${t.assetCounts.mcpServers} · Slash ${t.assetCounts.slashCommands} · Plugin ${t.assetCounts.plugins} · ${escapeHtml(t.executablePath)}</div>
+              </div>
+              <div class="asset-meta">
+                ${t.managementMode==="full" && t.currentVersion !== t.latestVersion ? `<button class="btn btn-sm btn-primary" onclick="event.stopPropagation(); openToolStreamModal('${t.id}','update')">更新</button>` : ""}
+                <button class="btn btn-sm" onclick="event.stopPropagation(); openToolManageModal('${t.id}')">管理…</button>
+              </div>
+            </div>
+          `).join("")}
+        </div>
+      `;
+      return;
+    }
+
+    if (state.route === "marketplace") {
+      const q = state.searchQuery.trim().toLowerCase();
+      const filtered = state.marketplace.filter(m => {
+        if (state.segment !== "all" && m.category !== state.segment) return false;
+        if (q && !(m.name + " " + m.title + " " + m.desc + " " + m.repository).toLowerCase().includes(q)) return false;
+        return true;
+      });
+      el.innerHTML = `
+        <div class="view-header"><div><h1 class="view-title">发现商城</h1><p class="view-subtitle">支持不可变源码证据预览、已安装项直达本地、以及一键生成安装 Plan</p></div></div>
+        <div class="filter-bar">
+          <input class="inline-search" placeholder="搜索商城 Skill / MCP / CLI…" value="${escapeHtml(state.searchQuery)}" oninput="state.searchQuery=this.value;renderMain();" />
+        </div>
+        <div class="cards-grid">
+          ${filtered.map(m => `
+            <div class="card-item ${state.selectedId===m.id?"selected":""}" onclick="selectItem('${m.id}')">
+              <div style="display:flex;align-items:center;justify-content:space-between;">
+                <span class="badge badge-neutral">${m.category}</span>
+                <span class="mono" style="color:var(--label-3)">★ ${m.stars}</span>
+              </div>
+              <div><div class="asset-name">${escapeHtml(m.title)}</div><div class="mono" style="color:var(--label-3)">${escapeHtml(m.repository)}</div></div>
+              <div style="font-size:12px;color:var(--label-2);flex:1;">${escapeHtml(m.desc)}</div>
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                <button class="btn btn-sm" onclick="event.stopPropagation(); openMarketplaceDetailModal('${m.id}')">预览源码证据</button>
+                ${m.installationStatus==="installed"
+                  ? `<button class="btn btn-sm btn-primary" onclick="event.stopPropagation(); openLocalFromMarketplace('${m.localSkillId}')">在本地打开</button>`
+                  : m.installationStatus==="installable"
+                    ? `<button class="btn btn-sm btn-primary" onclick="event.stopPropagation(); openMarketplaceInstallPlan('${m.id}')">安装…</button>`
+                    : `<span class="badge badge-neutral">仅预览</span>`
+                }
+              </div>
+            </div>
+          `).join("")}
+        </div>
+      `;
+      return;
+    }
+
+    if (state.route === "logs") {
+      if (state.logsTab === "operations") {
+        el.innerHTML = `
+          <div class="view-header"><div><h1 class="view-title">操作审计与回滚</h1><p class="view-subtitle">记录每一次扫描、接管、绑定写入与更新事件，支持查看完整步骤与一键回滚</p></div></div>
+          <div class="asset-list">${state.operations.map(renderOperationRow).join("")}</div>
+        `;
+      } else {
+        const modules = [...new Set(state.appLogs.map(l => l.module))];
+        const q = state.logSearch.trim().toLowerCase();
+        const visible = state.appLogs.filter(l => {
+          if (state.logLevel !== "all" && l.level !== state.logLevel) return false;
+          if (state.logModule !== "all" && l.module !== state.logModule) return false;
+          if (q && !(l.module + " " + l.msg).toLowerCase().includes(q)) return false;
+          return true;
+        });
+        el.innerHTML = `
+          <div class="view-header">
+            <div><h1 class="view-title">应用日志（Live Tail）</h1><p class="view-subtitle">实时查看 Go Core Sidecar 结构化日志，支持按级别/模块筛选与暂停流</p></div>
+            <button class="btn" onclick="state.logPaused=!state.logPaused; renderMain();">${state.logPaused ? "▶ 恢复实时流" : "⏸ 暂停实时流"}</button>
+          </div>
+          <div class="filter-bar">
+            <input class="inline-search" placeholder="搜索日志关键字…" value="${escapeHtml(state.logSearch)}" oninput="state.logSearch=this.value;renderMain();" />
+            ${["all","info","warn","error"].map(lv => `<button class="chip-btn ${state.logLevel===lv?"active":""}" onclick="state.logLevel='${lv}';renderMain();">${lv.toUpperCase()}</button>`).join("")}
+            <span class="badge ${state.logPaused?"badge-neutral":"badge-green"}">${state.logPaused ? "已暂停" : "● LIVE"}</span>
+          </div>
+          <div class="log-console-wrap">
+            <div class="log-modules">
+              <button class="log-mod-btn ${state.logModule==="all"?"active":""}" onclick="state.logModule='all';renderMain();"><span>全部模块</span><span>${state.appLogs.length}</span></button>
+              ${modules.map(m => `<button class="log-mod-btn ${state.logModule===m?"active":""}" onclick="state.logModule='${m}';renderMain();"><span>${m}</span><span>${state.appLogs.filter(x=>x.module===m).length}</span></button>`).join("")}
+            </div>
+            <div class="log-stream">
+              ${visible.map(l => `<div class="log-row"><span style="color:#64748b">${l.ts}</span><span class="lvl-${l.level}">${l.level.toUpperCase()}</span><span style="color:#94a3b8">${l.module}</span><span>${escapeHtml(l.msg)}</span></div>`).join("")}
+            </div>
+          </div>
+        `;
+      }
+    }
+  }
+
+  function renderOperationRow(o) {
+    return `
+      <div class="asset-row ${state.selectedId===o.id?"selected":""}" onclick="selectItem('${o.id}')">
+        <div class="asset-icon mono" style="font-weight:700;font-size:11px;">LOG</div>
+        <div class="asset-main">
+          <div class="asset-top">
+            <span class="asset-name">${escapeHtml(o.name)}</span>
+            <span class="badge ${o.status==="succeeded"?"badge-green":"badge-amber"}">${o.status}</span>
+            <span style="font-size:11.5px;color:var(--label-3)">${o.time}</span>
+          </div>
+          <div class="asset-desc">${escapeHtml(o.desc)}</div>
+        </div>
+        <div class="asset-meta">
+          <button class="btn btn-sm" onclick="event.stopPropagation(); openOperationDetailModal('${o.id}')">详情</button>
+          ${o.backupId ? `<button class="btn btn-sm" onclick="event.stopPropagation(); openRollbackPlan('${o.id}')">回滚…</button>` : ""}
+        </div>
+      </div>
+    `;
+  }
+
+  /* ==========================================================================
+     Right Collapsible Inspector (Quick Preview + Direct Actions)
+     ========================================================================== */
+  function renderInspector() {
+    const el = document.getElementById("inspectorPane");
+    const item = getSelected();
+
+    if (item.kind === "skill") {
+      el.innerHTML = `
+        <div class="inspector-header">
+          <div style="min-width:0;">
+            <div class="inspector-title">${escapeHtml(item.name)}</div>
+            <div class="inspector-sub">${escapeHtml(item.repositoryLabel || "")}</div>
+          </div>
+          ${skillBadge(item)}
+        </div>
+        <div class="inspector-body">
+          <div>
+            <div class="insp-section-title"><span>Harness (${enabledCount(item.bindings)}/6 已启用)</span></div>
+            <div class="insp-box">
+              ${HARNESSES.map(h => {
+                const on = Boolean(item.bindings[h.id]);
+                const dotCls = on ? "" : h.installed ? "amber" : "gray";
+                return `<div class="kv-row">
+                  <div style="display:flex;align-items:center;gap:7px;"><span class="status-dot ${dotCls}"></span><span style="font-weight:600">${h.label}</span></div>
+                  ${h.installed
+                    ? `<button class="btn btn-sm ${on ? "btn-danger" : ""}" onclick="openBindingPlan('${item.id}','${h.id}','${h.label}')">${on ? "停用" : "启用"}</button>`
+                    : `<span style="font-size:11px;color:var(--label-3)">未检测</span>`
+                  }
+                </div>`;
+              }).join("")}
+            </div>
+          </div>
+
+          <div>
+            <div class="insp-section-title"><span>上游跟踪与位置</span><span class="mono">${item.managedLocation ? 1 : 0} 管理 · ${item.discoveredLocations.length} 发现</span></div>
+            <div class="insp-box">
+              <div class="kv-row"><span class="kv-key">上游状态</span><span class="kv-val">${item.upstreamState === "tracked" ? "正在跟踪上游" : "已脱离上游"}</span></div>
+              <div class="kv-row"><span class="kv-key">本地修改</span><span class="kv-val">${item.customizationState === "modified" ? "有本地修改" : "没有本地修改"}</span></div>
+              ${item.managedLocation ? `<div class="kv-row"><span class="kv-key">管理路径</span><button class="btn btn-sm" onclick="copyText('${escapeHtml(item.managedLocation)}')">复制路径</button></div>` : ""}
+            </div>
+          </div>
+
+          <div>
+            <div class="insp-section-title"><span>LLM 安全扫描</span><button class="btn btn-sm" onclick="runLlmScan('${item.id}')">重新扫描</button></div>
+            <div class="insp-box">
+              <div style="margin-bottom:5px;">${item.scanStatus==="pass" ? `<span class="badge badge-green">已通过</span>` : `<span class="badge badge-amber">发现提醒项</span>`} <span class="mono" style="color:var(--label-3)">${item.scanModel}</span></div>
+              <div style="font-size:12px;color:var(--label-2)">${escapeHtml(item.scanFindings)}</div>
+            </div>
+          </div>
+
+          <div>
+            <div class="insp-section-title"><span>SKILL.md 预览</span><button class="btn btn-sm" onclick="openSkillDetailModal('${item.id}', true)">在线编辑</button></div>
+            <div class="code-preview">${escapeHtml(item.document)}</div>
+          </div>
+        </div>
+        <div class="inspector-footer">
+          <button class="btn btn-primary" style="flex:1" onclick="openSkillDetailModal('${item.id}')">展开完整详情</button>
+          ${item.managementState === "candidate" ? `<button class="btn" onclick="openAdoptPlan('${item.id}')">接管…</button>` : ""}
+          ${item.managementState === "managed" && item.upstreamState === "tracked" ? `<button class="btn" onclick="openSkillUpdateModal('${item.id}','merge')">检查更新</button>` : ""}
+        </div>
+      `;
+      return;
+    }
+
+    if (item.kind === "plugin") {
+      el.innerHTML = `
+        <div class="inspector-header">
+          <div><div class="inspector-title">${escapeHtml(item.name)}</div><div class="inspector-sub">${escapeHtml(item.selector)}</div></div>
+          <span class="badge ${item.enabledState==="enabled"?"badge-green":"badge-amber"}">${item.enabledState==="enabled"?"已启用":"已停用"}</span>
+        </div>
+        <div class="inspector-body">
+          <div class="insp-box">
+            <div class="kv-row"><span class="kv-key">宿主工具</span><span class="kv-val">${item.harness}</span></div>
+            <div class="kv-row"><span class="kv-key">已安装版本</span><span class="kv-val mono">v${item.installedVersion}</span></div>
+            <div class="kv-row"><span class="kv-key">最新版本</span><span class="kv-val mono">v${item.availableVersion}</span></div>
+            <div class="kv-row"><span class="kv-key">包含组件</span><span class="kv-val">${item.components.length} 项</span></div>
+          </div>
+          <div>
+            <div class="insp-section-title">组件清单</div>
+            <div class="insp-box">${item.components.map(c => `<div class="kv-row"><span class="badge badge-neutral">${c.type.toUpperCase()}</span><span class="kv-val mono">${c.name}</span></div>`).join("")}</div>
+          </div>
+        </div>
+        <div class="inspector-footer">
+          <button class="btn btn-primary" style="flex:1" onclick="openPluginDetailModal('${item.id}')">打开完整插件详情</button>
+        </div>
+      `;
+      return;
+    }
+
+    if (item.kind === "tool") {
+      el.innerHTML = `
+        <div class="inspector-header"><div><div class="inspector-title">${escapeHtml(item.name)}</div><div class="inspector-sub">${escapeHtml(item.executablePath)}</div></div><span class="badge badge-green">已检测</span></div>
+        <div class="inspector-body">
+          <div class="insp-box">
+            <div class="kv-row"><span class="kv-key">当前版本</span><span class="kv-val mono">v${item.currentVersion}</span></div>
+            <div class="kv-row"><span class="kv-key">最新版本</span><span class="kv-val mono">v${item.latestVersion}</span></div>
+            <div class="kv-row"><span class="kv-key">安装渠道</span><span class="kv-val">${item.installChannel}</span></div>
+            <div class="kv-row"><span class="kv-key">管理深度</span><span class="kv-val">${item.managementMode==="full"?"完整安装/更新/卸载":"检测与资产接入"}</span></div>
+          </div>
+        </div>
+        <div class="inspector-footer">
+          <button class="btn btn-primary" style="flex:1" onclick="openToolManageModal('${item.id}')">打开工具管理面板</button>
+        </div>
+      `;
+      return;
+    }
+
+    // MCP / Command / Marketplace / Operation Inspector
+    el.innerHTML = `
+      <div class="inspector-header">
+        <div><div class="inspector-title">${escapeHtml(item.title || item.name)}</div><div class="inspector-sub">${escapeHtml(item.command || item.repository || item.backupId || item.name)}</div></div>
+        <span class="badge badge-neutral">${item.kind.toUpperCase()}</span>
+      </div>
+      <div class="inspector-body">
+        ${item.bindings ? `
+          <div>
+            <div class="insp-section-title">Harness 绑定 (${enabledCount(item.bindings)}/6)</div>
+            <div class="insp-box">
+              ${HARNESSES.filter(h => h.installed).map(h => {
+                const on = Boolean(item.bindings[h.id]);
+                return `<div class="kv-row"><span style="font-weight:600">${h.label}</span><button class="btn btn-sm ${on?"btn-danger":""}" onclick="openBindingPlan('${item.id}','${h.id}','${h.label}')">${on?"停用":"启用"}</button></div>`;
+              }).join("")}
+            </div>
+          </div>
+        ` : ""}
+        <div>
+          <div class="insp-section-title">配置 / 内容预览</div>
+          <div class="code-preview">${escapeHtml(item.preview || item.document || (item.events ? item.events.map(e=>`${e.time} ${e.msg}`).join("\n") : item.desc))}</div>
+        </div>
+      </div>
+      <div class="inspector-footer">
+        ${item.kind==="marketplace" ? `<button class="btn btn-primary" style="flex:1" onclick="openMarketplaceDetailModal('${item.id}')">预览源码证据与安装</button>` : ""}
+        ${item.kind==="operation" ? `<button class="btn btn-primary" style="flex:1" onclick="openOperationDetailModal('${item.id}')">查看完整事件详情</button>` : ""}
+        ${item.status==="pending" ? `<button class="btn btn-primary" style="flex:1" onclick="openAdoptPlan('${item.id}')">生成修复 Plan…</button>` : ""}
+      </div>
+    `;
+  }
+
+  /* ==========================================================================
+     ALL REAL MODALS (Zero dead buttons!)
+     ========================================================================== */
+  function showModal(html, sizeClass = "") {
+    const sheet = document.getElementById("modalSheet");
+    sheet.className = "glass-sheet " + sizeClass;
+    sheet.innerHTML = html;
+    document.getElementById("modalOverlay").classList.add("open");
+  }
+  function closeModal() {
+    document.getElementById("modalOverlay").classList.remove("open");
+    state.activeModal = null;
+  }
+
+  /* 1. Full Skill Detail Modal (Matches screenshot + 100% Liquid Glass + Edit/Fullscreen/Upstream/Delete) */
+  function openSkillDetailModal(skillId, startEditing = false) {
+    const s = state.skills.find(x => x.id === skillId);
+    if (!s) return;
+    state.activeModal = { type: "skillDetail", id: skillId, readingMode: false, editing: startEditing, editBuffer: s.document };
+    renderSkillDetailModal();
+  }
+
+  function renderSkillDetailModal() {
+    const m = state.activeModal;
+    const s = state.skills.find(x => x.id === m.id);
+    if (!s) return closeModal();
+    const sizeCls = m.readingMode ? "fullscreen" : "xl";
+
+    const docPanel = `
+      <div style="display:flex;flex-direction:column;gap:8px;min-width:0;">
+        <div style="display:flex;align-items:center;justify-content:space-between;">
+          <strong class="mono" style="font-size:12px;">SKILL.md ${m.editing ? "（编辑中）" : ""}</strong>
+          <div style="display:flex;gap:6px;">
+            ${s.managementState === "managed" && !m.editing ? `<button class="btn btn-sm" onclick="state.activeModal.editing=true; state.activeModal.editBuffer=state.skills.find(x=>x.id==='${s.id}').document; renderSkillDetailModal();" title="编辑 SKILL.md">✎ 编辑</button>` : ""}
+            ${m.editing ? `<button class="btn btn-sm" onclick="state.activeModal.editing=false; renderSkillDetailModal();">取消</button><button class="btn btn-sm btn-primary" onclick="saveSkillDocument('${s.id}')">保存修改</button>` : ""}
+            <button class="btn btn-sm" onclick="state.activeModal.readingMode=!state.activeModal.readingMode; renderSkillDetailModal();">${m.readingMode ? "退出全屏" : "⤢ 全屏阅读"}</button>
+          </div>
+        </div>
+        ${m.editing
+          ? `<textarea class="code-editor" id="skillDocEditor" oninput="state.activeModal.editBuffer=this.value">${escapeHtml(m.editBuffer)}</textarea>`
+          : `<div class="code-preview" style="max-height:${m.readingMode ? "calc(100vh - 200px)" : "300px"};padding:14px;">${escapeHtml(s.document)}</div>`
+        }
+      </div>
+    `;
+
+    const harnessPanel = `
+      <div style="display:flex;flex-direction:column;gap:8px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;">
+          <strong style="font-size:12.5px;">Harness</strong>
+          <span class="mono" style="color:var(--label-3)">${enabledCount(s.bindings)}/6 已启用</span>
+        </div>
+        <div class="insp-box">
+          ${HARNESSES.map(h => {
+            const on = Boolean(s.bindings[h.id]);
+            const dotCls = on ? "" : h.installed ? "amber" : "gray";
+            return `<div class="kv-row">
+              <div style="display:flex;align-items:center;gap:8px;"><span class="status-dot ${dotCls}"></span><strong>${h.label}</strong></div>
+              ${h.installed
+                ? `<button class="btn btn-sm ${on ? "btn-danger" : ""}" onclick="openBindingPlan('${s.id}','${h.id}','${h.label}')">${on ? "停用" : "启用"}</button>`
+                : `<span style="font-size:11px;color:var(--label-3)">未检测</span>`
+              }
+            </div>`;
+          }).join("")}
+        </div>
+      </div>
+    `;
+
+    const locationsPanel = `
+      <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--separator);">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
+          <strong style="font-size:12.5px;">位置</strong>
+          <span class="mono" style="color:var(--label-3)">${s.managedLocation ? 1 : 0} 个管理位置 · ${s.discoveredLocations.length} 个发现位置</span>
+        </div>
+        <div class="insp-box">
+          ${s.managedLocation ? `<div class="kv-row"><span class="kv-key">管理位置</span><span class="mono" style="flex:1;margin:0 10px;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(s.managedLocation)}</span><button class="btn btn-sm" onclick="copyText('${escapeHtml(s.managedLocation)}')">复制</button></div>` : ""}
+          ${s.discoveredLocations.map(loc => `
+            <div class="kv-row">
+              <span class="kv-key">发现位置</span>
+              <span class="mono" style="flex:1;margin:0 10px;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(loc.path)} (${loc.harnesses.join(", ")})</span>
+              <button class="btn btn-sm" onclick="copyText('${escapeHtml(loc.path)}')">复制</button>
+            </div>
+          `).join("")}
+        </div>
+      </div>
+    `;
+
+    const footerLeft = s.managementState === "managed" ? `
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+        <div>
+          <div style="font-size:12px;font-weight:700;">${s.upstreamState === "tracked" ? "正在跟踪上游" : "已脱离上游"}</div>
+          <div style="font-size:11px;color:var(--label-3);">${s.customizationState === "modified" ? "有本地修改" : "没有本地修改"}</div>
+        </div>
+        ${s.upstreamState === "tracked" ? `
+          ${s.customizationState === "modified" ? `<button class="btn btn-danger" onclick="openSkillUpdateModal('${s.id}','restore_upstream')">恢复上游版本</button>` : ""}
+          <button class="btn" onclick="openSkillUpdateModal('${s.id}','merge')">检查更新</button>
+          <button class="btn" onclick="openSkillUpdateModal('${s.id}','keep_local_detach')">脱离上游</button>
+        ` : `<button class="btn btn-danger" onclick="openSkillUpdateModal('${s.id}','reconnect_upstream')">重新连接上游</button>`}
+      </div>
+    ` : `<div style="font-size:12px;color:var(--label-2);">${s.managementState === "candidate" ? "尚未进入共享库，采纳后支持多工具同步与编辑" : "由所属 Plugin 统一管理，可复制一份独立副本进行编辑"}</div>`;
+
+    const footerRight = `
+      <div style="display:flex;gap:8px;">
+        ${s.managementState === "candidate" ? `<button class="btn btn-primary" onclick="openAdoptPlan('${s.id}')">接管到共享库</button>` : ""}
+        ${s.managementState === "plugin_component" ? `<button class="btn btn-primary" onclick="copyIndependentSkill('${s.id}')">复制为独立 Skill</button>` : ""}
+        ${s.managementState === "managed" ? `<button class="btn btn-danger" onclick="openDeleteSkillModal('${s.id}')">删除 Skill</button>` : ""}
+      </div>
+    `;
+
+    showModal(`
+      <div class="sheet-head">
+        <div style="min-width:0;flex:1;">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <strong style="font-size:18px;">${escapeHtml(s.name)}</strong>
+            ${s.version ? `<span class="mono" style="color:var(--label-3)">v${s.version}</span>` : ""}
+            ${skillBadge(s)}
+          </div>
+          ${m.readingMode ? "" : `
+            <div style="display:flex;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap;">
+              <span class="mono" style="color:var(--label-3)">来源</span>
+              ${s.repositoryUrl ? `<button class="btn btn-sm" onclick="showToast('已打开仓库：${escapeHtml(s.repositoryUrl)}')">${escapeHtml(s.repositoryLabel)} ↗</button>` : ""}
+              ${s.sourceUrl ? `<button class="btn btn-sm" onclick="showToast('已打开源码：${escapeHtml(s.sourceUrl)}')">查看 Skill 源码 ↗</button>` : ""}
+            </div>
+            <p style="font-size:12.5px;color:var(--label-2);margin-top:8px;">${escapeHtml(s.desc)}</p>
+          `}
+        </div>
+        <button class="btn btn-sm" onclick="closeModal()">✕</button>
+      </div>
+      <div class="sheet-body">
+        ${m.readingMode ? docPanel : `<div class="detail-split">${docPanel}${harnessPanel}</div>${locationsPanel}`}
+      </div>
+      ${m.readingMode ? "" : `<div class="sheet-foot">${footerLeft}${footerRight}</div>`}
+    `, sizeCls);
+  }
+
+  function saveSkillDocument(skillId) {
+    const s = state.skills.find(x => x.id === skillId);
+    if (!s) return;
+    s.document = state.activeModal.editBuffer;
+    s.customizationState = "modified";
+    state.activeModal.editing = false;
+    pushOp(`Edit SKILL.md · ${s.name}`, "已保存本地修改并创建自动备份快照。", true);
+    renderSkillDetailModal();
+    renderAll();
+    showToast(`已保存 ${s.name}（已标记为有本地修改）`);
+  }
+
+  function copyIndependentSkill(skillId) {
+    const src = state.skills.find(x => x.id === skillId);
+    if (!src) return;
+    const copyId = "skill-copy-" + Date.now();
+    state.skills.unshift({
+      ...JSON.parse(JSON.stringify(src)),
+      id: copyId,
+      name: src.name + "-local",
+      group: "本地共享库",
+      managementState: "managed",
+      upstreamState: "detached",
+      customizationState: "clean",
+      managedLocation: `~/Library/Application Support/skill-king/shared/skills/${src.name}-local`
+    });
+    pushOp(`Copy Independent · ${src.name}`, "从 Plugin 组件复制出独立可编辑 Skill。", true);
+    closeModal();
+    state.selectedId = copyId;
+    renderAll();
+    showToast(`已创建独立副本 ${src.name}-local`);
+  }
+
+  /* 2. Skill Update / Detach / Restore / Reconnect Modal (SkillUpdateDialog) */
+  function openSkillUpdateModal(skillId, strategy) {
+    const s = state.skills.find(x => x.id === skillId);
+    const meta = {
+      merge: { title: "检查上游更新 · 三方合并审查", badge: s.customizationState==="modified" ? "检测到 1 处冲突" : "可安全快进更新", btn: "应用更新", danger: false },
+      keep_local_detach: { title: "脱离上游跟踪", badge: "保留本地内容", btn: "确认脱离上游", danger: false },
+      restore_upstream: { title: "恢复为上游版本", badge: "破坏性覆盖", btn: "确认恢复上游", danger: true },
+      reconnect_upstream: { title: "重新连接上游仓库", badge: "破坏性重置", btn: "确认重新连接", danger: true }
+    }[strategy];
+
+    showModal(`
+      <div class="sheet-head">
+        <div><strong style="font-size:15px;">${meta.title}</strong><div class="mono" style="color:var(--label-2);margin-top:2px;">${escapeHtml(s.name)} · target rev: e721b9d4c082</div></div>
+        <span class="badge ${meta.danger || s.customizationState==="modified" ? "badge-amber" : "badge-green"}">${meta.badge}</span>
+      </div>
+      <div class="sheet-body">
+        ${meta.danger ? `<div class="callout-banner" style="background:var(--red-bg);border-color:rgba(220,38,38,0.28);"><div class="callout-title" style="color:var(--red);">⚠ 该操作将用上游内容覆盖本地修改（覆盖前会自动创建备份）</div></div>` : ""}
+        ${strategy !== "keep_local_detach" ? `
+          <div class="diff-line"><span class="badge badge-green">MODIFIED</span><div class="diff-path">SKILL.md (+14 lines, -3 lines)</div></div>
+          <div class="diff-line"><span class="badge badge-neutral">ADDED</span><div class="diff-path">references/hig/liquid-glass.md</div></div>
+        ` : `<p style="font-size:12.5px;color:var(--label-2);">脱离后将不再提示该仓库的上游更新，你的本地编辑内容会被完整保留；后续随时可重新连接。</p>`}
+      </div>
+      <div class="sheet-foot" style="justify-content:flex-end;">
+        <button class="btn" onclick="openSkillDetailModal('${s.id}')">返回详情</button>
+        <button class="btn ${meta.danger ? "btn-danger" : "btn-primary"}" onclick="executeSkillStrategy('${s.id}','${strategy}')">${meta.btn}</button>
+      </div>
+    `);
+  }
+
+  function executeSkillStrategy(skillId, strategy) {
+    const s = state.skills.find(x => x.id === skillId);
+    if (strategy === "keep_local_detach") { s.upstreamState = "detached"; showToast(`已脱离上游：${s.name}`); }
+    else if (strategy === "reconnect_upstream") { s.upstreamState = "tracked"; s.customizationState = "clean"; showToast(`已重新连接上游：${s.name}`); }
+    else if (strategy === "restore_upstream") { s.customizationState = "clean"; showToast(`已恢复上游版本：${s.name}`); }
+    else { s.version = "1.4.0"; s.customizationState = "clean"; showToast(`已更新 ${s.name} 至 v1.4.0`); }
+    pushOp(`Skill ${strategy} · ${s.name}`, `已执行 ${strategy} 并记录备份快照。`, true);
+    renderAll();
+    openSkillDetailModal(skillId);
+  }
+
+  /* 3. Skill Delete Confirmation Modal (SkillDeleteDialog) */
+  function openDeleteSkillModal(skillId) {
+    const s = state.skills.find(x => x.id === skillId);
+    showModal(`
+      <div class="sheet-head"><strong style="font-size:15px;color:var(--red);">删除受管 Skill：${escapeHtml(s.name)}</strong></div>
+      <div class="sheet-body">
+        <p style="font-size:13px;color:var(--label-2);line-height:1.6;">将移除共享库存中的 <code class="mono">${escapeHtml(s.name)}</code> 并清理所有受管 Harness 软链。删除前会自动生成备份快照，可在操作日志中回滚恢复。</p>
+      </div>
+      <div class="sheet-foot" style="justify-content:flex-end;">
+        <button class="btn" onclick="openSkillDetailModal('${s.id}')">取消</button>
+        <button class="btn btn-danger" onclick="confirmDeleteSkill('${s.id}')">确认删除</button>
+      </div>
+    `);
+  }
+
+  function confirmDeleteSkill(skillId) {
+    const idx = state.skills.findIndex(x => x.id === skillId);
+    if (idx === -1) return;
+    const [removed] = state.skills.splice(idx, 1);
+    pushOp(`Delete Skill · ${removed.name}`, "已移除共享库副本与关联软链（已备份）。", true);
+    closeModal();
+    state.selectedId = state.skills[0]?.id || null;
+    renderAll();
+    showToast(`已删除 ${removed.name}（可在操作日志回滚）`);
+  }
+
+  /* 4. Import Skill Two-Step Modal (ImportSkillDialog) */
+  function openImportSkillModal(stage = "path", pathVal = "~/.skilldock/skills") {
+    showModal(`
+      <div class="sheet-head">
+        <div><strong style="font-size:15px;">从本地目录导入 Skill</strong><div style="font-size:12px;color:var(--label-2);margin-top:2px;">${stage==="path" ? "输入包含 SKILL.md 的目录路径，先预览再加入待处理" : "在目标目录中发现 2 个可导入候选 Skill"}</div></div>
+        <button class="btn btn-sm" onclick="closeModal()">✕</button>
+      </div>
+      <div class="sheet-body">
+        ${stage === "path" ? `
+          <div class="form-field">
+            <label class="form-label">本地目录路径</label>
+            <input class="form-input mono" id="importPathInput" value="${escapeHtml(pathVal)}" />
+            <span style="font-size:11.5px;color:var(--label-3);">仅做只读扫描，不会修改源目录内容。</span>
+          </div>
+        ` : `
+          <div class="asset-list">
+            <div class="asset-row"><div class="asset-icon mono">SK</div><div class="asset-main"><div class="asset-name">image-to-editable-ppt</div><div class="asset-desc">${escapeHtml(pathVal)}/image-to-editable-ppt</div></div><span class="badge badge-green">可导入</span></div>
+            <div class="asset-row"><div class="asset-icon mono">SK</div><div class="asset-main"><div class="asset-name">grill-me</div><div class="asset-desc">${escapeHtml(pathVal)}/grill-me</div></div><span class="badge badge-green">可导入</span></div>
+          </div>
+        `}
+      </div>
+      <div class="sheet-foot" style="justify-content:flex-end;">
+        ${stage === "path"
+          ? `<button class="btn" onclick="closeModal()">取消</button><button class="btn btn-primary" onclick="openImportSkillModal('preview', document.getElementById('importPathInput').value)">扫描预览</button>`
+          : `<button class="btn" onclick="openImportSkillModal('path','${escapeHtml(pathVal)}')">上一步</button><button class="btn btn-primary" onclick="confirmImportSkills('${escapeHtml(pathVal)}')">加入待处理队列</button>`
+        }
+      </div>
+    `);
+  }
+
+  function confirmImportSkills(pathVal) {
+    ["image-to-editable-ppt", "grill-me"].forEach(name => {
+      if (!state.skills.some(s => s.name === name)) {
+        state.skills.unshift({
+          id: "skill-imp-" + name, kind: "skill", name, version: "", group: "未纳管发现（待确认）",
+          managementState: "candidate", upstreamState: "detached", customizationState: "clean",
+          repositoryLabel: "local://" + pathVal, desc: `从 ${pathVal} 导入的候选 Skill，等待确认接管到共享库存。`,
+          managedLocation: null, discoveredLocations: [{ path: `${pathVal}/${name}`, harnesses: ["codex"] }],
+          scanStatus: "pass", scanModel: "claude-sonnet-4", scanFindings: "待接管前可运行安全扫描。",
+          bindings: { codex: false, claude_code: false, cursor: false, opencode: false, openclaw: false, antigravity: false },
+          document: `---\nname: ${name}\n---\nImported candidate from ${pathVal}/${name}`
+        });
+      }
+    });
+    pushOp("Import Preview · 2 Skills", `从 ${pathVal} 添加 2 个候选 Skill 至待处理列表。`, false);
+    closeModal();
+    state.route = "skills"; state.segment = "candidate";
+    renderAll();
+    showToast("已添加 2 个候选 Skill 至「待处理」");
+  }
+
+  /* 5. Create MCP & Create Slash Command Modals */
+  function openCreateMcpModal() {
+    showModal(`
+      <div class="sheet-head"><strong style="font-size:15px;">新增 MCP 服务器</strong><button class="btn btn-sm" onclick="closeModal()">✕</button></div>
+      <div class="sheet-body">
+        <div class="form-field"><label class="form-label">服务器标识</label><input class="form-input mono" id="newMcpName" placeholder="如：linear-mcp" value="linear-mcp" /></div>
+        <div class="form-field"><label class="form-label">启动命令</label><input class="form-input mono" id="newMcpCmd" value="npx -y @linear/mcp-server" /></div>
+        <div class="form-field"><label class="form-label">敏感环境变量（保存后自动脱敏）</label><input class="form-input mono" id="newMcpEnv" type="password" value="lin_api_secret_token" /></div>
+      </div>
+      <div class="sheet-foot" style="justify-content:flex-end;">
+        <button class="btn" onclick="closeModal()">取消</button>
+        <button class="btn btn-primary" onclick="submitNewMcp()">保存到共享库</button>
+      </div>
+    `);
+  }
+  function submitNewMcp() {
+    const name = document.getElementById("newMcpName").value.trim() || "custom-mcp";
+    const cmd = document.getElementById("newMcpCmd").value.trim();
+    const id = "mcp-" + Date.now();
+    state.mcps.unshift({
+      id, kind: "mcp", name, title: name, transport: "stdio", status: "in_use",
+      desc: `新建受管 MCP 服务器 · ${cmd}（Secret 已脱敏）`, command: cmd,
+      bindings: { codex: true, claude_code: true, cursor: false, opencode: false, openclaw: false, antigravity: false },
+      preview: `{\n  "command": "${cmd}",\n  "env": { "API_KEY": "•••••••• (redacted)" }\n}`
+    });
+    pushOp(`Create MCP · ${name}`, "已写入共享库并自动脱敏环境变量。", true);
+    closeModal(); state.selectedId = id; renderAll(); showToast(`已新增 MCP：${name}`);
+  }
+
+  function openCreateCommandModal() {
+    showModal(`
+      <div class="sheet-head"><strong style="font-size:15px;">新建斜杠命令</strong><button class="btn btn-sm" onclick="closeModal()">✕</button></div>
+      <div class="sheet-body">
+        <div class="form-field"><label class="form-label">命令名</label><input class="form-input mono" id="newCmdName" value="/security-audit" /></div>
+        <div class="form-field"><label class="form-label">简短说明</label><input class="form-input" id="newCmdDesc" value="审查当前分支改动是否存在权限绕过与密钥泄露" /></div>
+        <div class="form-field"><label class="form-label">Markdown 模板</label><textarea class="form-textarea" id="newCmdBody"># /security-audit\nReview git diff for auth bypasses, SQLi, and secret exposure.</textarea></div>
+      </div>
+      <div class="sheet-foot" style="justify-content:flex-end;">
+        <button class="btn" onclick="closeModal()">取消</button>
+        <button class="btn btn-primary" onclick="submitNewCommand()">创建并同步</button>
+      </div>
+    `);
+  }
+  function submitNewCommand() {
+    const name = document.getElementById("newCmdName").value.trim() || "/custom";
+    const desc = document.getElementById("newCmdDesc").value.trim();
+    const body = document.getElementById("newCmdBody").value;
+    const id = "cmd-" + Date.now();
+    state.commands.unshift({
+      id, kind: "command", name, title: name, status: "in_use", desc,
+      bindings: { codex: true, claude_code: true, cursor: true, opencode: false, openclaw: false, antigravity: false },
+      preview: body
+    });
+    pushOp(`Create Command · ${name}`, "已保存至共享斜杠命令库。", true);
+    closeModal(); state.selectedId = id; renderAll(); showToast(`已创建斜杠命令：${name}`);
+  }
+
+  /* 6. Plugin Full Detail Modal (Registration Chain + 3 Tabs + Enable/Disable/Update/Uninstall) */
+  function openPluginDetailModal(pluginId, tab = "overview") {
+    const p = state.plugins.find(x => x.id === pluginId);
+    if (!p) return;
+    const tabContent = tab === "overview" ? `
+      <div class="insp-box">
+        <div class="kv-row"><span class="kv-key">Selector</span><span class="kv-val mono">${escapeHtml(p.selector)}</span></div>
+        <div class="kv-row"><span class="kv-key">版本</span><span class="kv-val mono">v${p.installedVersion} → 最新 v${p.availableVersion}</span></div>
+        <div class="kv-row"><span class="kv-key">Checksum</span><span class="kv-val mono">${p.contentHash}</span></div>
+      </div>
+      ${p.diagnostics.length ? `<div class="callout-banner" style="margin-top:12px;"><div><div class="callout-title">${p.diagnostics[0].message}</div><div class="callout-desc">${p.diagnostics[0].detail}</div></div></div>` : ""}
+    ` : tab === "components" ? `
+      <div class="asset-list">${p.components.map(c => `<div class="asset-row"><span class="badge badge-neutral">${c.type.toUpperCase()}</span><strong style="min-width:160px">${c.name}</strong><span class="mono" style="color:var(--label-2)">${c.relativePath}</span></div>`).join("")}</div>
+    ` : `
+      <div class="asset-list">${p.ops.length ? p.ops.map(o => `<div class="insp-box"><div style="display:flex;justify-content:space-between;"><strong>${o.kind}</strong><span class="badge badge-green">${o.status}</span></div><div class="mono" style="color:var(--label-3);margin-top:4px;">${o.startedAt}</div></div>`).join("") : `<div class="insp-box" style="color:var(--label-2)">暂无操作历史</div>`}</div>
+    `;
+
+    showModal(`
+      <div class="sheet-head">
+        <div>
+          <strong style="font-size:17px;">${escapeHtml(p.name)}</strong>
+          <div style="display:flex;gap:6px;margin-top:6px;">
+            <span class="badge badge-green">已安装</span>
+            <span class="badge ${p.enabledState==="enabled"?"badge-green":"badge-amber"}">${p.enabledState==="enabled"?"已启用":"已停用"}</span>
+            <span class="badge badge-neutral">${p.marketplaceName}</span>
+          </div>
+        </div>
+        <div style="display:flex;gap:6px;">
+          <button class="btn btn-sm" onclick="runPluginAction('${p.id}','toggle')">${p.enabledState==="enabled"?"停用":"启用"}</button>
+          ${p.updateState==="update_available" ? `<button class="btn btn-sm btn-primary" onclick="runPluginAction('${p.id}','update')">更新至 v${p.availableVersion}</button>` : ""}
+          <button class="btn btn-sm btn-danger" onclick="runPluginAction('${p.id}','uninstall')">卸载</button>
+          <button class="btn btn-sm" onclick="closeModal()">✕</button>
+        </div>
+      </div>
+      <div class="sheet-body">
+        <div class="insp-section-title">注册链（Registration Chain）</div>
+        <div class="reg-chain" style="margin-bottom:14px;">
+          ${p.chain.map((n, i) => `${i > 0 ? `<span style="color:var(--label-3)">→</span>` : ""}<div class="reg-node"><div style="font-size:10.5px;color:var(--label-3)">${n.step}</div><div class="mono" style="font-weight:600">${escapeHtml(n.val)}</div></div>`).join("")}
+        </div>
+        <div class="filter-bar">
+          ${[["overview","概览"],["components",`组件 (${p.components.length})`],["operations","操作历史"]].map(([id, lbl]) => `
+            <button class="chip-btn ${tab===id?"active":""}" onclick="openPluginDetailModal('${p.id}','${id}')">${lbl}</button>
+          `).join("")}
+        </div>
+        ${tabContent}
+      </div>
+    `, "xl");
+  }
+
+  function runPluginAction(pluginId, action) {
+    const idx = state.plugins.findIndex(x => x.id === pluginId);
+    const p = state.plugins[idx];
+    if (!p) return;
+    if (action === "toggle") {
+      p.enabledState = p.enabledState === "enabled" ? "disabled" : "enabled";
+      pushOp(`Plugin ${p.enabledState} · ${p.name}`, "已更新宿主插件启停状态。", true);
+      openPluginDetailModal(pluginId);
+    } else if (action === "update") {
+      p.installedVersion = p.availableVersion;
+      p.updateState = "up_to_date";
+      p.diagnostics = [];
+      pushOp(`Plugin Update · ${p.name}`, `已更新至 v${p.installedVersion}。`, true);
+      openPluginDetailModal(pluginId);
+    } else if (action === "uninstall") {
+      state.plugins.splice(idx, 1);
+      pushOp(`Plugin Uninstall · ${p.name}`, "已卸载插件并备份宿主配置。", true);
+      closeModal();
+    }
+    renderAll();
+    showToast(`Plugin 操作已完成：${p.name}`);
+  }
+
+  /* 7. AI Tool Manage Modal & Real-time Stdout Stream Modal (ToolManageDialog + ToolOperationDialog) */
+  function openToolManageModal(toolId) {
+    const t = state.tools.find(x => x.id === toolId);
+    if (!t) return;
+    showModal(`
+      <div class="sheet-head"><div><strong style="font-size:16px;">${escapeHtml(t.name)}</strong><div style="font-size:12px;color:var(--label-2);">客户端环境与资产接入管理</div></div><button class="btn btn-sm" onclick="closeModal()">✕</button></div>
+      <div class="sheet-body">
+        <div class="insp-box" style="margin-bottom:12px;">
+          <div class="kv-row"><span class="kv-key">当前版本</span><span class="kv-val mono">v${t.currentVersion}</span></div>
+          <div class="kv-row"><span class="kv-key">最新版本</span><span class="kv-val mono">v${t.latestVersion}</span></div>
+          <div class="kv-row"><span class="kv-key">安装渠道 / 作用域</span><span class="kv-val">${t.installChannel} · ${t.installScope}</span></div>
+          <div class="kv-row"><span class="kv-key">可执行路径</span><span class="kv-val mono">${escapeHtml(t.executablePath)}</span></div>
+          <div class="kv-row"><span class="kv-key">最近检测时间</span><span class="kv-val mono">${t.detectedAt}</span></div>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">
+          <span class="badge badge-neutral">Skill ${t.assetCounts.skills}</span>
+          <span class="badge badge-neutral">MCP ${t.assetCounts.mcpServers}</span>
+          <span class="badge badge-neutral">Slash ${t.assetCounts.slashCommands}</span>
+          <span class="badge badge-neutral">Plugin ${t.assetCounts.plugins}</span>
+        </div>
+        ${t.diagnostics.map(d => `<div class="callout-banner"><div class="callout-title">${d.message}</div></div>`).join("")}
+      </div>
+      <div class="sheet-foot">
+        <button class="btn" onclick="showToast('已打开官方文档：${escapeHtml(t.officialDocs)}')">官方文档 ↗</button>
+        <div style="display:flex;gap:8px;">
+          ${t.managementMode === "full" ? `<button class="btn" onclick="openToolStreamModal('${t.id}','repair')">修复环境</button><button class="btn btn-primary" onclick="openToolStreamModal('${t.id}','update')">一键更新</button><button class="btn btn-danger" onclick="openToolStreamModal('${t.id}','uninstall')">卸载…</button>` : `<button class="btn btn-primary" onclick="closeModal()">关闭</button>`}
+        </div>
+      </div>
+    `);
+  }
+
+  function openToolStreamModal(toolId, action) {
+    const t = state.tools.find(x => x.id === toolId);
+    const labelMap = { update: "更新", repair: "修复", uninstall: "卸载", doctor: "环境诊断" };
+    const title = t ? `${labelMap[action]} ${t.name}` : "Skill King 环境诊断（doctor）";
+    showModal(`
+      <div class="sheet-head"><div><strong style="font-size:15px;">${title}</strong><div style="font-size:11.5px;color:var(--label-2);">实时 stdout/stderr 仅在当前执行窗口临时展示，关闭后自动销毁</div></div><span class="badge badge-green" id="streamBadge">执行中…</span></div>
+      <div class="sheet-body" style="padding:12px;">
+        <div id="toolStreamBox" style="background:#0c1017;color:#cbd5e1;font-family:var(--font-mono);font-size:11.5px;line-height:1.7;padding:12px;border-radius:10px;min-height:190px;white-space:pre-wrap;"></div>
+      </div>
+      <div class="sheet-foot" style="justify-content:flex-end;">
+        <button class="btn btn-primary" onclick="closeModal()">关闭窗口</button>
+      </div>
+    `);
+    const lines = [
+      `$ skill-king tool ${action} ${t ? t.id : "--all"}`,
+      `[1/3] Checking permissions & Homebrew/local channel... OK`,
+      `[2/3] Verifying binary signature and target version... OK`,
+      `[3/3] Re-probing harness asset directories... Done (0 errors)`
+    ];
+    let i = 0;
+    const box = document.getElementById("toolStreamBox");
+    const timer = setInterval(() => {
+      if (!document.getElementById("toolStreamBox")) return clearInterval(timer);
+      box.textContent += (i > 0 ? "\n" : "") + lines[i++];
+      if (i >= lines.length) {
+        clearInterval(timer);
+        if (t && action === "update") { t.currentVersion = t.latestVersion; t.diagnostics = []; }
+        document.getElementById("streamBadge").textContent = "执行完成";
+        pushOp(`Tool ${action} · ${t ? t.name : "Doctor"}`, "实时命令执行完成，退出码 0。", false);
+        renderAll();
+      }
+    }, 240);
+  }
+
+  /* 8. Marketplace Detail Modal (Immutable Evidence + Install or Open Local) */
+  function openMarketplaceDetailModal(mktId) {
+    const m = state.marketplace.find(x => x.id === mktId);
+    if (!m) return;
+    showModal(`
+      <div class="sheet-head">
+        <div><strong style="font-size:17px;">${escapeHtml(m.title)}</strong><div style="font-size:12px;color:var(--label-2);margin-top:2px;">${escapeHtml(m.desc)}</div></div>
+        <button class="btn btn-sm" onclick="closeModal()">✕</button>
+      </div>
+      <div class="sheet-body">
+        <div class="detail-split">
+          <div>
+            <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;"><strong>SKILL.md / 源码文档</strong><span class="badge badge-green">来源已验证</span></div>
+            <div class="code-preview" style="max-height:320px;">${escapeHtml(m.document)}</div>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:12px;">
+            <div>
+              <div class="insp-section-title">不可变源码证据</div>
+              <div class="insp-box">
+                <div class="kv-row"><span class="kv-key">Repository</span><span class="kv-val mono">${m.repository}</span></div>
+                <div class="kv-row"><span class="kv-key">Path</span><span class="kv-val mono">${m.sourcePath}</span></div>
+                <div class="kv-row"><span class="kv-key">Revision</span><span class="kv-val mono">${m.revision}</span></div>
+                <div class="kv-row"><span class="kv-key">ContentHash</span><span class="kv-val mono">${m.contentHash}</span></div>
+                <div class="kv-row"><span class="kv-key">文件 / 体积</span><span class="kv-val mono">${m.files.length} 个 · ${m.totalBytes} B</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="sheet-foot" style="justify-content:flex-end;">
+        <button class="btn" onclick="closeModal()">关闭</button>
+        ${m.installationStatus === "installed"
+          ? `<button class="btn btn-primary" onclick="closeModal(); openLocalFromMarketplace('${m.localSkillId}')">在本地打开</button>`
+          : m.installationStatus === "installable"
+            ? `<button class="btn btn-primary" onclick="openMarketplaceInstallPlan('${m.id}')">生成安装 Plan…</button>`
+            : `<span class="badge badge-neutral">CLI 仅支持渠道预览</span>`
+        }
+      </div>
+    `, "xl");
+  }
+
+  function openLocalFromMarketplace(localId) {
+    state.route = "skills"; state.segment = "all"; state.selectedId = localId;
+    renderAll();
+    openSkillDetailModal(localId);
+  }
+
+  /* 9b. Global Rules Interactive Modals (Reverse Adopt, File Diff, Sync All, Editor) & MCP Fix Diff */
+  function toggleRuleTarget(ruleId, hid) {
+    const r = state.rules.find(x => x.id === ruleId);
+    if (!r) return;
+    r.targets[hid] = !r.targets[hid];
+    const t = state.ruleTargets.find(x => x.id === hid);
+    if (t) { t.status = "drift"; t.note = "目标规则已变更，等待同步"; }
+    renderAll();
+    showToast(`已${r.targets[hid] ? "启用" : "取消"} ${hid} 的「${r.title}」分发`);
+  }
+
+  let activeMergeBlockId = null;
+
+  function ensureMergeLines(b) {
+    if (!b.localLines) {
+      b.localLines = (b.localText || "").split("\n").filter(Boolean).map((text, i) => ({
+        id: "L" + i, text, picked: b.status !== "conflict" && b.choice !== "ignore"
+      }));
+    }
+    if (!b.baseLines) {
+      b.baseLines = (b.baseText || "").split("\n").filter(Boolean).map((text, i) => ({
+        id: "R" + i, text, picked: b.status === "conflict" ? b.choice !== "base" : false
+      }));
+    }
+    if (b.mergedText === undefined) {
+      recomputeMergedText(b);
+    }
+  }
+
+  function recomputeMergedText(b) {
+    const pickedLeft = (b.localLines || []).filter(l => l.picked).map(l => l.text);
+    const pickedRight = (b.baseLines || []).filter(l => l.picked).map(l => l.text);
+    const combined = [...pickedLeft, ...pickedRight];
+    b.mergedText = combined.join("\n");
+  }
+
+  function toggleMergeLine(targetId, blockId, side, idx) {
+    const t = state.ruleTargets.find(x => x.id === targetId);
+    const b = t?.discoveredBlocks?.find(x => x.id === blockId);
+    if (!b) return;
+    ensureMergeLines(b);
+    const arr = side === "left" ? b.localLines : b.baseLines;
+    if (arr[idx]) arr[idx].picked = !arr[idx].picked;
+    if (b.choice === "ignore") b.choice = "base";
+    recomputeMergedText(b);
+    openRuleAdoptModal(targetId, blockId);
+  }
+
+  function mergePickAll(targetId, blockId, mode) {
+    const t = state.ruleTargets.find(x => x.id === targetId);
+    const b = t?.discoveredBlocks?.find(x => x.id === blockId);
+    if (!b) return;
+    ensureMergeLines(b);
+    if (mode === "left") {
+      b.localLines.forEach(l => l.picked = true);
+      b.baseLines.forEach(l => l.picked = false);
+      b.choice = "base";
+    } else if (mode === "right") {
+      b.localLines.forEach(l => l.picked = false);
+      b.baseLines.forEach(l => l.picked = true);
+      b.choice = "use_base";
+    } else if (mode === "both") {
+      b.localLines.forEach(l => l.picked = true);
+      b.baseLines.forEach(l => l.picked = true);
+      b.choice = "base";
+    }
+    recomputeMergedText(b);
+    openRuleAdoptModal(targetId, blockId);
+  }
+
+  function setAdoptChoice(targetId, blockId, choice) {
+    const t = state.ruleTargets.find(x => x.id === targetId);
+    const b = t?.discoveredBlocks?.find(x => x.id === blockId);
+    if (!b) return;
+    ensureMergeLines(b);
+    b.choice = choice;
+    if (choice === "use_base") {
+      b.localLines.forEach(l => l.picked = false);
+      b.baseLines.forEach(l => l.picked = true);
+      recomputeMergedText(b);
+    } else if (choice === "base" || choice === "harness") {
+      if (!b.localLines.some(l => l.picked) && !b.baseLines.some(l => l.picked)) {
+        b.localLines.forEach(l => l.picked = true);
+        recomputeMergedText(b);
+      }
+    } else if (choice === "ignore") {
+      b.localLines.forEach(l => l.picked = false);
+      b.baseLines.forEach(l => l.picked = false);
+      b.mergedText = "";
+    }
+    openRuleAdoptModal(targetId, blockId);
+  }
+
+  function updateMergedTextarea(targetId, blockId, val) {
+    const t = state.ruleTargets.find(x => x.id === targetId);
+    const b = t?.discoveredBlocks?.find(x => x.id === blockId);
+    if (b) b.mergedText = val;
+  }
+
+  function openRuleAdoptModal(targetId, focusBlockId = null) {
+    const t = state.ruleTargets.find(x => x.id === targetId);
+    if (!t) return;
+    const blocks = t.discoveredBlocks || [];
+    blocks.forEach(ensureMergeLines);
+    const active = blocks.find(b => b.id === (focusBlockId || activeMergeBlockId))
+      || blocks.find(b => b.status === "conflict")
+      || blocks[0];
+    if (!active) return;
+    activeMergeBlockId = active.id;
+
+    const statusBadge = active.status === "conflict"
+      ? `<span class="badge badge-amber">⚠ 与通用基线冲突</span>`
+      : (active.status === "synced" ? `<span class="badge badge-green">已与基线一致</span>` : `<span class="badge badge-purple">仅本地存在</span>`);
+
+    const choices = active.status === "conflict"
+      ? [["use_base","以通用基线为准"],["base","合并结果写入通用基线"],["harness",`仅存为 ${t.label} 专属`],["ignore","保留本地不管"]]
+      : [["base","收录到通用基线"],["harness",`收录为 ${t.label} 专属`],["ignore","保留本地不管"]];
+
+    const resultLinesCount = active.mergedText ? active.mergedText.split("\n").filter(Boolean).length : 0;
+
+    showModal(`
+      <div class="sheet-head">
+        <div>
+          <strong style="font-size:15px;">三栏对比与反向收编（WebStorm Merge 风格）· ${escapeHtml(t.label)}</strong>
+          <div class="mono" style="color:var(--label-3);margin-top:2px;">${escapeHtml(t.path)} · 逐行点 » / « 挑选要保留的行，中间实时预览最终留存内容</div>
+        </div>
+        ${statusBadge}
+      </div>
+
+      <div class="merge-block-tabs">
+        ${blocks.map(b => {
+          const dot = b.status === "conflict" ? "⚠" : (b.choice === "ignore" ? "○" : "✓");
+          return `<button class="merge-tab ${b.id===active.id?"active":""}" onclick="openRuleAdoptModal('${t.id}','${b.id}')">
+            <span>${dot}</span><span>${escapeHtml(b.title)}</span>
+          </button>`;
+        }).join("")}
+      </div>
+
+      <div class="merge-toolbar">
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+          <span style="font-size:11.5px;color:var(--label-3);margin-right:2px;">本段一键去向：</span>
+          ${choices.map(([val, lbl]) => `<button class="adopt-choice ${active.choice===val?"active":""}" onclick="setAdoptChoice('${t.id}','${active.id}','${val}')">${lbl}</button>`).join("")}
+        </div>
+        <div style="display:flex;align-items:center;gap:6px;">
+          <button class="btn" style="height:26px;font-size:11.5px;" onclick="mergePickAll('${t.id}','${active.id}','left')">全选左侧本地 »</button>
+          <button class="btn" style="height:26px;font-size:11.5px;" onclick="mergePickAll('${t.id}','${active.id}','both')">两边合并保留</button>
+          ${active.baseLines.length ? `<button class="btn" style="height:26px;font-size:11.5px;" onclick="mergePickAll('${t.id}','${active.id}','right')">« 全选右侧基线</button>` : ""}
+        </div>
+      </div>
+
+      <div class="merge-grid">
+        <!-- Left Pane: Local File -->
+        <div class="merge-pane">
+          <div class="merge-pane-head">
+            <span>本地文件（${escapeHtml(t.path)}）</span>
+            <span class="mono" style="color:var(--label-3);">${active.localLines.length} 行</span>
+          </div>
+          <div class="merge-pane-body">
+            ${active.localLines.length ? active.localLines.map((line, i) => `
+              <div class="merge-line ${line.picked ? "picked" : (active.status==="conflict" ? "conflict-src" : "skipped")}">
+                <span class="merge-ln">${i + 1}</span>
+                <span style="flex:1;word-break:break-word;">${escapeHtml(line.text)}</span>
+                <button class="merge-gutter-btn ${line.picked?"on":""}" title="${line.picked?"取消采纳此行":"采纳此行到中间结果"}" onclick="toggleMergeLine('${t.id}','${active.id}','left',${i})">${line.picked ? "✓" : "»"}</button>
+              </div>
+            `).join("") : `<div style="padding:20px;color:var(--label-3);text-align:center;">本地无内容</div>`}
+          </div>
+        </div>
+
+        <!-- Middle Pane: Final Result -->
+        <div class="merge-pane">
+          <div class="merge-pane-head" style="background:rgba(34,197,94,0.08);">
+            <span style="color:var(--label);">最终留存结果（实时合成 · 可直接微调）</span>
+            <span class="badge ${active.choice==="ignore"?"badge-neutral":"badge-green"}">${active.choice==="ignore"?"保留本地不管":`${resultLinesCount} 行留存`}</span>
+          </div>
+          <div class="merge-pane-body">
+            ${active.choice === "ignore"
+              ? `<div style="padding:28px 16px;text-align:center;color:var(--label-2);font-family:inherit;font-size:12.5px;">已选择「保留本地不管」<br/><span style="color:var(--label-3);font-size:11.5px;">该区块将留在 SKILL_KING_MANAGED 之外，同步时原封不动保留。</span></div>`
+              : `<textarea class="merge-result-editor" oninput="updateMergedTextarea('${t.id}','${active.id}',this.value)" placeholder="点击左右两侧的 » / « 采纳行，或直接在此编辑最终保留的规则…">${escapeHtml(active.mergedText)}</textarea>`
+            }
+          </div>
+        </div>
+
+        <!-- Right Pane: Current Baseline -->
+        <div class="merge-pane">
+          <div class="merge-pane-head">
+            <span>当前通用基线（skill-king 真源）</span>
+            <span class="mono" style="color:var(--label-3);">${active.baseLines.length} 行</span>
+          </div>
+          <div class="merge-pane-body">
+            ${active.baseLines.length ? active.baseLines.map((line, i) => `
+              <div class="merge-line ${line.picked ? "picked" : (active.status==="conflict" ? "conflict-src" : "skipped")}">
+                <button class="merge-gutter-btn ${line.picked?"on":""}" title="${line.picked?"取消采纳此行":"采纳此行到中间结果"}" onclick="toggleMergeLine('${t.id}','${active.id}','right',${i})">${line.picked ? "✓" : "«"}</button>
+                <span class="merge-ln">${i + 1}</span>
+                <span style="flex:1;word-break:break-word;">${escapeHtml(line.text)}</span>
+              </div>
+            `).join("") : `<div style="padding:20px;color:var(--label-3);text-align:center;">通用基线中尚无此规则段<br/><span style="font-size:11px;">可在左侧点击 » 逐行收录</span></div>`}
+          </div>
+        </div>
+      </div>
+
+      <div class="sheet-foot" style="justify-content:space-between;">
+        <span style="font-size:11.5px;color:var(--label-3);">左侧点 <code>»</code> / 右侧点 <code>«</code> 逐行筛选 · 中间栏即最终落盘内容</span>
+        <div style="display:flex;gap:8px;">
+          <button class="btn" onclick="closeModal()">取消</button>
+          <button class="btn btn-primary" onclick="applyRuleAdopt('${t.id}')">确认收编并预览同步 Diff →</button>
+        </div>
+      </div>
+    `, "wide-merge");
+  }
+
+  function applyRuleAdopt(targetId) {
+    const t = state.ruleTargets.find(x => x.id === targetId);
+    if (!t) return;
+    let added = 0;
+    for (const b of (t.discoveredBlocks || [])) {
+      ensureMergeLines(b);
+      const finalBody = (b.mergedText || "").trim() || b.localText;
+      if (b.status === "local_only" && (b.choice === "base" || b.choice === "harness")) {
+        const cleanTitle = b.title.replace(/^#+\s*/, "");
+        const exists = state.rules.some(r => r.title === cleanTitle);
+        if (!exists) {
+          state.rules.push({
+            id: "rule-" + Date.now() + "-" + Math.floor(Math.random()*999),
+            scope: b.choice === "base" ? "base" : "harness",
+            harness: b.choice === "harness" ? t.label : undefined,
+            title: cleanTitle,
+            summary: `从 ${t.path} 三栏合并收编`,
+            conflict: null,
+            targets: b.choice === "base"
+              ? { codex: true, antigravity: true, claude: true, cursor: true, opencode: true }
+              : { [t.id]: true },
+            body: finalBody
+          });
+          added++;
+        }
+      }
+      if (b.status === "conflict") {
+        const defRule = state.rules.find(r => r.id === "rule-defensive");
+        if (defRule) {
+          if (b.choice !== "ignore" && finalBody) defRule.body = finalBody;
+          defRule.conflict = null;
+        }
+      }
+    }
+    t.note = `已完成三栏合并收编（新增 ${added} 条规则），等待正向同步写入`;
+    renderAll();
+    openRuleDiffModal(targetId);
+  }
+
+  function openRuleDiffModal(targetId) {
+    const t = state.ruleTargets.find(x => x.id === targetId);
+    if (!t) return;
+    const activeRules = state.rules.filter(r => r.targets && r.targets[t.id]);
+    showModal(`
+      <div class="sheet-head">
+        <div>
+          <strong style="font-size:15px;">文件写入 Diff 预览 · ${escapeHtml(t.label)}</strong>
+          <div class="mono" style="color:var(--label-3);margin-top:2px;">${escapeHtml(t.path)} · 写入前自动备份至 backups/rules-${t.id}.bak</div>
+        </div>
+        <span class="badge ${t.status==="synced"?"badge-green":"badge-amber"}">${t.status==="synced"?"已同步":(t.status==="missing"?"将新建文件":"待同步")}</span>
+      </div>
+      <div class="sheet-body" style="max-height:62vh;overflow-y:auto;">
+        <div class="code-diff">
+          <div class="code-diff-head"><span>${escapeHtml(t.path)}</span><span>托管区块：${activeRules.length} 条规则</span></div>
+          <div class="code-diff-row meta"><span class="code-diff-sign">@</span><span>@@ SKILL_KING_MANAGED 区块（由通用基线 + ${escapeHtml(t.label)} 专属编译） @@</span></div>
+          <div class="code-diff-row add"><span class="code-diff-sign">+</span><span>&lt;!-- SKILL_KING_MANAGED_START --&gt;</span></div>
+          ${t.id === "codex" && t.status !== "synced" ? `
+            <div class="code-diff-row del"><span class="code-diff-sign">-</span><span>## 防御性编程约束（旧版：Bug 修复 &lt;= +5 行）</span></div>
+          ` : ""}
+          ${activeRules.map(r => `
+            <div class="code-diff-row add"><span class="code-diff-sign">+</span><span>## ${escapeHtml(r.title)}</span></div>
+            <div class="code-diff-row add"><span class="code-diff-sign">+</span><span>${escapeHtml(r.body)}</span></div>
+          `).join("")}
+          <div class="code-diff-row add"><span class="code-diff-sign">+</span><span>&lt;!-- SKILL_KING_MANAGED_END --&gt;</span></div>
+          <div class="code-diff-row meta"><span class="code-diff-sign">@</span><span>@@ 区块外原有内容（原封不动保留） @@</span></div>
+          <div class="code-diff-row ctx"><span class="code-diff-sign"> </span><span>&lt;!-- CODEGRAPH_START --&gt;</span></div>
+          <div class="code-diff-row ctx"><span class="code-diff-sign"> </span><span>## CodeGraph ...（未改动）</span></div>
+          <div class="code-diff-row ctx"><span class="code-diff-sign"> </span><span>&lt;!-- CODEGRAPH_END --&gt;</span></div>
+        </div>
+      </div>
+      <div class="sheet-foot" style="justify-content:flex-end;">
+        <button class="btn" onclick="closeModal()">关闭</button>
+        <button class="btn btn-primary" onclick="syncSingleRuleTarget('${t.id}')">备份并同步此文件</button>
+      </div>
+    `);
+  }
+
+  function syncSingleRuleTarget(targetId) {
+    const t = state.ruleTargets.find(x => x.id === targetId);
+    if (t) {
+      t.status = "synced";
+      t.note = "已与通用基线同步（区块外内容已保留）";
+      if (t.id === "codex") {
+        const defRule = state.rules.find(r => r.id === "rule-defensive");
+        if (defRule) defRule.conflict = null;
+      }
+    }
+    pushOp(`Rule Sync · ${t?.label || targetId}`, `已备份并同步托管规则区块至 ${t?.path}`, true);
+    closeModal();
+    renderAll();
+    showToast(`已完成 ${t?.label} 规则同步（已自动备份）`);
+  }
+
+  function openRuleSyncAllModal() {
+    const dirty = state.ruleTargets.filter(t => t.status !== "synced");
+    showModal(`
+      <div class="sheet-head">
+        <div>
+          <strong style="font-size:15px;">全端规则同步 Plan（正向覆盖托管区）</strong>
+          <div class="mono" style="color:var(--label-3);margin-top:2px;">将更新 ${dirty.length} 个客户端文件 · 自动创建完整备份快照</div>
+        </div>
+        <span class="badge badge-green">可安全应用</span>
+      </div>
+      <div class="sheet-body" style="max-height:60vh;overflow-y:auto;">
+        ${dirty.length === 0 ? `<div style="padding:20px;text-align:center;color:var(--label-2);">所有客户端均已与通用基线同步，无需写入。</div>` : dirty.map(t => `
+          <div class="diff-line">
+            <div style="display:flex;align-items:center;justify-content:space-between;">
+              <strong>${escapeHtml(t.label)}</strong>
+              <span class="badge ${t.status==="missing"?"badge-green":"badge-amber"}">${t.status==="missing"?"CREATE FILE":"UPDATE MANAGED BLOCK"}</span>
+            </div>
+            <div class="diff-path">${escapeHtml(t.path)}</div>
+            <div style="font-size:11.5px;color:var(--label-2);margin-top:4px;">写入 ${state.rules.filter(r => r.targets && r.targets[t.id]).length} 条托管规则 · 保留区块外原有内容</div>
+          </div>
+        `).join("")}
+        <div class="diff-line"><span class="badge badge-neutral">AUTO BACKUP</span><div class="diff-path">backups/bk-rules-20261215.tar.gz</div></div>
+      </div>
+      <div class="sheet-foot" style="justify-content:flex-end;">
+        <button class="btn" onclick="closeModal()">取消</button>
+        ${dirty.length > 0 ? `<button class="btn btn-primary" onclick="applyRuleSyncAll()">备份并同步全部 (${dirty.length})</button>` : ""}
+      </div>
+    `);
+  }
+
+  function applyRuleSyncAll() {
+    state.ruleTargets.forEach(t => { t.status = "synced"; t.note = "已与通用基线同步（区块外内容已保留）"; });
+    state.rules.forEach(r => { r.conflict = null; });
+    pushOp("Rule Sync All", "已将通用基线与工具专属规则同步至 5 个 AI 客户端", true);
+    closeModal();
+    renderAll();
+    showToast("已备份并同步全部客户端全局规则");
+  }
+
+  function openRuleEditorModal(ruleId) {
+    const r = ruleId ? state.rules.find(x => x.id === ruleId) : null;
+    showModal(`
+      <div class="sheet-head">
+        <div><strong style="font-size:15px;">${r ? "编辑规则块" : "新建规则块"}</strong></div>
+        <span class="badge badge-neutral">${r ? (r.scope==="base"?"通用基线":"工具专属") : "新增"}</span>
+      </div>
+      <div class="sheet-body">
+        <div style="margin-bottom:10px;"><label style="font-size:12px;color:var(--label-2);display:block;margin-bottom:4px;">规则标题</label>
+          <input id="ruleTitleInput" class="inline-search" style="width:100%;" value="${escapeHtml(r?.title || "")}" placeholder="例如：测试与验证规范" />
+        </div>
+        <div><label style="font-size:12px;color:var(--label-2);display:block;margin-bottom:4px;">规则正文（Markdown）</label>
+          <textarea id="ruleBodyInput" style="width:100%;min-height:140px;padding:10px;border-radius:8px;border:1px solid var(--separator-strong);background:var(--content-subtle);color:var(--label);font-family:var(--font-mono);font-size:12px;">${escapeHtml(r?.body || "")}</textarea>
+        </div>
+      </div>
+      <div class="sheet-foot" style="justify-content:flex-end;">
+        <button class="btn" onclick="closeModal()">取消</button>
+        <button class="btn btn-primary" onclick="saveRuleEditor('${ruleId || ""}')">保存规则块</button>
+      </div>
+    `);
+  }
+
+  function saveRuleEditor(ruleId) {
+    const title = document.getElementById("ruleTitleInput").value.trim() || "未命名规则";
+    const body = document.getElementById("ruleBodyInput").value.trim();
+    if (ruleId) {
+      const r = state.rules.find(x => x.id === ruleId);
+      if (r) { r.title = title; r.body = body; r.summary = body.slice(0, 48); }
+    } else {
+      state.rules.push({
+        id: "rule-" + Date.now(), scope: "base", title, summary: body.slice(0, 48) || "自定义规则块",
+        conflict: null, targets: { codex: true, antigravity: true, claude: true, cursor: true, opencode: true }, body
+      });
+    }
+    state.ruleTargets.forEach(t => { if (t.status === "synced") { t.status = "drift"; t.note = "基线已更新，等待同步"; } });
+    closeModal(); renderAll(); showToast(`已保存规则块「${title}」`);
+  }
+
+  function openMcpFixModal(mcpId) {
+    const m = state.mcps.find(x => x.id === mcpId);
+    if (!m) return;
+    const isIssue = m.status === "pending";
+    showModal(`
+      <div class="sheet-head">
+        <div>
+          <strong style="font-size:15px;">${isIssue ? "MCP 路径/漂移修复 Diff" : "MCP 配置详情"} · ${escapeHtml(m.name)}</strong>
+          <div class="mono" style="color:var(--label-3);margin-top:2px;">transport: ${escapeHtml(m.transport)} · 敏感环境变量已脱敏</div>
+        </div>
+        <span class="badge ${isIssue?"badge-amber":"badge-green"}">${isIssue?"待修复":"健康"}</span>
+      </div>
+      <div class="sheet-body">
+        <div class="code-diff">
+          <div class="code-diff-head"><span>~/.gemini/config/mcp_config.json（自动修复失效路径）</span><span>JSON Diff</span></div>
+          <div class="code-diff-row ctx"><span class="code-diff-sign"> </span><span>  "${escapeHtml(m.name)}": {</span></div>
+          ${isIssue ? `
+            <div class="code-diff-row del"><span class="code-diff-sign">-</span><span>    "command": "/Users/jamison/.npm/_npx/febab48ff478372d/node_modules/.bin/codegraph",</span></div>
+            <div class="code-diff-row add"><span class="code-diff-sign">+</span><span>    "command": "codegraph",</span></div>
+          ` : `
+            <div class="code-diff-row ctx"><span class="code-diff-sign"> </span><span>    "command": "${escapeHtml(m.command || "npx")}",</span></div>
+          `}
+          <div class="code-diff-row ctx"><span class="code-diff-sign"> </span><span>    "args": ["serve", "--mcp"],</span></div>
+          <div class="code-diff-row ctx"><span class="code-diff-sign"> </span><span>    "env": { "TOKEN": "••••••••" }</span></div>
+          <div class="code-diff-row ctx"><span class="code-diff-sign"> </span><span>  }</span></div>
+        </div>
+      </div>
+      <div class="sheet-foot" style="justify-content:flex-end;">
+        <button class="btn" onclick="closeModal()">关闭</button>
+        ${isIssue ? `<button class="btn btn-primary" onclick="applyMcpFix('${m.id}')">备份并修复配置</button>` : ""}
+      </div>
+    `);
+  }
+
+  function applyMcpFix(mcpId) {
+    const m = state.mcps.find(x => x.id === mcpId);
+    if (m) m.status = "in_use";
+    pushOp(`MCP Fix · ${m?.name}`, "已备份并修复失效可执行路径与配置漂移", true);
+    closeModal(); renderAll(); showToast(`已修复 ${m?.name} 配置并自动备份`);
+  }
+
+  /* 9. Operation Audit Detail Modal */
+  function openOperationDetailModal(opId) {
+    const o = state.operations.find(x => x.id === opId);
+    if (!o) return;
+    showModal(`
+      <div class="sheet-head"><div><strong style="font-size:15px;">${escapeHtml(o.name)}</strong><div class="mono" style="color:var(--label-3);margin-top:2px;">${o.time} · Backup: ${o.backupId || "无"}</div></div><span class="badge ${o.status==="succeeded"?"badge-green":"badge-amber"}">${o.status}</span></div>
+      <div class="sheet-body">
+        <div class="asset-list">
+          ${o.events.map(e => `<div class="diff-line"><strong>${e.time} · ${escapeHtml(e.msg)}</strong><div class="diff-path">${escapeHtml(e.path)}</div></div>`).join("")}
+        </div>
+      </div>
+      <div class="sheet-foot" style="justify-content:flex-end;">
+        ${o.backupId ? `<button class="btn btn-danger" onclick="openRollbackPlan('${o.id}')">从此快照回滚…</button>` : ""}
+        <button class="btn btn-primary" onclick="closeModal()">关闭</button>
+      </div>
+    `);
+  }
+
+  /* ==========================================================================
+     Change Plan Sheet (Binding / Adopt / Install / Rollback)
+     ========================================================================== */
+  function openBindingPlan(itemId, harnessId, harnessLabel) {
+    const item = allSelectable().find(x => x.id === itemId);
+    if (!item || !item.bindings) return;
+    const next = !item.bindings[harnessId];
+    state.pendingPlan = { type: "binding", item, harnessId, harnessLabel, next };
+    document.getElementById("planTitle").textContent = `${next ? "启用" : "停用"} ${item.name} → ${harnessLabel}`;
+    document.getElementById("planBody").innerHTML = `
+      <div class="diff-line"><span class="badge ${next?"badge-green":"badge-amber"}">${next?"CREATE SYMLINK":"REMOVE SYMLINK"}</span><div class="diff-path">${next?"+":"-"} ${HARNESSES.find(h=>h.id===harnessId).dir}/${item.name}</div></div>
+      <div class="diff-line"><span class="badge badge-neutral">AUTO BACKUP</span><div class="diff-path">backups/bk-20261214-auto.tar.gz</div></div>
+    `;
+    document.getElementById("planOverlay").classList.add("open");
+  }
+
+  function openAdoptPlan(itemId) {
+    const item = allSelectable().find(x => x.id === itemId);
+    state.pendingPlan = { type: "adopt", item };
+    document.getElementById("planTitle").textContent = `接管并解决差异：${item.name}`;
+    document.getElementById("planBody").innerHTML = `
+      <div class="diff-line"><span class="badge badge-green">ADOPT TO SHARED STORE</span><div class="diff-path">~/Library/Application Support/skill-king/shared/${item.kind}s/${item.name}</div></div>
+      <div class="diff-line"><span class="badge badge-amber">REPLACE WITH MANAGED SYMLINK</span><div class="diff-path">先完整备份原本地配置，再替换为受管软链</div></div>
+    `;
+    document.getElementById("planOverlay").classList.add("open");
+  }
+
+  function openMarketplaceInstallPlan(mktId) {
+    const m = state.marketplace.find(x => x.id === mktId);
+    state.pendingPlan = { type: "install", m };
+    document.getElementById("planTitle").textContent = `安装商城资产：${m.title}`;
+    document.getElementById("planBody").innerHTML = `
+      <div class="diff-line"><span class="badge badge-green">VERIFY & DOWNLOAD</span><div class="diff-path">${m.repository} @ ${m.revision}</div></div>
+      <div class="diff-line"><span class="badge badge-neutral">LINK TO HARNESSES</span><div class="diff-path">写入共享库存并默认启用到 Codex / Claude Code</div></div>
+    `;
+    document.getElementById("planOverlay").classList.add("open");
+  }
+
+  function openRollbackPlan(opId) {
+    const o = state.operations.find(x => x.id === opId);
+    state.pendingPlan = { type: "rollback", o };
+    document.getElementById("planTitle").textContent = `回滚至快照：${o.backupId}`;
+    document.getElementById("planBody").innerHTML = `<div class="diff-line"><span class="badge badge-amber">RESTORE SNAPSHOT</span><div class="diff-path">backups/${o.backupId}.tar.gz（恢复前会自动备份当前状态）</div></div>`;
+    document.getElementById("planOverlay").classList.add("open");
+  }
+
+  function applyCurrentPlan() {
+    const p = state.pendingPlan;
+    if (!p) return;
+    if (p.type === "binding") {
+      p.item.bindings[p.harnessId] = p.next;
+      pushOp(`Apply Binding · ${p.item.name}`, `${p.next?"启用":"停用"} ${p.harnessLabel} 绑定成功。`, true);
+      showToast(`已${p.next?"启用":"停用"} ${p.harnessLabel} 绑定`);
+    } else if (p.type === "adopt") {
+      if (p.item.kind === "skill") {
+        p.item.managementState = "managed";
+        p.item.group = "本地共享库";
+        p.item.managedLocation = `~/Library/Application Support/skill-king/shared/skills/${p.item.name}`;
+      } else { p.item.status = "in_use"; }
+      pushOp(`Adopt · ${p.item.name}`, "已接管到共享库存并完成受管投影。", true);
+      showToast(`已接管 ${p.item.name}`);
+    } else if (p.type === "install") {
+      const m = p.m;
+      const newId = "skill-" + m.name;
+      if (!state.skills.some(s => s.id === newId)) {
+        state.skills.unshift({
+          id: newId, kind: "skill", name: m.name, version: "1.0.0", group: m.repository,
+          managementState: "managed", upstreamState: "tracked", customizationState: "clean",
+          repositoryLabel: m.repository, repositoryUrl: "https://github.com/" + m.repository,
+          desc: m.desc, managedLocation: `~/Library/Application Support/skill-king/shared/skills/${m.name}`,
+          discoveredLocations: [], scanStatus: "pass", scanModel: "claude-sonnet-4",
+          scanFindings: "安装前校验通过。", bindings: { codex: true, claude_code: true, cursor: false, opencode: false, openclaw: false, antigravity: false },
+          document: m.document
+        });
+      }
+      m.installationStatus = "installed"; m.localSkillId = newId;
+      pushOp(`Install · ${m.name}`, `从 ${m.repository} 安装完成。`, true);
+      closeModal();
+      showToast(`已安装 ${m.title}`);
+    } else if (p.type === "rollback") {
+      pushOp(`Rollback · ${p.o.backupId}`, `已从备份 ${p.o.backupId} 恢复受管状态。`, true);
+      closeModal();
+      showToast(`已回滚至 ${p.o.backupId}`);
+    }
+    closePlan();
+    renderAll();
+    if (state.activeModal?.type === "skillDetail") renderSkillDetailModal();
+  }
+
+  function closePlan() { document.getElementById("planOverlay").classList.remove("open"); state.pendingPlan = null; }
+
+  function pushOp(name, desc, withBackup) {
+    const bk = withBackup ? "bk-20261214-" + Math.floor(100000 + Math.random() * 899999) : null;
+    state.operations.unshift({
+      id: "op-" + Date.now(), kind: "operation", name, time: "刚刚", status: "succeeded",
+      backupId: bk, desc,
+      events: [{ time: "刚刚", msg: desc, path: bk ? `backups/${bk}.tar.gz` : "memory" }]
+    });
+    state.appLogs.push({ ts: new Date().toTimeString().slice(0,8) + ".120", level: "info", module: "store", msg: `${name}: ${desc}` });
+  }
+
+  /* ==========================================================================
+     Settings Window (4 Complete Tabs), Cmd+K, Controls
+     ========================================================================== */
+  function openSettings(tab) { if (tab) state.settingsTab = tab; document.getElementById("settingsOverlay").classList.add("open"); renderSettings(); }
+  function closeSettings() { document.getElementById("settingsOverlay").classList.remove("open"); }
+  function renderSettings() {
+    const tabs = [["storage","存储与路径"],["llm","LLM 安全扫描"],["sidecar","Go Core 引擎"],["general","通用与快捷键"]];
+    document.getElementById("settingsTabs").innerHTML = tabs.map(([id, lbl]) => `<button class="settings-tab ${state.settingsTab===id?"active":""}" onclick="state.settingsTab='${id}';renderSettings();">${lbl}</button>`).join("");
+    const body = document.getElementById("settingsBody");
+    if (state.settingsTab === "storage") {
+      const paths = [
+        ["共享库存 (Shared Store)", "~/Library/Application Support/skill-king/shared"],
+        ["Plugin 安装包缓存", "~/Library/Application Support/skill-king/plugins/packages"],
+        ["Plugin 归属登记", "~/Library/Application Support/skill-king/plugins/installations"]
+      ];
+      body.innerHTML = `<div class="insp-box">${paths.map(([k,v])=>`<div class="kv-row"><span class="kv-key">${k}</span><span class="mono" style="margin:0 8px;flex:1;text-align:right;overflow:hidden;text-overflow:ellipsis;">${v}</span><button class="btn btn-sm" onclick="copyText('${v}')">复制</button></div>`).join("")}<div class="kv-row"><span class="kv-key">版本更新策略</span><span class="badge badge-neutral">手动更新（仅提示，不自动覆盖）</span></div></div>`;
+    } else if (state.settingsTab === "llm") {
+      body.innerHTML = `
+        <div class="form-field"><label class="form-label">LLM Provider</label><input class="form-input" value="${state.llmProvider.vendor}" onchange="state.llmProvider.vendor=this.value" /></div>
+        <div class="form-field"><label class="form-label">扫描模型</label><input class="form-input mono" value="${state.llmProvider.model}" onchange="state.llmProvider.model=this.value" /></div>
+        <div class="form-field">
+          <label class="form-label">API Key（全局脱敏策略保护，永不写入日志）</label>
+          <div style="display:flex;gap:6px;"><input class="form-input mono" type="${state.revealSecret?"text":"password"}" value="${state.llmProvider.apiKey}" onchange="state.llmProvider.apiKey=this.value" /><button class="btn" onclick="state.revealSecret=!state.revealSecret;renderSettings();">${state.revealSecret?"隐藏":"显示"}</button></div>
+        </div>
+        <button class="btn btn-primary" onclick="showToast('LLM Provider 连通性验证成功（延迟 412ms）')">验证连接</button>
+      `;
+    } else if (state.settingsTab === "sidecar") {
+      body.innerHTML = `
+        <div class="insp-box" style="margin-bottom:12px;">
+          <div class="kv-row"><span class="kv-key">内嵌核心引擎</span><span class="kv-val mono">Contents/Helpers/skill-king-core</span></div>
+          <div class="kv-row"><span class="kv-key">本地监听地址</span><span class="kv-val mono">127.0.0.1:54821 (Bearer Token)</span></div>
+          <div class="kv-row"><span class="kv-key">终端 CLI 共存</span><span class="kv-val"><span class="badge badge-green">端口隔离 · SQLite WAL 正常</span></span></div>
+        </div>
+        <button class="btn" onclick="restartSidecar()">重启 Go Core Sidecar</button>
+      `;
+    } else {
+      body.innerHTML = `
+        <div class="insp-box">
+          <div class="kv-row"><span class="kv-key">外观预览</span><button class="btn btn-sm" onclick="toggleTheme()">切换浅色 / 深色模式</button></div>
+          <div class="kv-row"><span class="kv-key">全局命令面板</span><span class="kbd-chip">⌘K</span></div>
+          <div class="kv-row"><span class="kv-key">偏好设置窗口</span><span class="kbd-chip">⌘,</span></div>
+          <div class="kv-row"><span class="kv-key">关闭弹窗 / Sheet</span><span class="kbd-chip">ESC</span></div>
+        </div>
+      `;
+    }
+  }
+
+  function restartSidecar() {
+    document.getElementById("coreDot").className = "status-dot amber";
+    document.getElementById("coreText").textContent = "Core 重启中…";
+    showToast("正在重启内嵌 Go Core Sidecar…");
+    setTimeout(() => {
+      document.getElementById("coreDot").className = "status-dot";
+      document.getElementById("coreText").textContent = "Core 已连接";
+      showToast("Go Core Sidecar 已重新握手就绪");
+    }, 650);
+  }
+
+  function openCmdK() { document.getElementById("cmdkOverlay").classList.add("open"); const i = document.getElementById("cmdkInput"); i.value = ""; renderCmdK(); setTimeout(() => i.focus(), 20); }
+  function closeCmdK() { document.getElementById("cmdkOverlay").classList.remove("open"); }
+  function renderCmdK() {
+    const q = document.getElementById("cmdkInput").value.trim().toLowerCase();
+    const list = [
+      { label: "导入本地目录 Skill…", tag: "弹窗", run: () => { closeCmdK(); openImportSkillModal(); } },
+      { label: "新增 MCP 服务器…", tag: "弹窗", run: () => { closeCmdK(); openCreateMcpModal(); } },
+      { label: "新建斜杠命令…", tag: "弹窗", run: () => { closeCmdK(); openCreateCommandModal(); } },
+      { label: "运行环境诊断 (doctor)…", tag: "终端流", run: () => { closeCmdK(); openToolStreamModal(null, "doctor"); } },
+      { label: "打开偏好设置 (⌘,)", tag: "窗口", run: () => { closeCmdK(); openSettings(); } },
+      ...state.skills.map(s => ({ label: `Skill: ${s.name}（打开完整详情）`, tag: "SKILL", run: () => { closeCmdK(); navigate("skills"); selectItem(s.id); openSkillDetailModal(s.id); } })),
+      ...state.plugins.map(p => ({ label: `Plugin: ${p.name}（查看注册链）`, tag: "PLUGIN", run: () => { closeCmdK(); navigate("plugins"); selectItem(p.id); openPluginDetailModal(p.id); } }))
+    ].filter(x => !q || (x.label + " " + x.tag).toLowerCase().includes(q));
+    window.__cmdk = list;
+    document.getElementById("cmdkList").innerHTML = list.slice(0, 9).map((h, i) => `<button class="cmdk-item ${i===0?"active":""}" onclick="window.__cmdk[${i}].run()"><span>${escapeHtml(h.label)}</span><span class="badge badge-neutral">${h.tag}</span></button>`).join("");
+  }
+
+  function navigate(r) { state.route = r; state.segment = "all"; state.harnessFilter = "all"; state.searchQuery = ""; const first = { skills: state.skills[0], mcp: state.mcps[0], commands: state.commands[0], plugins: state.plugins[0], tools: state.tools[0], marketplace: state.marketplace[0], logs: state.operations[0] }[r]; if (first) state.selectedId = first.id; renderAll(); }
+  function setSegment(seg) { if (state.route === "logs") state.logsTab = seg; else state.segment = seg; renderToolbar(); renderMain(); }
+  function setHarnessFilter(h) { state.harnessFilter = h; renderMain(); }
+  function toggleGroup(g) { state.collapsedGroups[g] = !state.collapsedGroups[g]; renderMain(); }
+  function selectItem(id) { state.selectedId = id; renderMain(); renderInspector(); }
+  function toggleSidebar() { const c = document.getElementById("appWindow").classList.toggle("sidebar-collapsed"); document.getElementById("expandSidebarBtn").style.display = c ? "inline-flex" : "none"; }
+  function toggleInspector() { document.getElementById("appWindow").classList.toggle("inspector-collapsed"); }
+  function toggleTheme() { const h = document.documentElement; const n = h.getAttribute("data-theme")==="dark"?"light":"dark"; h.setAttribute("data-theme", n); document.getElementById("themeLabel").textContent = n==="dark"?"浅色预览":"深色预览"; }
+  function copyText(txt) { navigator.clipboard?.writeText(txt).catch(()=>{}); showToast("已复制路径：" + txt); }
+  function triggerRescan() { showToast("正在并发扫描 6 个 Harness 目录…"); setTimeout(() => { state.appLogs.push({ ts: new Date().toTimeString().slice(0,8)+".404", level: "info", module: "scanner", msg: "Manual rescan finished: 0 new conflicts" }); if (state.route === "logs") renderMain(); showToast("扫描完成：库存与软链状态已刷新"); }, 450); }
+  function runLlmScan(id) { const s = state.skills.find(x => x.id === id); showToast(`正在使用 ${s.scanModel} 扫描 ${s.name}…`); setTimeout(() => { s.scanStatus = "pass"; s.scanFindings = "刚刚完成复检：未发现高危命令或密钥泄露。"; renderAll(); showToast(`${s.name} 安全扫描通过`); }, 500); }
+
+  function handlePrimaryAction() {
+    if (state.route === "overview") return triggerRescan();
+    if (state.route === "skills") return openImportSkillModal();
+    if (state.route === "rules") return openRuleSyncAllModal();
+    if (state.route === "mcp") return openCreateMcpModal();
+    if (state.route === "commands") return openCreateCommandModal();
+    if (state.route === "plugins") { state.segment = "update"; renderToolbar(); renderMain(); return showToast("已完成全部 Plugin 上游版本检查"); }
+    if (state.route === "tools") return openToolStreamModal(null, "doctor");
+    if (state.route === "marketplace") return triggerRescan();
+    if (state.route === "logs") {
+      state.logsTab = "application";
+      state.appLogs.push({ ts: new Date().toTimeString().slice(0,8)+".912", level: "info", module: "httpserver", msg: "GET /api/overview 200 OK (4.2ms)" });
+      renderToolbar(); renderMain(); showToast("已追加一条实时应用日志");
+    }
+  }
+
+  let toastTimer = null;
+  function showToast(msg) {
+    const el = document.getElementById("toastEl");
+    el.innerHTML = `<span class="status-dot"></span><span>${escapeHtml(msg)}</span>`;
+    el.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove("show"), 2600);
+  }
+
+  function renderAll() { renderSidebar(); renderToolbar(); renderMain(); renderInspector(); }
+
+  window.addEventListener("keydown", (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); openCmdK(); }
+    else if ((e.metaKey || e.ctrlKey) && e.key === ",") { e.preventDefault(); openSettings(); }
+    else if (e.key === "Escape") { closePlan(); closeCmdK(); closeSettings(); closeModal(); }
+  });
+
+  renderAll();
+</script>
+</body>
+</html>

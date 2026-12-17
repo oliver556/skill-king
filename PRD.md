@@ -4,25 +4,28 @@
 
 - 产品名称：Skill King
 - 产品定位：本地优先的 AI 扩展资产管理平台
-- 产品形态：CLI 驱动，本地 Web 管理
+- 产品形态：一核双壳（CLI 驱动本地 Web 管理 + macOS SwiftUI 原生独立窗口 App）
 - 文档范围：产品功能、页面模块、业务规则、状态、异常处理、验收标准
 - 不包含：视觉风格、设计系统、原型布局细节
 - 当前目标平台：macOS、Linux
-- 首批管理适配工具：Codex CLI、Claude Code CLI、Cursor
-- 首批可安装 AI CLI：Codex CLI、Claude Code CLI
-- 后续可安装 AI CLI：Gemini CLI、Qwen Code、Kimi Code、OpenCode
-- CLI 商城：保留通用 CLI 发现与安装；可安装不等于已适配深度管理
-- 后续资产适配工具：OpenClaw、Windsurf、Cline
+- Harness 注册表（6 个）：Codex、Claude Code、Cursor、Antigravity（当前可用）；OpenCode、OpenClaw（已注册，按资产类型分阶段开放，其中 OpenCode 已纳入 Rules、MCP 与 Slash Command 扫描/同步）
+- AI 工具管理注册表（12 个）：
+  - 完整生命周期管理（AI CLI，6 个）：Codex CLI、Claude Code CLI、OpenCode、OpenClaw、Gemini CLI、Qwen Code
+  - 仅检测与资产接入（桌面应用，6 个）：Cursor、Antigravity、Windsurf、VS Code、Trae、Kiro
+- 后续计划继续扩展更多 CLI（如 Kimi Code）与桌面端工具
+- 商城阶段策略：当前版本（MVP/V1）覆盖 Skill 商城完整闭环；MCP / CLI / Plugin 商城归入 V2 后续迭代（可安装不等于已适配深度管理）
 
 ## 2. 项目背景
 
 AI 编程工具的扩展能力分散在不同目录、配置文件、仓库和商城中。用户需要分别管理：
 
 - Agent Skill
+- 全局规则（Rules，如各工具的 `AGENTS.md`、`CLAUDE.md`、`GEMINI.md`、`global.mdc`）
 - MCP Server
 - Slash Command / Prompt
+- 生命周期钩子（Hooks，如各工具与插件注册的脚本钩子与失效残留）
 - Plugin，以及 Plugin 内包含的 Skill、MCP、Command、Hook、Agent、App 等组件
-- AI CLI，例如 Codex CLI、Claude Code CLI
+- AI 工具（AI CLI 与 AI 桌面应用，例如 Codex CLI、Claude Code CLI、Cursor、Antigravity 等）
 - 各 AI 工具自己的配置文件
 - 不同来源、版本和安装方式
 
@@ -52,7 +55,7 @@ skill-king start
 - Skill King CLI：`skill-king` 命令本身，负责启动、停止、状态查询和诊断。
 - AI CLI：Skill King 负责安装和管理的 AI 编程工具，例如 Codex CLI、Claude Code CLI。
 
-Skill King CLI 启动本地 HTTP 服务并打开 Web UI。Web UI 是日常管理主入口。
+Skill King CLI 启动本地 HTTP 服务并打开 Web UI，适用于 Linux、远程开发机及轻量命令行场景；在 macOS 上同时提供 SwiftUI 原生独立窗口客户端（内嵌 Go Core Sidecar），与 Web UI 共用同一套本地核心引擎与 OpenAPI 契约。
 
 产品核心模型：
 
@@ -77,14 +80,14 @@ Skill King CLI 启动本地 HTTP 服务并打开 Web UI。Web UI 是日常管理
 ### 4.1 核心目标
 
 1. 统一发现本机 AI 扩展资产。
-2. 统一管理 Skill、MCP 和 Slash Command，并识别 Plugin 及其组件归属。
-3. 统一安装 CLI，并对已适配的 AI 工具提供检测、更新、修复、卸载和资产接入。
-4. 统一管理资产在不同 AI 工具中的启用状态。
-5. 提供扩展商城浏览、下载、安装、更新和卸载能力。
-6. 所有配置写入均可预览、可审计、可回滚。
-7. 识别重复、冲突、缺失配置和本地修改。
-8. 保护 API key、token、env value 等敏感信息。
-9. 为 Plugin 安装包、组件所有权，以及 Hook、Agent 等后续组件预留统一模型。
+2. 统一管理 Skill、全局规则（Rules）、MCP、Slash Command、Hooks 治理与 Codex Plugin 完整生命周期，并识别 Plugin 及其组件归属。
+3. 对已适配的 AI CLI 提供检测、安装、更新、修复、卸载及 npm 镜像源与失败回退管理，对已适配桌面端 AI 应用提供检测、版本展示与资产接入。
+4. 统一管理资产在不同 AI 工具中的启用与同步状态。
+5. 提供 Skill 商城浏览、预览与安装闭环，并为 V2 全类型商城（MCP / CLI / Plugin）预留架构。
+6. 所有高风险写入均可预览、备份、审计，核心资产（Skill / Codex Plugin）支持 Plan/Apply 与失败自动回滚。
+7. 识别重复、冲突、漂移、断链、僵尸 Hook、缺失配置和本地修改。
+8. 保护 API key、token、env value 等敏感信息，并在 macOS 原生客户端与本地 Sidecar 间强制启用临时 Bearer Token 鉴权。
+9. 以「一核双壳」架构同时服务 Web 通用端（Linux/远程/轻量 CLI）与 macOS SwiftUI 原生桌面端，并为多工具 Plugin、Agent 等后续演进预留统一模型。
 
 ### 4.2 成功标准
 
@@ -102,12 +105,12 @@ Skill King CLI 启动本地 HTTP 服务并打开 Web UI。Web UI 是日常管理
 - 不做跨设备实时同步。
 - 不做 AI 对话客户端。
 - 不替代 Codex、Claude Code、Cursor 本身。
-- 不做桌面 App。
+- 不做 Linux / Windows 原生桌面 App（Linux 与远程场景通过 CLI + Web UI 覆盖；桌面原生客户端聚焦 macOS SwiftUI）。
 - 首版不支持 Windows 写入。
 - 不自动升级 Skill King 自身。
-- MVP 只读发现 Plugin 及其组件，不执行 Plugin 安装、更新和卸载；Hook、Agent 不做独立资产管理。
+- 当前版本（MVP/V1）仅完成 Codex Plugin 完整生命周期管理，多工具 Plugin 适配（Claude Code / Cursor）与 Plugin 商城归入后续阶段；Hooks 当前版本聚焦跨工具扫描、脚本断链健康诊断与带备份一键清理，Hook 创建/编辑及 Agent 独立资产管理留待后续版本。
 - 不对商城中所有通用 CLI 承诺深度管理；管理能力按 Adapter 逐个增加。
-- 不提供通用代码 IDE 或任意资产的结构化 Diff；Skill 编辑与更新流程可以提供目录级、文件级和文本三方 Diff。
+- 不提供通用代码 IDE 或任意资产的结构化 Diff；Skill 编辑与更新提供目录级、文件级和文本三方 Diff，Rules 全局规则同步提供 Unified Diff 预览。
 
 ## 5. 目标用户
 
@@ -160,13 +163,15 @@ Skill King CLI 启动本地 HTTP 服务并打开 Web UI。Web UI 是日常管理
 Skill King 管理的最小独立能力对象。资产类型包括：
 
 - `skill`
+- `rules`（全局规则块与多端规则目标文件）
 - `slash_command`
 - `mcp`
-- 后续：`hook`、`agent`
+- `hook`（生命周期钩子，当前版本覆盖扫描、健康诊断与清理；创建/编辑见后续版本）
+- 后续：`agent`
 
 Plugin 不属于普通 Asset。Plugin 是可包含多个 Asset 或其他组件的版本化安装包，使用独立的 Plugin Package 模型管理。
 
-AI CLI 不属于扩展资产。AI CLI 是承载 Skill、MCP、Slash Command 和 Plugin 的宿主工具，使用独立的 AI Tool 模型管理。
+AI 工具（AI CLI 与桌面应用）不属于扩展资产。AI 工具是承载 Skill、Rules、MCP、Slash Command、Hooks 和 Plugin 的宿主工具，使用独立的 AI Tool 模型管理。
 
 ### 6.2 Plugin Package
 
@@ -188,14 +193,14 @@ Plugin 内 Skill 会出现在 Skill 能力库存中，但必须标记“来自 P
 
 用户实际使用的 AI 编程工具，分为两类：
 
-- AI CLI：Codex CLI、Claude Code CLI、Gemini CLI、Qwen Code、Kimi Code、OpenCode。
-- AI 应用：Cursor、Windsurf 等。
+- AI CLI（支持完整安装/更新/修复/卸载生命周期）：Codex CLI、Claude Code CLI、OpenCode、OpenClaw、Gemini CLI、Qwen Code（后续持续扩展 Kimi Code 等）。
+- AI 桌面应用（只支持检测、版本/路径展示与资产接入）：Cursor、Antigravity、Windsurf、VS Code、Trae、Kiro。
 
-AI Tool 页只展示已进入管理注册表的工具。首批为 Codex CLI、Claude Code CLI 和 Cursor；其中 Cursor 只支持检测和资产接入。商城 CLI 可先支持安装，再通过 Adapter 逐步增加深度管理。
+AI 工具页展示已进入管理注册表的工具。上述 12 个工具已纳入当前管理注册表；后续可继续通过 Adapter 扩展更多 CLI 与桌面端。
 
 ### 6.6 Harness
 
-被 Skill King 管理的 AI 工具，例如 Codex、Claude Code、Cursor。
+被 Skill King 资产引擎管理的 AI 工具抽象。当前 Harness 注册表已扩展至 6 个：`Codex`、`Claude Code`、`Cursor`、`Antigravity`（可用），以及 `OpenCode`、`OpenClaw`（已注册，其中 OpenCode 已在 Rules、MCP 与 Slash Command 中支持扫描与同步，Skill 写入能力按阶段开放）。
 
 ### 6.7 统一库存 Canonical Store
 
@@ -267,92 +272,113 @@ Scan -> Validate -> Plan -> Review -> Backup -> Apply -> Verify -> Audit
 
 ## 8. 版本范围
 
-### 8.1 MVP：本机资产管理闭环
+### 8.1 当前版本（MVP / V1）：本机资产管理与一核双壳核心闭环
 
-- CLI 启停和状态检查。
-- 首次启动和环境诊断。
-- Codex CLI、Claude Code CLI 安装状态检测。
-- Codex CLI、Claude Code CLI 安装、更新和卸载。
-- Cursor 检测和资产目录接入。
-- Skill、MCP、Slash Command 扫描。
-- Plugin 安装目录、manifest 和内含组件只读扫描。
-- 区分独立资产与 Plugin 提供的组件，并记录组件所有权。
-- 使用中、待确认、冲突状态展示。
-- 采纳到统一库存。
-- 按 Harness 启用、停用。
-- 本地文件夹导入。
-- Plan、Apply、Backup、Rollback、Audit。
-- Skill LLM 安全扫描。
-- 商城浏览、搜索、详情和下载预览。
+当前版本聚焦已落地核心闭环、设置中心升级、历史手动回滚补齐与 AI 工具扩展：
 
-### 8.2 V1：商城全生命周期
+- **一核双壳架构与本地服务（F-01、F-20）**：
+  - CLI 启停、状态检查、Doctor，以及 Sidecar 模式（`--headless`、`--auth-token-stdin`、stdout JSON 就绪握手与 `/api/*` Bearer Token 鉴权）。
+  - Web 通用管理端（Vue 3 + TypeScript）+ **macOS SwiftUI 原生客户端**（内嵌 Go Sidecar、原生侧边栏与工具栏、Inspector、应用内设置工作区）。
+- **Harness 与 AI 工具管理（F-02、F-16）**：
+  - Harness 注册表扩展至 6 个（Codex、Claude Code、Cursor、Antigravity 可用；OpenCode、OpenClaw 已注册并按资产类型逐步开放）。
+  - AI 工具注册表已覆盖 12 个工具（Codex CLI、Claude Code CLI、OpenCode、OpenClaw、Gemini CLI、Qwen Code 完整安装/更新/修复/卸载生命周期；Cursor、Antigravity、Windsurf、VS Code、Trae、Kiro 检测与版本展示），并持续扩展更多 CLI/桌面端。
+  - AI 工具设置新增 npm 镜像源与失败自动回退配置（`GET/PUT /api/tools/settings`，支持 `official` / `system` / `custom` 与 `npmmirror` 快捷配置）。
+- **Skill 全生命周期闭环（F-04、F-05、F-06、F-10）**：
+  - 本机扫描与多管理器来源识别（Git / ccswitch / skill-manager / Plugin / skills.sh）、手动来源归因与自定义分组修改（`PATCH /api/skills/{id}/source`）、canonical 路径直接纳管。
+  - 使用中 / 待确认 / 冲突展示、采纳到统一库存、按 Harness 启停、受管编辑、三方合并更新、移除/删除，全程走 Plan / Apply / Backup / Audit 与 Apply 失败自动回滚。
+- **Rules 全局规则管理（F-18）**：
+  - 扫描 Codex、Antigravity、Claude Code、Cursor、OpenCode 五端全局规则文件；解析未纳管规则块并去重采纳为「通用基线」或「工具专属」；支持全局与单目标自定义排序、Unified Diff 预览及带备份一键同步。
+- **Hooks 钩子治理（F-19，提前从 V2 落地）**：
+  - 扫描 Claude Code、Gemini CLI、Cursor、Antigravity 及 Antigravity 插件注册的 Hooks；自动识别脚本路径断链与失效僵尸 Hook；支持带备份一键清理（创建/编辑留待后续版本）。
+- **MCP 与 Slash Command 现行治理（F-07、F-08）**：
+  - 跨 5 端扫描（Codex / Claude Code / Cursor / OpenCode / Antigravity）、MCP 断链自动诊断与一键修复 / Slash Command 跨端漂移检测、配置直写与删除默认自动备份。
+- **Codex Plugin 完整本地生命周期（F-17）**：
+  - Codex Plugin 扫描、来源分组、组件清单展示、注册链完全接管、通过 Plan/Apply 执行启用/停用/更新/卸载，以及更新失败自动回滚。
+- **Skill 商城闭环（F-09 Skill 部分）**：
+  - 基于 skills.sh 与 GitHub 来源准入的 Skill 商城浏览、搜索、详情预览与安装。
+- **统一日志中心与设置中心升级（F-11、F-15）**：
+  - 统一日志页提供持久化应用日志流 + Skill / Plugin / AI Tool 三类聚合操作历史筛选；Apply 失败自动回滚已落地，**用户从操作历史发起手动 Rollback** 为当前版本待补齐项。
+  - 设置中心转向应用内全屏设置工作区方向（对标 Orca 风格，含分组导航、实时检索与工具更新源配置）。
 
-- Skill 安装、更新、移除和删除。
-- MCP 下载、配置、安装、测试、更新和卸载。
-- Plugin 下载、权限审查、安装、配置、启停、更新、回滚和卸载。
-- Prompt / Command 通过 Skill 或 Plugin 导入，不设置独立商城类型。
-- 商城来源管理。
-- 批量安装和批量更新。
-- Gemini CLI、Qwen Code、Kimi Code、OpenCode 安装管理。
+### 8.2 后续版本（V2）：安全审查、效率工具、导入导出与全类型商城
 
-### 8.3 V2：组件类型扩展
+以下 4 项原 PRD 中尚未开工的能力及深度治理增强明确调整至 V2 / 后续迭代：
 
-- Hook。
-- Agent。
-- 通用 Prompt。
-- 配置片段。
-- 第二批 Harness。
+- **F-12 LLM 安全扫描**：Provider 配置管理、AI 辅助安全审查任务、高风险拦截与强制继续审计。
+- **F-13 本地目录导入与清单导出**：本地目录/压缩包/Git 仓库/Manifest 批量导入预览，以及脱敏资产清单跨机导出。
+- **F-14 全局搜索与命令面板（Cmd+K）**：跨全量资产、Plugin、操作历史与设置的全局检索与快捷命令闭环（注：macOS 原生端已在菜单与工具栏预留命令面板入口骨架）。
+- **F-09 MCP 商城、CLI 商城与 Plugin 商城**：补齐非 Skill 商城分类、多商城来源管理、批量安装与批量更新。
+- **MCP 与 Slash Command 深度治理增强**：接入统一 Canonical Store 与 Plan/Apply 管线、MCP 实时连接测试、独立 Secret 加密存储与管理、Slash Command 跨端命名映射。
+- **多工具 Plugin 适配**：扩展 Claude Code、Cursor 等 Harness 的 Plugin 生命周期管理。
+
+### 8.3 远期规划（V3）：组件类型与平台扩展
+
+- Hook 创建、编辑与受管同步。
+- Agent 独立资产管理。
+- 通用 Prompt 与配置片段。
+- 更多 Harness 深度写入适配（含 OpenCode / OpenClaw Skill 写入及新工具）。
+- Windows 平台写入支持。
 
 ## 9. 信息架构
 
-主导航：
+Web 端主导航（对齐现行侧边栏实现）：
 
 ```text
-首页
-AI 工具
+首页（/overview）
 资产
-  Skill
-  Slash Command
-  MCP
-Plugins
+  Skill（/assets?kind=skills）
+  Plugin（/plugins）
+  Rules（/rules）
+  MCP（/assets?kind=mcp）
+  Slash Command（/assets?kind=slash-commands）
+  Hooks（/hooks）
+  AI 工具（/tools）
 商城
-操作记录
-设置
+  Skill（/marketplace?kind=skills）
+  MCP（/marketplace?kind=mcp，V2）
+  CLI（/marketplace?kind=cli，V2）
+操作记录 / 日志（/logs，页内含应用日志与操作日志）
+设置（/settings，应用内全屏设置工作区）
 ```
+
+macOS SwiftUI 原生客户端主导航（F-20）：
+
+- **工作区**：总览、Skills、Plugin、全局规则、MCP 服务器、Slash command、Hooks、AI 工具。
+- **系统与生态**：发现商城、日志与审计。
+- **设置工作区**：通过底部入口或 `Cmd+,` 切入应用内全屏设置工作区（左侧分组检索导航 + 右侧内容画布，`ESC` 返回应用）。
 
 辅助入口：
 
 - 首次启动 / Doctor
 - 待处理队列
-- 资产详情
+- 资产详情 / 右侧 Inspector（macOS 端）
 - 安装和配置流程
-- Plan 审查
-- Operation 执行进度
-- 操作历史
-- Rollback
-- LLM Scan
-- 全局命令菜单
+- Plan 审查 / Rules Unified Diff 预览
+- Operation 执行进度与临时实时输出窗口
+- 操作历史与回滚（历史手动 Rollback 为当前待补齐项）
+- LLM Scan（V2）
+- 本地目录导入与清单导出（V2）
+- 全局搜索与命令面板 Cmd+K（V2；macOS 端已预留菜单/工具栏入口骨架）
 
 ## 10. 页面清单
 
-| 页面 | 主要用途 | MVP | V1 |
+| 页面 | 主要用途 | 当前版本（MVP/V1） | 后续版本（V2） |
 |---|---|---:|---:|
 | 首次启动 / Doctor | 检测环境、路径和权限 | 是 | 是 |
 | 首页 | 查看 AI 工具、扩展资产和待处理事项 | 是 | 是 |
-| AI 工具 | 安装、更新、卸载 Codex CLI、Claude Code CLI 等 | 是 | 是 |
-| Skill 使用中 | 管理受管 Skill | 是 | 是 |
-| Skill 待确认 | 采纳、对比、忽略扫描结果 | 是 | 是 |
-| Slash Command 使用中 | 创建、编辑和同步命令 | 是 | 是 |
-| Slash Command 待确认 | 采纳本机命令 | 是 | 是 |
-| MCP 使用中 | 配置、测试和管理 MCP | 是 | 是 |
-| MCP 待确认 | 处理重复和差异配置 | 是 | 是 |
-| Plugins | 发现 Plugin、查看组件和来源；V1 管理完整生命周期 | 只读 | 完整管理 |
-| 商城 | 浏览 Skill、MCP、Plugin | 只读/预览 | 完整管理 |
-| 资产详情 | 查看内容、来源、路径和绑定 | 是 | 是 |
-| Plan | 审查写入影响 | 是 | 是 |
-| Operation | 查看任务进度和结果 | 是 | 是 |
-| 操作历史 | 审计和回滚 | 是 | 是 |
-| 设置 | Harness、路径、扫描、商城、备份设置 | 是 | 是 |
+| Skill 使用中 / 待确认 | 管理受管 Skill、来源归因、采纳、编辑与三方更新 | 是 | 是 |
+| Plugins | Codex Plugin 扫描、来源分组、完全接管与完整生命周期 | Codex 完整管理 | 多工具适配 + 商城 |
+| Rules 全局规则 | 多端规则扫描、未纳管块去重采纳、排序、Diff 预览与同步 | 是 | 是 |
+| MCP | 5 端扫描、断链自动诊断与一键修复、带备份直写 | 扫描/修复/直写 | Canonical Store + Plan/Apply + 连接测试 + 独立 Secret |
+| Slash Command | 5 端扫描、跨端漂移检测、带备份编辑与同步直写 | 扫描/漂移/直写 | Canonical Store + Plan/Apply + 跨端映射 |
+| Hooks | 跨工具 Hook 扫描、僵尸 Hook 诊断与带备份一键清理 | 扫描/诊断/清理 | 创建/编辑 |
+| AI 工具 | 管理 6 个 AI CLI 生命周期与 6 个桌面端检测，配置 npm 镜像源 | 是 | 持续扩展工具矩阵 |
+| 商城 | 浏览、搜索、预览与安装扩展资产 | Skill 商城 | MCP / CLI / Plugin 商城 |
+| 资产详情 / Inspector | 查看内容、来源归因、路径、绑定与编辑 | 是 | 叠加 LLM 扫描报告 |
+| Plan / Diff 预览 | 审查 Skill/Plugin 写入 Plan 或 Rules Unified Diff | 是 | 覆盖 MCP/Command |
+| Operation / 日志中心 | 应用日志流 + Skill/Plugin/AI Tool 聚合操作历史与临时实时输出 | 自动回滚已落地；手动回滚待补齐 | 完整历史回滚 |
+| 设置 | 应用内全屏设置工作区（通用、快捷键、工具更新源、存储、引擎、关于） | 是（演进中） | LLM Provider 与商城来源高级设置 |
+| macOS 原生客户端（F-20） | SwiftUI 独立窗口双壳旗舰端 + 内嵌 Go Sidecar | 是 | FSEvents 实时监听与公证分发 |
 
 ## 11. 核心用户流程
 
@@ -424,32 +450,38 @@ Plugins
 
 ## 12. 功能模块总览
 
-| 编号 | 模块 | 说明 |
-|---|---|---|
-| F-01 | CLI 与本地服务 | 启动、停止、状态、Doctor |
-| F-02 | 首次启动与诊断 | 检测环境、Harness、路径、权限 |
-| F-03 | 首页 | 聚合 AI 工具、扩展资产和待处理状态 |
-| F-04 | 扫描与发现 | 扫描本机资产并识别差异 |
-| F-05 | 统一资产库存 | 管理资产主副本和 Binding |
-| F-06 | Skill 管理 | 采纳、启用、扫描、更新、删除 |
-| F-07 | Slash Command 管理 | 创建、编辑、同步、冲突处理 |
-| F-08 | MCP 管理 | 配置、Secret、连接测试、同步 |
-| F-09 | 商城 | 搜索、下载、安装、更新、卸载扩展资产 |
-| F-10 | Plan 与 Apply | 预览、备份、写入、验证 |
-| F-11 | 操作历史与回滚 | 审计、详情、恢复 |
-| F-12 | LLM 安全扫描 | Provider、扫描任务、报告 |
-| F-13 | 导入与导出 | 本地目录导入、清单导出 |
-| F-14 | 全局搜索与命令 | 快速定位和执行常用操作 |
-| F-15 | 设置 | Harness、路径、商城、备份、语言 |
-| F-16 | AI 工具安装管理 | 安装、更新、卸载 Codex CLI、Claude Code CLI 等 |
-| F-17 | Plugin 管理 | 发现、组件归属、权限、安装、启停、更新、回滚、卸载 |
+| 编号 | 模块 | 版本归属 | 说明 |
+|---|---|---|---|
+| F-01 | CLI 与本地服务 | 当前版本（MVP/V1） | 启动、停止、状态、Doctor、Sidecar 模式（`--headless` / `--auth-token-stdin`） |
+| F-02 | 首次启动与诊断 | 当前版本（MVP/V1） | 检测环境、6 个 Harness、路径、权限 |
+| F-03 | 首页 | 当前版本（MVP/V1） | 聚合 AI 工具、扩展资产和待处理状态 |
+| F-04 | 扫描与发现 | 当前版本（MVP/V1） | 扫描本机资产、多管理器来源与配置差异 |
+| F-05 | 统一资产库存 | 当前版本（MVP/V1） | 管理资产主副本、Canonical Path 和 Binding |
+| F-06 | Skill 管理 | 当前版本（MVP/V1） | 采纳、canonical 直接纳管、多管理器来源识别与手动归因修改、编辑、三方更新、删除 |
+| F-07 | Slash Command 管理 | 当前版本（扫描/漂移/直写）；V2（Canonical + Plan/Apply） | 5 端扫描、跨端漂移检测、带备份编辑与同步写入 |
+| F-08 | MCP 管理 | 当前版本（扫描/修复/直写）；V2（Canonical + 连接测试 + Secret） | 5 端扫描、来源推断、断链自动诊断与一键修复、带备份直写 |
+| F-09 | 商城 | 当前版本（Skill 商城）；V2（MCP / CLI / Plugin 商城） | Skill 商城搜索、预览与安装；MCP / CLI / Plugin 商城与来源管理归入 V2 |
+| F-10 | Plan 与 Apply | 当前版本（MVP/V1） | 预览、备份、写入、验证与失败自动回滚 |
+| F-11 | 操作历史与回滚 | 当前版本（聚合历史 + 自动回滚；手动回滚待补齐） | 应用日志 + Skill/Plugin/AI Tool 聚合操作日志、审计详情与恢复 |
+| F-12 | LLM 安全扫描 | V2 / 后续迭代 | Provider、AI 辅助扫描任务、风险报告（当前版本尚未开工） |
+| F-13 | 导入与导出 | V2 / 后续迭代 | 本地目录/压缩包导入、脱敏清单跨机导出（当前版本尚未开工） |
+| F-14 | 全局搜索与命令 | V2 / 后续迭代 | 跨全量资产与设置的全局检索及 Cmd+K 命令面板闭环（当前版本尚未开工） |
+| F-15 | 设置 | 当前版本（全屏工作区演进中）；V2（LLM / 商城高级项） | Orca 风格应用内全屏设置工作区：通用、快捷键、工具更新源、存储、引擎、关于 |
+| F-16 | AI 工具安装管理 | 当前版本（MVP/V1） | 6 个 AI CLI 全生命周期 + 6 个桌面端检测（含 Antigravity）、npm 镜像源与回退设置 |
+| F-17 | Plugin 管理 | 当前版本（Codex 完整管理）；V2（多工具适配 + 商城） | Codex Plugin 扫描、来源分组、注册链完全接管、启停/更新/卸载与失败自动回滚 |
+| F-18 | Rules 全局规则管理 | 当前版本（MVP/V1） | 多端规则扫描、未纳管规则块解析与去重采纳、全局/单目标排序、Unified Diff 预览与一键同步 |
+| F-19 | Hooks 钩子治理 | 当前版本（扫描/诊断/清理）；V2（创建/编辑） | 跨工具 Hook 扫描、脚本路径断链与僵尸 Hook 诊断、带备份一键清理 |
+| F-20 | macOS SwiftUI 原生客户端 | 当前版本（MVP/V1） | 一核双壳原生桌面端、Go Sidecar 生命周期、Bearer Token 鉴权、原生导航与设置工作区 |
 
 ## 13. F-01 CLI 与本地服务
 
 ### 13.1 功能要求
 
 - `skill-king start`：后台启动服务并打开浏览器。
-- `skill-king serve`：前台启动服务。
+- `skill-king serve`：前台启动服务，并支持桌面 Sidecar 运行参数：
+  - `--host 127.0.0.1 --port 0`：绑定本机回环随机空闲端口，避免与终端运行的 `skill-king start` 端口冲突。
+  - `--headless`：以嵌入式 Sidecar 模式运行，不写全局 `runtime.json`、不自动打开浏览器，并在服务就绪时向 `stdout` 输出单行 JSON 握手（`{"host","port","pid","version"}`）。
+  - `--auth-token-stdin`：从 `stdin` 读取临时 Bearer Token，对全部 `/api/*` 请求强制执行常量时间比对校验（未通过返回 `401 unauthorized`），并在 `stdin` 出现 EOF 时自动优雅退出，防止父进程崩溃后残留僵尸进程。
 - `skill-king stop`：停止受管服务。
 - `skill-king status`：输出 PID、端口、URL、版本和健康状态。
 - `skill-king doctor`：检查环境、目录、权限和配置。
@@ -478,6 +510,7 @@ Plugins
 - AC-F01-03：服务断开时，用户能看到明确提示和重试入口。
 - AC-F01-04：服务默认不暴露到局域网。
 - AC-F01-05：日志页能读取最近应用日志并流式追加新内容。
+- AC-F01-06：`skill-king serve --headless --auth-token-stdin` 能输出 JSON 就绪握手、拦截未携带正确 Bearer Token 的 `/api/*` 请求，并在 `stdin` 关闭时自动退出。
 
 ## 14. F-02 首次启动与诊断
 
@@ -957,7 +990,13 @@ Stitch 不得在首页增加以下内容：
 至少展示：
 
 - 名称、描述、版本。
-- 来源仓库或本地来源。
+- 来源仓库或本地来源，支持多管理器来源自动识别：
+  - **Git 仓库**：解析工作区 remote、revision 与子路径。
+  - **ccswitch**：读取本机 ccswitch 管理记录还原来源仓库与路径证据。
+  - **skill-manager**：读取 `~/Library/Application Support/skill-manager` 或 `~/.local/share/skill-manager` 还原上游来源证据。
+  - **Plugin**：识别 Plugin 安装目录及组件归属（`origin_plugin_id` 与组件相对路径）。
+  - **skills.sh**：结合商城目录匹配与 `SKILL.md` 内置来源元数据识别 GitHub / 商城来源。
+- 自定义分组（`customGroup`）与手动来源归因入口。
 - 信任标签。
 - Harness Binding。
 - `SKILL.md` 渲染内容。
@@ -965,7 +1004,7 @@ Stitch 不得在首页增加以下内容：
 - 文件清单。
 - 统一库存路径。
 - Harness 路径。
-- LLM Scan 最新结果和历史。
+- LLM Scan 最新结果和历史（V2）。
 - 本地修改状态。
 - 上游更新状态。
 - 管理归属：独立 Skill 或来源 Plugin。
@@ -973,17 +1012,28 @@ Stitch 不得在首页增加以下内容：
 
 ### 18.3 Skill 操作
 
-- 采纳。
+- 采纳（含 canonical 路径直接纳管：`register_canonical_candidate`）。
+- 手动修改来源归因与自定义分组（`PATCH /api/skills/{skillId}/source`）。
 - 编辑受管 Skill。
 - 启用缺失 Harness。
 - 停用指定 Harness。
 - 批量启用。
-- 运行安全扫描。
+- 运行安全扫描（V2）。
 - 比较上游版本。
 - 更新。
 - 移除纳管。
 - 卸载。
 - 永久删除。
+
+手动来源归因修改规则（仅限已纳管 Skill，未纳管候选返回 `409 skill_not_managed`）：
+
+- `github` 模式：手动绑定 GitHub 仓库 URL 与可选子路径，开启上游跟踪（`upstreamState = tracked`），可选同时更新 `customGroup`。
+- `local_custom` 模式：清除外部仓库跟踪并将来源标记为本地自定义（`upstreamState = native`，`evidenceKind = user_bound`），可选同时更新 `customGroup`。
+- `group_only` 模式：仅修改或清空自定义分组 `customGroup`（长度上限 64 字符），不影响现有上游跟踪信息。
+
+canonical 路径直接纳管规则：
+
+- 若扫描发现候选 Skill 目录已位于 Skill King canonical store 路径下、但尚未登记进 `assets.json` manifest，采纳 Plan 生成单一动作 `register_canonical_candidate`，仅校验目录 `contentHash` 并在 manifest 中直接注册纳管，不移动或覆盖原目录文件。
 
 只有 Skill King 已接管的独立 Skill 才能编辑。待确认 Skill、外部目录、Git 工作区、Harness cache 和 Plugin Component 均不得原地编辑。
 
@@ -1022,130 +1072,127 @@ Plugin 提供的 Skill 不允许直接执行独立编辑、更新、卸载或永
 - AC-F06-08：本地修改与上游更新不冲突时，可以生成可审阅的三方合并 Plan。
 - AC-F06-09：更新冲突期间当前 Skill 和 Harness Binding 保持可用且内容不变。
 - AC-F06-10：更新自动发现，但任何更新应用都必须由用户确认。
+- AC-F06-11：扫描能自动识别 Git、ccswitch、skill-manager、Plugin 与 skills.sh 多管理器来源证据，并在证据冲突或非法路径时降级为未知来源并输出诊断。
+- AC-F06-12：已纳管 Skill 可通过 `PATCH /api/skills/{id}/source` 切换 `github`、`local_custom` 或 `group_only` 来源归因与自定义分组；未纳管 Skill 返回 `409`。
+- AC-F06-13：已位于 canonical 路径下的未登记 Skill 可直接通过 `register_canonical_candidate` Plan 注册纳管，且不破坏原目录内容。
 
 ## 19. F-07 Slash Command 管理
 
-### 19.1 页面模块
+### 19.1 现行实现模式（MVP/V1）与后续增强（V2）
 
-1. 使用中 / 待确认切换。
+- **现行实现模式（MVP/V1）**：
+  - 直接扫描 5 个客户端的命令目录中的 Markdown（`.md`）命令文件：Codex（`~/.codex/prompts`）、Claude Code（`~/.claude/commands`）、Cursor（`~/.cursor/commands`）、OpenCode（`~/.config/opencode/commands`）、Antigravity（`~/.gemini/antigravity/global_workflows`）。
+  - 按命令名聚合跨端文件，自动提取描述（优先解析 YAML frontmatter 中的 `description`，否则取正文首行），并检测各端内容是否一致（`synced` / `drifted` 跨端漂移检测）。
+  - 通过 `GET /api/commands`、`POST /api/commands`、`DELETE /api/commands/{name}` 支持创建、编辑、按勾选目标客户端同步写入及跨端删除；修改、覆盖或删除前默认自动备份至 `<SK_DATA>/backups/commands-*`（删除支持可选跳过备份）。
+- **后续增强项（V2）**：
+  - 接入统一 Canonical Store 与 `Plan -> Review -> Apply` 管线。
+  - 支持单命令映射到不同 Harness 的自定义名称及待确认采纳工作流。
+
+### 19.2 页面模块
+
+1. 统计摘要（总数、已同步、存在跨端漂移）与状态筛选。
 2. 新建命令。
-3. 搜索和标签筛选。
-4. 命令列表。
-5. Harness 覆盖。
-6. 编辑器。
-7. 内容预览。
-8. 同步计划。
+3. 搜索（V2 补充标签筛选与使用中/待确认切换）。
+4. 命令列表与漂移标识。
+5. 目标客户端覆盖勾选矩阵。
+6. Markdown 编辑器与内容预览。
+7. 同步计划预览（V2 接入统一 Plan）。
 
-### 19.2 命令字段
+### 19.3 命令字段
 
-- 显示名称。
-- 标准名称。
-- 各 Harness 映射名称。
+- 命令名称（标准名称，仅支持字母、数字、点、横线和下划线）与斜杠展示名（`/<name>`）。
 - 描述。
-- Prompt 内容。
-- 参数说明。
-- 标签。
-- 来源。
-- Harness Binding。
-- 版本和最后修改时间。
+- Prompt 正文内容。
+- 目标客户端勾选状态（`targets`）与各端真实文件路径（`paths`）。
+- 跨端一致性状态（`inSync`：`synced` / `drifted`）。
+- 最后修改时间。
+- 后续增强（V2）：各 Harness 映射名称、标签、来源、统一库存 Binding 与版本。
 
-### 19.3 创建和编辑规则
+### 19.4 创建、编辑与删除规则
 
-- 标准名称必须唯一。
-- 不同 Harness 命名限制由 Adapter 校验。
-- 映射名称冲突时阻止保存。
+- 名称去除前导 `/` 与 `.md` 后缀后校验合法性，正文不得为空。
+- 保存时向所有勾选目标写入 `<name>.md`，并从未勾选但原存在文件的目标移除；写入变更与移除前默认自动备份原文件。
+- 删除命令会清理全部 5 个客户端目录中的同名 `.md` 文件，默认先创建备份（`commands-del-*`）。
 - Prompt 支持 Markdown。
-- 离开未保存编辑器时提示确认。
-- 保存只更新统一库存，启用需经过 Plan。
+- V2 接入统一库存后：映射名称冲突阻止保存，启用/同步走 Plan/Apply。
 
-### 19.4 待确认规则
+### 19.5 待确认规则（V2 增强）
 
 - 同名同内容：允许批量采纳。
 - 同名不同内容：分别展示每个候选命令的完整内容，由用户选择采纳来源。
 - 名称不兼容：要求重命名或配置 Harness 映射。
 - 采纳后保留原 Harness Binding。
 
-### 19.5 验收标准
+### 19.6 验收标准
 
-- AC-F07-01：同一命令可映射到不同 Harness 名称。
-- AC-F07-02：命名冲突在 Apply 前被发现。
-- AC-F07-03：编辑内容未保存时不能无提示离开。
-- AC-F07-04：同步结果逐 Harness 展示。
+- AC-F07-01：能扫描 Codex、Claude Code、Cursor、OpenCode、Antigravity 五端 Slash Command 目录并准确检测跨端漂移。
+- AC-F07-02：创建、编辑或删除 Slash Command 写入各端前默认自动创建备份。
+- AC-F07-03：编辑内容未保存时提示确认，不能无提示离开。
+- AC-F07-04（V2）：接入统一库存与 Plan/Apply 后，同一命令可映射到不同 Harness 名称并在 Apply 前发现命名冲突。
 
 ## 20. F-08 MCP 管理
 
-### 20.1 MCP 字段
+### 20.1 现行实现模式（MVP/V1）与后续增强（V2）
 
-- 名称。
-- 描述。
-- 来源。
-- 版本。
-- Transport 类型。
-- Command。
-- Args。
-- URL。
-- Env key 列表。
-- OAuth 状态。
-- Harness Binding。
-- 连接状态。
-- 配置完整性。
-- 最后测试时间。
+- **现行实现模式（MVP/V1）**：
+  - 扫描 5 个客户端的 MCP 配置文件：Antigravity（`~/.gemini/config/mcp_config.json`）、Claude Code（`~/.claude.json`）、Cursor（`~/.cursor/mcp.json`）、OpenCode（`~/.config/opencode/opencode.json`）、Codex（`~/.codex/config.toml`）。
+  - 聚合同名 `stdio` / `http` MCP Server，记录跨端绑定（`bindings`）与各端配置路径（`configPaths`），并基于命令/路径特征自动推断来源类型（`builtin` 客户端内置、`external_app` 外部桌面应用、`local_tool` 插件/本地工具、`npx_cache` npx 临时缓存、`global_cli` 全局或按需 CLI、`remote` 远程 HTTP/SSE 服务、`user` 用户自定义）。
+  - 所有环境变量仅返回脱敏掩码（`maskedEnv`），不回显明文值。
+  - 自动执行可执行路径健康诊断：检测绝对路径命令失效（`broken_path`）与跨端配置漂移（`drift`），并给出 `suggestedCommand` 修复建议（如 PATH 中存在同名可执行文件则建议回退为命令名）；支持对 JSON 客户端执行一键断链修复（`POST /api/mcp/servers/{id}/fix`）。
+  - 通过 `POST /api/mcp/servers` 与 `DELETE /api/mcp/servers/{id}` 支持跨端新增/更新（JSON 客户端）与删除（JSON 客户端 + Codex `config.toml` 段落清理），所有修改与删除默认先备份至 `<SK_DATA>/backups/mcp-*`。
+- **后续增强项（V2）**：
+  - 接入统一 Canonical Store 与 `Plan -> Review -> Apply` 管线。
+  - MCP 实时连接测试（启动、握手、认证、能力发现阶段诊断）。
+  - 独立 Secret 加密存储与生命周期管理（与配置文件解耦）。
+  - 多来源配置待确认采纳工作流。
 
-### 20.2 页面模块
+### 20.2 MCP 字段
 
-1. 使用中 / 待确认切换。
-2. 搜索和 Transport 筛选。
-3. 卡片 / 矩阵视图。
-4. MCP 列表。
-5. 配置详情。
-6. Harness 配置预览。
-7. Secret 配置。
-8. 连接测试。
-9. 日志摘要。
+- 名称、Transport 类型（`stdio` / `http`）。
+- Command、Args、URL。
+- 推断来源类型（`sourceType`、`sourceLabel`、`sourceDetail`）。
+- 脱敏 Env 列表（`maskedEnv`，仅暴露 key 名称与掩码）。
+- 各端绑定状态（`bindings`）与配置文件路径（`configPaths`）。
+- 健康状态（`healthy` / `broken_path` / `drift`）、健康说明（`healthNote`）与诊断问题列表（`issues`，含 `currentCommand` / `suggestedCommand`）。
+- 后续增强（V2）：版本、OAuth 状态、连接测试状态与最后测试时间。
 
-### 20.3 Secret 规则
+### 20.3 页面模块
 
-- 只展示 env key 名称和是否已配置。
-- 已保存 Secret 不回显原值。
-- 编辑时允许覆盖，不允许读取原值。
+1. 状态汇总（总数 / 健康 / 需修复）与筛选（全部 / 健康 / 需修复）。
+2. 搜索与来源/Transport 识别展示。
+3. MCP 服务列表与健康/断链诊断卡片。
+4. 断链一键修复入口与配置编辑/删除弹窗。
+5. 后续增强（V2）：使用中/待确认切换、Harness 矩阵视图、独立 Secret 配置、连接测试与日志摘要。
+
+### 20.4 Secret 规则
+
+- 只展示 env key 名称与脱敏掩码（`••••••••`），不回显已保存原值。
 - Secret 不进入配置摘要、日志、Toast、诊断复制内容。
-- 删除 MCP 时，Secret 是否删除需单独确认。
+- 后续增强（V2）：独立加密 Secret 存储；编辑时允许覆盖、不允许读取原值；删除 MCP 时独立确认是否清理关联 Secret。
 
-### 20.4 多来源配置选择
+### 20.5 多来源配置选择与连接测试（V2 增强）
 
-- 同名 MCP 来自多个 AI 工具时，按来源分别展示完整规范化配置。
-- 展示 command、args、URL、env key 名称和来源路径。
-- env value 始终显示为脱敏值。
-- 完全一致配置允许批量采纳。
-- 配置不一致时，用户选择一份来源配置作为受管版本。
-- 不提供字段级或行级 Diff。
-- Adapter 不支持的字段必须明确提示。
-
-### 20.5 连接测试
-
-- 测试与保存分离。
-- 显示启动、握手、认证、能力发现阶段。
-- 支持超时和取消。
-- 失败展示脱敏错误。
-- 测试失败不自动删除配置。
+- **多来源配置选择（V2）**：同名 MCP 来自多个 AI 工具且配置不一致时，按来源分别展示规范化配置（env value 脱敏），由用户选定一份作为统一库存受管版本；完全一致时允许批量采纳；不提供字段级或行级 Diff；Adapter 不支持的字段明确提示。
+- **连接测试（V2）**：测试与保存分离，展示启动、握手、认证、能力发现阶段，支持超时和取消，失败展示脱敏错误且不自动删除配置。
 
 ### 20.6 验收标准
 
-- AC-F08-01：Secret 不以明文返回前端。
-- AC-F08-02：连接测试能定位失败阶段。
-- AC-F08-03：不同 AI 工具配置可按来源分别查看和选择。
-- AC-F08-04：卸载前能看到受影响 Harness 和 Secret 处理选项。
+- AC-F08-01：Secret 不以明文返回前端（`maskedEnv` 仅返回掩码）。
+- AC-F08-02：能扫描 5 个客户端的 MCP 配置、推断来源并自动识别绝对路径断链（`broken_path`）。
+- AC-F08-03：对 JSON 客户端断链 MCP 可一键修复并在写入/删除前默认创建自动备份。
+- AC-F08-04（V2）：接入 Canonical Store 后支持连接测试定位失败阶段、多来源配置采纳及独立 Secret 生命周期管理。
 
 ## 21. F-09 商城
 
-### 21.1 商城类型
+### 21.1 商城类型与版本分期
 
-- [Skill](docs/requirements/skill-marketplace.md)。
-- MCP。
-- Plugin。
-- CLI。
-
-CLI 商城负责发现和安全安装。“AI 工具”页负责已适配工具的深度管理。一个 CLI 可以已安装，但尚未提供更新、修复、资产接入等管理 Adapter。
+- **当前版本（MVP/V1）**：
+  - [Skill 商城](docs/requirements/skill-marketplace.md)：基于 skills.sh 搜索目录与 GitHub 来源准入，已完成浏览、搜索、详情预览与通过 Plan/Apply 安装的完整闭环。
+- **后续版本（V2）**：
+  - **MCP 商城**：发现、配置与安装 MCP Server。
+  - **CLI 商城**：发现与安全安装审核过的官方 CLI（可安装不等于已适配深度管理，“AI 工具”页负责已适配工具的深度管理）。
+  - **Plugin 商城**：发现、权限审查、组件预览与安装 Plugin Package。
+  - **商城来源管理、批量安装与批量更新**。
 
 Prompt / Command 不设独立商城类型。新的可复用工作流优先以 Skill 发布；需要组合多个组件时以 Plugin 发布。旧 Slash Command 仍可从本机扫描和迁移。
 
@@ -1243,11 +1290,11 @@ Skill 商城的首批搜索目录、GitHub 来源准入、信任、安全、预�
 - AC-F09-02：下载、纳管和启用状态分开展示。
 - AC-F09-03：不兼容资产不能进入 Apply。
 - AC-F09-04：下载失败可重试并清理暂存文件。
-- AC-F09-05：商城保留 CLI 分类，并明确区分“可安装”与“已适配管理”。
-- AC-F09-06：Plugin 安装前展示组件、权限、配置要求和目标 Harness。
-- AC-F09-07：Plugin 组件不被登记成独立安装资产。
-- AC-F09-08：CLI 只能使用审核过的官方来源和安装模板。
-- AC-F09-09：商城安装的 CLI 即使暂无管理 Adapter，也保存可追溯的安装收据。
+- AC-F09-05（V2）：商城保留 CLI 分类，并明确区分“可安装”与“已适配管理”。
+- AC-F09-06（V2）：Plugin 安装前展示组件、权限、配置要求和目标 Harness。
+- AC-F09-07（V2）：Plugin 组件不被登记成独立安装资产。
+- AC-F09-08（V2）：CLI 只能使用审核过的官方来源和安装模板。
+- AC-F09-09（V2）：商城安装的 CLI 即使暂无管理 Adapter，也保存可追溯的安装收据。
 
 ## 22. F-10 Plan 与 Apply
 
@@ -1355,16 +1402,13 @@ Plan 只展示操作摘要、目标、路径和新增/修改/删除文件清单�
 
 ### 23.3 页面模块
 
-1. 时间、类型、资产、结果筛选。
-2. Operation 列表。
-3. Operation 详情。
-4. 事件时间线。
-5. 文件变更。
-6. 错误详情。
-7. 备份信息。
-8. 重试和回滚。
+1. **Skill / Plugin / AI Tool 三类操作聚合筛选面板**：统一拉取并合并 Skill 操作（`GET /api/operations`）、Plugin 操作（`GET /api/plugin-operations`）与 AI Tool 操作（`GET /api/tool-operations`），按时间倒序展示；支持按**实体类型**（全部 / Skill / Plugin / AI Tool）、**操作动作**（安装 / 更新 / 修复 / 卸载等）、**执行结果**（成功 / 失败 / 已取消）与**关键词**组合筛选。
+2. Operation 列表（含动作徽标、目标对象、实体类型标签、开始时间与执行结果）。
+3. Operation 详情弹窗（查看事件时间线、错误详情、执行渠道、退出码与失败摘要）。
+4. 文件变更与备份信息。
+5. 重试与历史手动回滚入口（历史手动回滚为当前版本待补齐项）。
 
-全局侧边栏使用一个“日志”入口，页内分为“应用日志”和“操作日志”。操作日志即结构化 Operation 历史，不保存完整 stdout/stderr。
+全局侧边栏使用统一「操作记录 / 日志」入口，页内分为「应用日志」和「操作日志」。操作日志即结构化 Operation 历史，不保存完整 stdout/stderr。
 
 ### 23.4 临时实时执行输出
 
@@ -1376,11 +1420,14 @@ Plan 只展示操作摘要、目标、路径和新增/修改/删除文件清单�
 
 ### 23.5 回滚规则
 
-- 回滚前生成 Rollback Plan。
-- 检查目标文件是否被外部修改。
-- 外部修改存在时必须展示冲突。
-- 默认不覆盖 Operation 之后的用户修改。
-- 回滚本身也记录为 Operation。
+- **Apply / Update 失败自动回滚（已落地）**：
+  - Skill 与 Codex Plugin 在 Apply 或 Update 阶段发生错误时自动触发回滚，恢复原目录/软连接/manifest 或原 Plugin selector、版本与启用状态，并在回滚后执行状态复核。
+  - 回滚过程与结果写入 Operation 事件时间线（`rollback_started`、`rollback_succeeded`、`rollback_failed`）及 `rolledBack` 字段。
+- **历史手动 Rollback（当前版本待补齐项）**：
+  - 支持用户从操作历史页面打开已完成 Operation 并主动发起回滚，补齐时须遵循以下约束：
+  - 回滚前生成 Rollback Plan。
+  - 检查目标文件是否被外部修改；外部修改存在时必须展示冲突，默认不覆盖 Operation 之后的用户修改。
+  - 手动回滚本身也记录为独立 Operation。
 
 ### 23.6 备份保留规则
 
@@ -1396,10 +1443,13 @@ Plan 只展示操作摘要、目标、路径和新增/修改/删除文件清单�
 - AC-F11-02：回滚前展示恢复文件清单。
 - AC-F11-03：回滚不会静默覆盖后续外部修改。
 - AC-F11-04：备份清理规则可查看和配置。
-- AC-F11-05：侧边栏“日志”在同一页内提供应用日志和操作日志。
+- AC-F11-05：侧边栏“日志 / 操作记录”在同一页内提供应用日志与聚合操作日志（支持按 Skill / Plugin / AI Tool 实体类型、动作、结果与关键词筛选）。
 - AC-F11-06：关闭实时执行窗口后，原始输出不再可读，操作记录仍保留最终状态。
+- AC-F11-07：Skill / Codex Plugin 的 Apply 或 Update 失败时自动触发回滚并记录回滚事件结果。
 
 ## 24. F-12 LLM 安全扫描
+
+> **版本归属：V2 / 后续迭代（当前版本尚未开工）**。本节保留完整产品规格作为后续版本实施依据；当前版本通过路径校验、哈希核验、来源准入与备份机制保障写入安全，不阻塞本机资产管理闭环。
 
 ### 24.1 适用范围
 
@@ -1460,6 +1510,8 @@ Plan 只展示操作摘要、目标、路径和新增/修改/删除文件清单�
 
 ## 25. F-13 导入与导出
 
+> **版本归属：V2 / 后续迭代（当前版本尚未开工）**。本节保留本地目录/压缩包导入与脱敏资产清单跨机导出的完整规格，作为 V2 实施依据。
+
 ### 25.1 导入来源
 
 - 单个目录。
@@ -1497,6 +1549,8 @@ Plan 只展示操作摘要、目标、路径和新增/修改/删除文件清单�
 
 ## 26. F-14 全局搜索与命令
 
+> **版本归属：V2 / 后续迭代（当前版本尚未开工）**。注：macOS SwiftUI 客户端已在菜单栏与工具栏预留 `Cmd+K` 命令面板入口骨架；跨全量资产、Plugin、操作历史与设置的统一检索及快捷命令闭环在 V2 完整交付。
+
 ### 26.1 搜索范围
 
 - 资产名称。
@@ -1533,17 +1587,25 @@ Plan 只展示操作摘要、目标、路径和新增/修改/删除文件清单�
 
 ## 27. F-15 设置
 
-### 27.1 Harness 设置
+### 27.1 交互形态与分组架构（应用内全屏设置工作区）
 
-- 启用状态。
-- 检测状态。
-- 根路径。
-- 配置路径。
-- 支持资产类型。
-- 重新检测。
-- 路径验证。
+设置中心正从传统单页表单转向**应用内全屏设置工作区方向（对标 Orca 风格）**，Web 端与 macOS SwiftUI 客户端均沿此交互架构演进：
 
-### 27.2 本地存储设置
+- **左侧分组设置导航栏**：
+  - 顶部固定「返回应用」按钮与实时关键字检索框（支持按分组名与设置关键词即时过滤）。
+  - 导航分为三大分组：
+    - **偏好设置**：通用（语言、更新策略）、快捷键（macOS 原生端）。
+    - **AI 工具与资产**：工具更新源（npm 镜像源模式、自定义镜像 URL / `npmmirror` 快捷配置与失败回退官方源，联动 F-16）、存储与备份（共享库存、Plugin 仓库、备份与日志路径）。
+    - **系统**：Go Core 引擎（macOS 端 Sidecar 状态、端口、版本与一键重启）、关于（版本与架构信息）。
+- **右侧内容画布**：顶部展示面包屑（`设置 / <当前分组>`）与关闭按钮（macOS 端支持 `ESC` 快捷退出设置模式），主体采用单栏居中卡片分组展示具体配置项。
+
+### 27.2 Harness 与工具更新源设置
+
+- **工具更新源（已落地）**：配置 AI CLI 的 `npmRegistryMode`（`official` / `system` / `custom`）、自定义镜像地址（含 `npmmirror` 快捷填充）与 `fallbackToOfficial` 失败回退开关，实时预览当前生效源（`effectiveNpmRegistry`）与检测到的系统源。
+- **Harness 设置**：
+  - 启用状态、检测状态、根路径、配置路径、支持资产类型、重新检测与路径验证。
+
+### 27.3 本地存储设置
 
 - 统一库存路径。
 - Manifest 路径。
@@ -1552,7 +1614,7 @@ Plan 只展示操作摘要、目标、路径和新增/修改/删除文件清单�
 - Marketplace cache 路径。
 - Log 路径。
 
-### 27.3 扫描设置
+### 27.4 扫描设置（V2 增强）
 
 - Provider 管理。
 - 默认 Model。
@@ -1560,7 +1622,7 @@ Plan 只展示操作摘要、目标、路径和新增/修改/删除文件清单�
 - 默认扫描范围。
 - 高风险阻止策略。
 
-### 27.4 商城设置
+### 27.5 商城设置（V2 增强）
 
 - 来源列表。
 - 启用开关。
@@ -1569,7 +1631,7 @@ Plan 只展示操作摘要、目标、路径和新增/修改/删除文件清单�
 - 刷新索引。
 - 清理缓存。
 
-### 27.5 写入与备份设置
+### 27.6 写入与备份设置
 
 - Apply 前确认，默认开启且不可关闭。
 - 自动备份，默认开启且不可关闭。
@@ -1577,46 +1639,51 @@ Plan 只展示操作摘要、目标、路径和新增/修改/删除文件清单�
 - 保留天数。
 - 外部修改检测。
 
-### 27.6 通用设置
+### 27.7 通用设置
 
 - 语言：中文、English。
 - 主题偏好只保存选项，不在本 PRD 定义视觉方案。
-- 启动后自动打开浏览器。
+- 启动后自动打开浏览器（CLI/Web 场景）。
 - 版本检查。
 
-### 27.7 诊断
+### 27.8 诊断与引擎
 
 - 运行 Doctor。
-- 查看服务状态。
+- 查看服务状态与 macOS Sidecar 引擎状态（支持一键重启 Sidecar）。
 - 查看日志路径。
 - 复制脱敏诊断信息。
 - 重建索引。
 
-### 27.8 验收标准
+### 27.9 验收标准
 
 - AC-F15-01：路径修改前必须验证。
 - AC-F15-02：保存单个设置分组不阻塞其他分组。
 - AC-F15-03：复制诊断信息自动脱敏。
 - AC-F15-04：自动备份不能被关闭。
+- AC-F15-05：设置工作区支持分组导航、关键词即时过滤与快捷返回应用（macOS 端支持 `Cmd+,` 切入、`ESC` 返回），工具更新源配置保存后立即生效于后续 AI CLI 安装/更新操作。
 
 ## 28. F-16 AI 工具安装管理
 
 ### 28.1 管理范围
 
-首批管理注册表：
+当前管理注册表已扩展至 12 个 AI 工具：
 
-- Codex CLI：完整生命周期管理。
-- Claude Code CLI：完整生命周期管理。
-- Cursor：只检测、版本/路径展示和资产接入。
+- **完整生命周期管理（AI CLI，支持安装、更新、修复、卸载，6 个）**：
+  - Codex CLI（`@openai/codex` / Homebrew `codex`）
+  - Claude Code CLI（`@anthropic-ai/claude-code` / Homebrew `claude-code`）
+  - OpenCode（`opencode-ai` / Homebrew `opencode`）
+  - OpenClaw（`openclaw`）
+  - Gemini CLI（`@google/gemini-cli` / Homebrew `gemini-cli`）
+  - Qwen Code（`@qwen-code/qwen-code`）
+- **仅检测、版本/路径展示与资产接入（桌面应用，6 个）**：
+  - Cursor（`Cursor.app` / `cursor`）
+  - Antigravity（`Antigravity.app` / `Antigravity Prism.app` / `agy`）
+  - Windsurf（`Windsurf.app` / `windsurf`）
+  - VS Code（`Visual Studio Code.app` / `code`）
+  - Trae（`Trae.app` / `trae`）
+  - Kiro（`Kiro.app` / `kiro`）
 
-后续：
-
-- Gemini CLI。
-- Qwen Code。
-- Kimi Code。
-- OpenCode。
-
-商城可安装的 CLI 不会自动进入 AI 工具页。只有实现并验证管理 Adapter 的工具才进入管理注册表。
+后续计划继续扩展 Kimi Code 等更多 AI CLI 与桌面端工具。商城可安装的 CLI（V2）不会自动进入 AI 工具页；只有实现并验证管理 Adapter 的工具才进入管理注册表。
 
 ### 28.2 AI 工具字段
 
@@ -1652,7 +1719,20 @@ Plan 只展示操作摘要、目标、路径和新增/修改/删除文件清单�
 - 已安装工具尽量识别原安装渠道，并使用相同渠道更新或卸载。
 - 无法识别安装渠道时，禁止直接自动卸载；必须在 Web 界面展示风险和预计命令，由用户在弹窗中确认，不引导用户转到终端手工处理。
 
-### 28.5 安装流程
+### 28.5 npm 镜像源与失败回退设置
+
+针对通过 npm 渠道安装或更新 AI CLI 的网络稳定性需求，提供全局镜像源配置接口（`GET /api/tools/settings`、`PUT /api/tools/settings`）：
+
+- **镜像源模式（`npmRegistryMode`）**：
+  - `official`（默认）：使用官方 npm 源（`https://registry.npmjs.org/`）。
+  - `system`：继承本机 npm 系统配置的 registry（未检测到时回退至官方源）。
+  - `custom`：使用用户自定义的 HTTP/HTTPS 镜像 URL（服务端校验协议与主机名合法性并自动补齐尾斜杠）；前端设置提供一键填充 `npmmirror`（`https://registry.npmmirror.com/`）快捷按钮。
+- **失败自动回退（`fallbackToOfficial`，默认开启）**：
+  - 当选定非官方镜像源执行 npm 安装或更新失败时，自动回退至官方源重试并在操作日志中记录回退过程。
+  - 单次工具操作（`POST /api/tools/{toolId}/actions/{action}`）亦支持传入 `forceOfficialRegistry: true` 强制走官方源。
+- **配置视图回显**：接口返回 `effectiveNpmRegistry`（当前生效源）、`systemNpmRegistry`（探测到的系统源）与 `officialNpmRegistry`（官方源），便于用户在设置工作区直观核对。
+
+### 28.6 安装流程
 
 1. 检测平台、架构和依赖。
 2. 获取可安装版本。
@@ -1666,7 +1746,7 @@ Plan 只展示操作摘要、目标、路径和新增/修改/删除文件清单�
 
 安装流程不提供命令文本 Diff。
 
-### 28.6 更新流程
+### 28.7 更新流程
 
 - 检测当前版本和最新版本。
 - 展示版本号、发布时间和安装渠道。
@@ -1675,7 +1755,7 @@ Plan 只展示操作摘要、目标、路径和新增/修改/删除文件清单�
 - 更新失败时保留原版本状态，并提供重试或修复入口。
 - 更新、修复、卸载执行时自动打开临时实时输出窗口。
 
-### 28.7 卸载规则
+### 28.8 卸载规则
 
 - 展示安装渠道、可执行文件和受影响路径。
 - 默认只卸载 AI CLI 程序。
@@ -1684,7 +1764,7 @@ Plan 只展示操作摘要、目标、路径和新增/修改/删除文件清单�
 - 用户配置和资产目录不得默认删除。
 - 需要管理员权限时，明确展示原因和命令；用户允许后由 Skill King 调起系统授权并继续执行，不静默提权，也不要求用户改用 CLI 执行。
 
-### 28.8 AI 工具状态
+### 28.9 AI 工具状态
 
 - 未检测。
 - 未安装。
@@ -1699,26 +1779,27 @@ Plan 只展示操作摘要、目标、路径和新增/修改/删除文件清单�
 - 路径异常。
 - 安装渠道未知。
 
-### 28.9 Skill King 自身版本
+### 28.10 Skill King 自身版本
 
 - 在设置页显示当前版本、commit 和构建时间。
 - 只提示 GitHub Release、Homebrew 或 npm wrapper 升级方式。
 - Skill King 不在应用内自动更新自身。
 
-### 28.10 验收标准
+### 28.11 验收标准
 
-- AC-F16-01：可以检测 Codex CLI、Claude Code CLI 是否已安装。
+- AC-F16-01：可以检测管理注册表中全部 6 个 AI CLI 与 6 个桌面应用（含 Antigravity）的安装状态与版本。
 - AC-F16-02：可以显示当前版本、安装路径和安装渠道。
-- AC-F16-03：未安装工具可从 AI 工具页发起安装。
+- AC-F16-03：未安装 AI CLI 可从 AI 工具页发起安装。
 - AC-F16-04：更新和卸载使用已识别的原安装渠道。
 - AC-F16-05：卸载 AI CLI 默认保留资产和用户配置。
 - AC-F16-06：需要提权时不静默执行。
-- AC-F16-07：Cursor 等桌面应用只检测，不提供应用安装按钮。
+- AC-F16-07：Cursor、Antigravity 等桌面应用只检测，不提供应用安装按钮。
 - AC-F16-08：工具有更新时仍保留“管理”入口，更新作为额外操作。
 - AC-F16-09：更新、修复和卸载展示当次临时实时输出，关闭后不可回放。
 - AC-F16-10：用户点击“更新”后直接执行，不出现应用内二次确认。
-- AC-F16-11：卸载确认在 Web 弹窗内完成，确认后由 Skill King 执行，不引导用户手工运行 CLI。
+- AC-F16-11：卸载确认在应用内弹窗完成，确认后由 Skill King 执行，不引导用户手工运行 CLI。
 - AC-F16-12：需要管理员权限时，用户可在界面允许系统授权并继续操作。
+- AC-F16-13：可通过 `GET/PUT /api/tools/settings` 切换 `official` / `system` / `custom`（含 `npmmirror` 快捷配置）npm 镜像源；开启 `fallbackToOfficial` 后镜像源失败能自动回退官方源重试。
 
 ## 29. F-17 Plugin 管理
 
@@ -1730,17 +1811,15 @@ Plugin 页面管理安装包；Skill、MCP 等能力页面管理可用能力。P
 
 ### 29.2 功能范围
 
-1. 发现：扫描 Plugin 安装目录和 manifest，识别来源、格式和安装范围。
-2. 安装：下载、校验、解析组件、兼容性检查、Plan 和 Apply。
+1. 发现与来源分组：扫描 Plugin 安装目录、注册链与 manifest，识别来源（`marketplaceName` / `sourceKind`）、版本、运行路径和健康诊断。
+2. 完全接管：把 Codex Plugin 完整包与注册链纳入 Skill King 管理链路，并通过目标 Harness 官方 Plugin 管理能力重新安装和持续管理。
 3. 组件管理：展示 Plugin 内全部组件、类型、路径、状态和实际生效来源。
-4. 启用与作用域：按 Harness、用户级或项目级管理 Plugin Installation 和组件生效状态。
-5. 配置与 Secret：管理 Plugin 设置、环境变量、MCP 配置和 Secret 完整性。
-6. 权限与安全：审查文件、网络、命令执行、MCP、外部应用和安装脚本权限。
-7. 版本管理：查看当前版本、可用更新、更新说明、版本锁定和回滚。
-8. 卸载与修复：卸载受管文件、检查残留、校验所有权、修复损坏并记录审计。
-9. 完全接管：把 Plugin 完整包纳入 Skill King 版本仓库，并通过目标 Harness 的官方 Plugin 管理能力重新安装和持续管理。
+4. 启用与停用：通过 Plan/Apply 管线执行 Plugin 启用（`enable`）与停用（`disable`），并在变更后校验生效状态。
+5. 版本更新与失败自动回滚：通过 Plan/Apply 执行 Plugin 更新（`update`）；更新过程中任意步骤失败或状态复核未通过时，自动回滚恢复原 selector、原版本与原启用状态并验证。
+6. 卸载与审计：通过 Plan/Apply 执行 Plugin 卸载（`uninstall`）并校验移除完成，全部操作审计进入 `/api/plugin-operations`。
+7. 多工具适配与商城扩展（V2）：扩展 Claude Code、Cursor 等 Harness 的 Plugin 生命周期管理，补齐 Plugin 商城浏览、全新下载安装、细粒度权限与 Secret 配置审查。
 
-MVP 只实现第 1、3 项的只读能力。V1 / P2 完成其余生命周期管理。
+**版本分期**：当前版本（MVP/V1）已完成 **Codex Plugin** 的第 1–6 项完整本地生命周期管理（`GET/POST /api/plugins`、`GET /api/plugins/{pluginId}`、`POST /api/plugins/{pluginId}/plans/{enable|disable|update|uninstall}`、`POST /api/plans/{planId}/apply`、`GET /api/plugin-operations`）；多工具 Plugin 适配（Claude Code / Cursor）与 Plugin 商城归入 V2 后续阶段。
 
 ### 29.3 完全接管与 Harness 投放
 
@@ -1847,9 +1926,139 @@ Plugin: b
 - AC-F17-14：不支持热加载的 Harness 在 Plugin 变更后明确显示“重启后生效”。
 - AC-F17-15：Plugin 投放不使用 hardlink；symlink 仅在 Harness 官方契约明确支持时使用。
 
-## 30. 状态模型
+## 30. F-18 Rules 全局规则管理
 
-### 30.1 资产生命周期
+### 30.1 产品定位与分层模型
+
+不同 AI 工具各自维护全局指令文件（如 `AGENTS.md`、`CLAUDE.md`、`GEMINI.md`、`global.mdc`），手工维护极易导致规范漂移、重复片段堆积与相互覆盖。F-18 提供「**通用基线（`base`） + 工具专属（`harness`）**」的分层全局规则管理：
+
+- 受管规则与排序状态持久化存储于 `<SK_DATA>/shared/rules/rules.json`。
+- 同步至各客户端规则文件时，采用显式托管区块标记（`<!-- SKILL_KING_MANAGED_START -->` ... `<!-- SKILL_KING_MANAGED_END -->`）执行安全合并：只重写托管区块内容，保留区块外的用户本地手写规则。
+
+### 30.2 目标覆盖矩阵
+
+当前支持扫描、预览与同步 5 个 AI 工具的全局规则文件：
+
+| 目标 ID | AI 工具 | 默认全局规则路径 |
+|---|---|---|
+| `codex` | Codex CLI | `~/.codex/AGENTS.md` |
+| `antigravity` | Antigravity | `~/.gemini/GEMINI.md` |
+| `claude` | Claude Code | `~/.claude/CLAUDE.md` |
+| `cursor` | Cursor | `~/.cursor/rules/global.mdc` |
+| `opencode` | OpenCode | `~/.config/opencode/AGENTS.md` |
+
+### 30.3 核心能力与业务规则
+
+1. **多端规则扫描与状态识别（`GET /api/rules`）**：
+   - 检查每个目标文件是否存在、托管区块是否与最新规则基线一致、区块外是否存在已收编的旧重复段落。
+   - 计算目标状态：`synced`（已同步）、`drift`（存在差异或待去重，需要同步）、`unmanaged`（仅存在未纳管本地内容）、`missing`（文件尚未创建）。
+2. **规则 CRUD 与目标绑定（`POST /api/rules`、`DELETE /api/rules/{id}`）**：
+   - 支持创建、编辑和删除规则块（标题、摘要、Markdown 正文、作用域 `base`/`harness` 及逐目标生效开关 `targets`）。
+3. **未纳管规则块解析与去重采纳（`POST /api/rules/targets/{targetId}/adopt`）**：
+   - 自动解析托管区块外的显式注释块（`<!-- <NAME>_START --> ... <!-- <NAME>_END -->`）与二级标题 Markdown 章节（`## ...`），并与现有受管规则比对标记为 `synced`、`conflict` 或 `local_only`。
+   - 支持逐块决策：采纳为通用基线（`base`）、采纳为当前工具专属（`harness`）、保留现有基线（`use_base`）、忽略（`ignore`）或丢弃清理（`discard`，清理前默认备份至 `<SK_DATA>/backups/rules-discard-*`）。
+   - 同步时自动检测并剥离区块外与受管规则同名或正文等价的旧重复片段，避免同一规则在文件中重复出现。
+4. **全局排序与单目标自定义排序**：
+   - `POST /api/rules/reorder`：按作用域调整通用基线或工具专属规则的全局默认顺序（Web 与 macOS 端均支持拖拽/上下调整）。
+   - `POST /api/rules/targets/{targetId}/order`：为指定目标覆盖生效顺序（`targetOrder`），传空列表时恢复继承全局顺序。
+5. **Unified Diff 预览与一键同步**：
+   - `GET /api/rules/targets/{targetId}/diff`：实时计算目标文件当前内容与合并后结果的 Unified Diff（`meta` / `add` / `del` / `ctx` 行）、生效规则数及预计备份路径。
+   - `POST /api/rules/sync`：支持按指定 `targetIds` 单端同步或对全部 `needsSync = true` 目标一键同步；写入前自动备份原文件至 `<SK_DATA>/backups/rules-*`。
+
+### 30.4 验收标准
+
+- AC-F18-01：能扫描 Codex、Antigravity、Claude Code、Cursor、OpenCode 五端全局规则文件并准确识别 `synced`、`drift`、`unmanaged` 与 `missing` 状态。
+- AC-F18-02：能正确解析托管区块外的显式注释块与 `##` 章节，支持逐块采纳为通用基线或工具专属规则，并在同步时自动去重已收编旧内容。
+- AC-F18-03：支持全局规则排序及单目标自定义生效排序，且排序变化立即体现在目标 Diff 预览中。
+- AC-F18-04：同步写入前能预览完整 Unified Diff；执行同步时保留托管区块外未收编的本地手写内容，并自动备份原文件。
+- AC-F18-05：Web 端与 macOS 原生客户端均通过同一 Rules API 完成创建、采纳、排序、Diff 预览与一键同步。
+
+## 31. F-19 Hooks 钩子治理
+
+### 31.1 产品定位与阶段范围
+
+各 AI 工具及插件注册的生命周期 Hook 在卸载工具、移动目录或更换工作区后常遗留指向不存在脚本的「僵尸 Hook」，导致每次会话启动或工具调用反复报错或拖慢执行。F-19 提前从原 V2 规划落地为**跨工具 Hook 盘点、断链健康诊断与带备份一键清理**能力；Hook 创建、编辑与受管模板同步留待后续版本（V3）。
+
+### 31.2 扫描范围与配置适配
+
+通过 `GET /api/hooks` 盘点以下 5 类本机 Hook 注册源：
+
+| 工具 / 来源 | 配置文件路径 | 解析结构 | 是否允许清理 |
+|---|---|---|---|
+| Claude Code | `~/.claude/settings.json` | 嵌套事件 `hooks.<Event>[].hooks[].command` | 允许 |
+| Gemini CLI | `~/.gemini/settings.json` | 嵌套事件 `hooks.<Event>[].hooks[].command` | 允许 |
+| Cursor | `~/.cursor/hooks.json` | 扁平事件 `hooks.<Event>[].command` | 允许 |
+| Antigravity | `~/.gemini/config/hooks.json` | 分组事件 `<groupName>.<Event>[].command` | 允许 |
+| Antigravity 插件 | `~/.gemini/config/plugins/*/hooks.json` | 分组事件（标记为插件来源） | 只读（`removable = false`） |
+
+### 31.3 健康诊断与清理规则
+
+1. **脚本路径提取与断链诊断**：
+   - 从 Hook 命令中提取引号包裹的绝对路径、常见脚本绝对路径（`.sh`/`.mjs`/`.js`/`.cjs`/`.py`/`.rb`/`.zsh`/`.bash`）及相对路径（`./...`），忽略 `/bin/sh`、`/dev/*` 等系统路径。
+   - 检查脚本文件是否存在，判定状态：`healthy`（健康）、`zombie`（脚本路径不存在，附具体缺失路径说明）、`disabled`（配置中 `enabled: false`）。
+   - 列表默认将 `zombie` 置顶排序，便于优先处理。
+2. **来源归因**：
+   - 自动识别并标注来源：插件注册标注 `插件: <pluginName>`；路径/命令含 Orca 或 Dimo 特征分别标注 `Orca 残留` / `Dimo`；其余标注 `用户配置`。
+3. **带备份一键清理（`POST /api/hooks/clean`）**：
+   - 支持指定 `ids` 单项清理，或传空 `ids` 一键清理全部可移除的 `zombie` Hook；只读插件 Hook 始终被跳过。
+   - 按配置文件聚合修改，每个受影响配置文件只备份一次、重写一次；当 `backup: true` 时备份至 `<SK_DATA>/backups/hooks-*`。
+   - 前端（Web 与 macOS 端）在执行清理前提供明确确认弹窗，支持选择「备份并清理」或「直接清理」。
+
+### 31.4 验收标准
+
+- AC-F19-01：能准确扫描 Claude Code、Gemini CLI、Cursor、Antigravity 及 Antigravity 插件的 Hook 注册记录并汇总健康/僵尸/禁用统计。
+- AC-F19-02：当 Hook 引用的绝对或相对脚本路径不存在时，必须标记为 `zombie` 并展示具体断链路径原因。
+- AC-F19-03：Antigravity 插件注册的 Hook 标记为只读（`removable = false`），不得被一键清理误删。
+- AC-F19-04：执行带备份清理后，受影响配置文件先落盘备份，再精确移除目标 Hook 条目且不破坏同一配置文件中的其他健康 Hook 与配置字段。
+- AC-F19-05：清理完成后自动复扫并返回最新 Hook 快照。
+
+## 32. F-20 macOS SwiftUI 原生客户端
+
+### 32.1 产品定位与「一核双壳」原则
+
+为在 macOS 主力开发平台上提供原生响应速度、系统级窗口层次与独立桌面工作区，Skill King 采用「**一核双壳（One Core, Two Shells）**」架构（详设见 [`macOS SwiftUI 原生客户端设计规范`](docs/superpowers/specs/2026-12-14-macos-swiftui-app-design.md)）：
+
+- **唯一核心引擎（Go Core）**：`internal/*` 独占全部扫描、Plan/Apply、Backup/Rollback、Harness 适配、Rules/Hooks/MCP/Commands 治理与本地持久化逻辑。
+- **双端外壳**：macOS SwiftUI 原生客户端与 Vue 3 Web UI 共用同一套 `api/openapi.yaml` 契约与本地 HTTP API；严禁 UI 层直接读写 `~/.codex`、`~/.claude`、`~/.cursor`、`~/.gemini` 或 SQLite。
+
+### 32.2 Go Sidecar 生命周期与 Bearer Token 鉴权
+
+- **内嵌与启动**：`SkillKing.app` 内嵌 `Contents/Helpers/skill-king-core`（开发态支持 `SKILL_KING_CORE_BIN` 与本地构建产物回退），由 `SidecarSupervisor` 拉起：
+  ```text
+  skill-king-core serve --host 127.0.0.1 --port 0 --headless --auth-token-stdin
+  ```
+- **环境继承与端口隔离**：
+  - 启动前采集用户登录交互 Shell 环境（`PATH`、代理变量、`NVM_DIR`、`NPM_CONFIG_REGISTRY`、`HOMEBREW_PREFIX`）并补充常见 macOS 开发者工具目录（nvm/volta/fnm/asdf/Homebrew/`~/.local/bin`），避免 Finder 启动 App 找不到 CLI 工具。
+  - 绑定随机空闲本地端口并从 `stdout` 解析单行 JSON 就绪握手（`{"host","port","pid","version"}`），不写全局 `runtime.json`，与终端 `skill-king start` 完全隔离、可安全共存。
+- **临时 Bearer Token 鉴权**：
+  - 每次拉起 Sidecar 时生成 32 字节随机高熵 Token，通过 `stdin` 传给 Go Core 并保持管道打开；Go Core 对全部 `/api/*` 请求使用常量时间比对校验 `Authorization: Bearer <token>`，防止本机其他未授权进程调用。
+- **优雅回收与异常自愈**：
+  - App 正常退出（`applicationWillTerminate`）时关闭 `stdin`、发送 `SIGTERM` 等待优雅回收，超时后兜底 `SIGKILL`。
+  - App 异常崩溃时，`stdin` EOF 触发 Go Core 自动退出，避免僵尸进程；Sidecar 意外退出时客户端展示错误状态并支持在设置工作区「Go Core 引擎」一键重启。
+
+### 32.3 原生导航与交互规范
+
+- **macOS 26 Liquid Glass 双层约束**：
+  - **功能层（Functional Layer）**：原生左侧边栏、顶部悬浮胶囊工具栏（上下文分段控件与操作按钮）、Sheets/Popovers 采用 Liquid Glass 材质。
+  - **内容层（Content Layer）**：主画布、列表行、详情卡片、代码/Markdown 预览与 Diff 视图严禁使用玻璃材质，使用高对比度语义底色，并自动适配系统浅/深色外观及无障碍降级（Reduce Transparency / Increase Contrast / Reduce Motion）。
+- **导航分组与视图结构**：
+  - 左侧原生分栏导航分为**工作区**（总览、Skills、Plugin、全局规则、MCP 服务器、Slash command、Hooks、AI 工具）与**系统与生态**（发现商城、日志与审计）。
+  - 中间主内容区配合模块上下文分段工具栏（如 Skills 使用中/待确认、Rules 通用基线/工具专属/各端生效状态、MCP 全部/健康/需修复、Hooks 全部/僵尸/正常、Logs 应用日志/操作日志）。
+  - 右侧支持可折叠 Inspector 详情栏，以及应用内 **Orca 风格全屏设置工作区**（`Cmd+,` 切入，`ESC` 返回应用）。
+  - 系统菜单提供 `Cmd+R` 重新扫描本机、`Cmd+,` 打开设置、`Cmd+K` 命令面板入口骨架。
+
+### 32.4 验收标准
+
+- AC-F20-01：启动 `SkillKing.app` 能自动拉起内嵌 Go Sidecar、完成 stdout JSON 端口握手，且与同时运行的 `skill-king start` 互不冲突。
+- AC-F20-02：Sidecar 强制校验 `Authorization: Bearer <token>`，未授权或错误 Token 请求 `/api/*` 返回 `401`。
+- AC-F20-03：App 正常退出或异常终止后，系统进程列表中不残留 `skill-king-core` 僵尸进程。
+- AC-F20-04：通过 Finder 直接启动 App 时，Sidecar 能正确识别 nvm/Homebrew/`~/.local/bin` 中的 AI CLI（如 `codex`、`claude`、`opencode`）。
+- AC-F20-05：SwiftUI 端覆盖总览、Skills、Plugin、Rules、MCP、Slash Command、Hooks、AI 工具、Skill 商城、日志审计与全屏设置工作区，且全部读写均经由 Go Core HTTP API 完成。
+- AC-F20-06：Sidecar 异常断开时界面给出明确状态提示，并支持在设置中一键重启引擎。
+
+## 33. 状态模型
+
+### 33.1 资产生命周期
 
 ```text
 未发现
@@ -1877,7 +2086,7 @@ Plugin: b
 - 操作失败。
 - 不兼容。
 
-### 30.2 Operation 状态
+### 33.2 Operation 状态
 
 - Pending。
 - Planning。
@@ -1891,7 +2100,7 @@ Plugin: b
 - Rolled back。
 - Rollback failed。
 
-### 30.3 Harness 状态
+### 33.3 Harness 状态
 
 - 未检测。
 - 未安装。
@@ -1901,7 +2110,7 @@ Plugin: b
 - Adapter 不支持。
 - 已禁用。
 
-### 30.4 AI CLI 状态
+### 33.4 AI CLI 状态
 
 - 未检测。
 - 未安装。
@@ -1915,7 +2124,7 @@ Plugin: b
 - 卸载失败。
 - 安装渠道未知。
 
-### 30.5 Plugin 状态
+### 33.5 Plugin 状态
 
 - 未发现。
 - 已发现未纳管。
@@ -1930,54 +2139,68 @@ Plugin: b
 - 更新失败。
 - 卸载失败。
 
-## 31. 空状态
+### 33.6 Rules 目标状态
 
-### 31.1 首次使用空状态
+- `synced`：已与最新受管规则基线同步，无重复旧片段。
+- `drift`：托管区块存在差异、尚未写入托管区块或区块外存在待去重的已收编旧内容。
+- `unmanaged`：目标文件存在本地规则但尚未接入托管区块。
+- `missing`：目标全局规则文件尚未创建。
 
-- 无资产：扫描本机、导入目录、浏览商城。
-- 无 AI CLI：进入 AI 工具页安装 Codex CLI 或 Claude Code CLI。
+### 33.7 Hooks 健康状态
+
+- `healthy`：Hook 引用的脚本路径存在且处于启用状态。
+- `zombie`：Hook 引用的绝对或相对脚本路径不存在（失效僵尸 Hook）。
+- `disabled`：Hook 在客户端配置中已禁用。
+
+## 34. 空状态
+
+### 34.1 首次使用空状态
+
+- 无资产：扫描本机、浏览 Skill 商城（V2 补充本地目录导入）。
+- 无 AI CLI：进入 AI 工具页安装 Codex CLI、Claude Code CLI 等已适配 AI CLI。
 - 无 Harness：重新检测、手动添加路径。
 - 无商城来源：启用默认来源。
 
-### 31.2 筛选无结果
+### 34.2 筛选无结果
 
 - 展示当前筛选条件。
 - 提供清除筛选。
 - 不误导用户再次安装资产。
 
-### 31.3 已完成状态
+### 34.3 已完成状态
 
 - 无待确认项：显示当前配置已对齐。
 - 无冲突：显示最近扫描时间。
 - 无失败 Operation：说明当前无待恢复任务。
+- 无僵尸 Hook：显示当前客户端 Hook 配置健康。
 
-### 31.4 能力不可用
+### 34.4 能力不可用
 
 - 权限不足、平台不支持、Adapter 不支持必须单独说明。
 - 不可伪装为普通空数据。
 
-## 32. 加载状态
+## 35. 加载状态
 
-### 32.1 首屏加载
+### 35.1 首屏加载
 
 - 页面框架先显示。
 - 各模块独立加载。
 - 超过 10 秒显示当前步骤和取消入口。
 
-### 32.2 刷新
+### 35.2 刷新
 
 - 保留旧数据。
 - 标记正在刷新。
 - 完成后更新最近扫描时间。
 
-### 32.3 长任务
+### 35.3 长任务
 
 - 下载、扫描、Apply、Rollback 可后台继续。
 - 用户离开页面后任务不终止。
 - 全局任务入口显示进度。
 - 支持取消的阶段必须提供取消操作。
 
-### 32.4 写入任务
+### 35.4 写入任务
 
 展示阶段：
 
@@ -1988,11 +2211,12 @@ Plugin: b
 5. 验证。
 6. 完成或失败。
 
-## 33. 错误处理
+## 36. 错误处理
 
-### 33.1 错误类型
+### 36.1 错误类型
 
-- 服务连接失败。
+- 服务连接失败 / Sidecar 启动或握手失败。
+- 鉴权失败（Bearer Token 缺失或无效）。
 - 路径不存在。
 - 权限不足。
 - 文件锁失败。
@@ -2001,38 +2225,42 @@ Plugin: b
 - 下载失败。
 - checksum 不匹配。
 - Secret 缺失。
-- MCP 连接失败。
+- MCP 路径断链 / 连接失败（V2）。
+- Hook 脚本路径断链（僵尸 Hook）。
 - Apply 部分失败。
 - Rollback 失败。
 
-### 33.2 错误展示要求
+### 36.2 错误展示要求
 
 - 短提示说明结果。
 - 详情包含错误码、阶段、目标和建议。
 - 日志内容必须脱敏。
 - 错误详情可复制脱敏版本。
-- 提供重试、重新扫描、重新生成 Plan 或回滚入口。
+- 提供重试、重新扫描、重新生成 Plan、一键重启 Sidecar 或回滚入口。
 
-### 33.3 降级规则
+### 36.3 降级规则
 
 - 单个模块失败不阻塞其他模块。
 - 单个 Harness 失败不阻塞其他 Harness。
 - 商城来源失败不阻塞本地管理。
-- LLM Provider 失败不阻塞基础静态扫描。
+- 非官方 npm 镜像源失败且开启 `fallbackToOfficial` 时自动回退官方源重试。
+- LLM Provider 失败不阻塞基础静态扫描（V2）。
 
-## 34. 批量操作
+## 37. 批量操作
 
-### 34.1 支持操作
+### 37.1 支持操作
 
 - 批量采纳完全一致资产。
 - 批量启用缺失 Harness。
 - 批量停用。
+- 批量同步漂移 Rules 目标。
+- 一键清理全部可移除僵尸 Hook。
 - 批量扫描。
 - 批量检查更新。
-- 批量更新无冲突资产。
+- 批量更新无冲突资产（V2）。
 - 批量卸载。
 
-### 34.2 规则
+### 37.2 规则
 
 - 批量操作先分类：可自动处理、需要人工确认、存在冲突。
 - 冲突项不进入自动 Apply。
@@ -2040,49 +2268,50 @@ Plugin: b
 - 部分失败允许只重试失败项。
 - 批量永久删除要求二次确认。
 
-## 35. 搜索、筛选与排序
+## 38. 搜索、筛选与排序
 
-### 35.1 搜索字段
+### 38.1 搜索字段
 
 - 名称。
 - 描述。
 - 来源。
-- 标签。
+- 标签 / 自定义分组。
 - Harness。
 
-### 35.2 筛选条件
+### 38.2 筛选条件
 
 - 资产类型。
-- 使用状态。
+- 使用状态 / 健康状态。
 - Harness。
 - 来源。
-- 风险。
+- 风险（V2）。
 - 更新状态。
 - 本地修改。
 - 兼容平台。
 
-### 35.3 排序
+### 38.3 排序
 
 - 名称。
 - 最近修改。
 - 最近安装。
 - Harness 覆盖。
-- 风险等级。
+- 规则生效顺序（全局顺序 / 单目标自定义顺序）。
+- 风险等级（V2）。
 - 更新可用。
 - 商城热度。
 
-### 35.4 规则
+### 38.4 规则
 
-- 条件写入 URL。
+- 条件写入 URL（Web 端）。
 - 刷新后保留。
 - 提供清除全部条件。
 - 显示结果数量。
 
-## 36. 移动端功能要求
+## 39. 移动端功能要求
 
 移动端是辅助管理入口。支持查看状态、搜索、轻量启停、审批 Plan 和查看 Operation。
 
-### 36.1 必须支持
+### 39.1 必须支持
 
 - 首页。
 - 资产列表和详情。
@@ -2093,33 +2322,33 @@ Plugin: b
 - 设置查看。
 - 错误处理和回滚确认。
 
-### 36.2 可降级
+### 39.2 可降级
 
 - Harness 大型矩阵。
 - 多来源内容同时查看。
 - 大批量冲突处理。
-- 复杂 Slash Command 编辑。
+- 复杂 Slash Command 与 Rules 排序/Diff 编辑。
 - 大型 MCP 配置对比。
 
 降级能力仍提供入口，并提示使用桌面端完成。
 
-### 36.3 功能规则
+### 39.3 功能规则
 
 - 长路径可复制和横向查看。
 - 表格数据转为逐项详情。
 - 关键写入操作不因移动端省略风险信息。
 - 批量操作不能遮挡任务结果。
 
-## 37. 数据对象要求
+## 40. 数据对象要求
 
-### 37.1 Asset
+### 40.1 Asset
 
 - `id`
 - `kind`
 - `name`
 - `description`
 - `version`
-- `source`
+- `source`（含多管理器 provenance 与可选 `customGroup`）
 - `managed_status`
 - `content_hash`
 - `local_modified`
@@ -2128,7 +2357,7 @@ Plugin: b
 - `created_at`
 - `updated_at`
 
-### 37.2 Binding
+### 40.2 Binding
 
 - `subject_type`：`asset` 或 `plugin_component`
 - `subject_id`
@@ -2142,9 +2371,9 @@ Plugin: b
 - `last_applied_at`
 - `last_error`
 
-### 37.3 Harness
+### 40.3 Harness
 
-- `id`
+- `id`（`codex`、`claude_code`、`cursor`、`opencode`、`openclaw`、`antigravity`）
 - `kind`
 - `display_name`
 - `detected`
@@ -2155,7 +2384,7 @@ Plugin: b
 - `supported_asset_kinds`
 - `adapter_version`
 
-### 37.4 Plan
+### 40.4 Plan
 
 - `id`
 - `operation_type`
@@ -2169,7 +2398,7 @@ Plugin: b
 - `expires_at`
 - `status`
 
-### 37.5 Operation
+### 40.5 Operation
 
 - `id`
 - `plan_id`
@@ -2181,9 +2410,10 @@ Plugin: b
 - `events`
 - `backup_id`
 - `error_code`
+- `rolled_back`
 - `rollback_available`
 
-### 37.6 Scan Report
+### 40.6 Scan Report（V2）
 
 - `id`
 - `subject_type`
@@ -2195,7 +2425,7 @@ Plugin: b
 - `findings`
 - `created_at`
 
-### 37.7 Plugin Package
+### 40.7 Plugin Package
 
 - `id`
 - `format`
@@ -2213,7 +2443,7 @@ Plugin: b
 - `created_at`
 - `updated_at`
 
-### 37.8 Plugin Component
+### 40.8 Plugin Component
 
 - `origin_plugin_id`
 - `component_id`
@@ -2225,7 +2455,7 @@ Plugin: b
 - `detachable`
 - `status`
 
-### 37.9 Plugin Installation
+### 40.9 Plugin Installation
 
 - `id`
 - `plugin_id`
@@ -2246,206 +2476,215 @@ Plugin: b
 - `installed_at`
 - `updated_at`
 
-## 38. 安全与隐私
+### 40.10 RuleItem & RuleTargetStatus
 
-### 38.1 Secret
+- `RuleItem`：`id`、`scope`（`base` / `harness`）、`harness`、`order`、`title`、`summary`、`body`、`targets`、`updatedAt`。
+- `RuleTargetStatus`：`id`、`label`、`path`、`exists`、`status`（`synced` / `drift` / `unmanaged` / `missing`）、`needsSync`、`customOrder`、`effectiveOrder`、`activeRuleCount`、`discoveredBlocks`。
+
+### 40.11 HookItem
+
+- `id`、`harness`、`harnessLabel`、`group`、`source`、`configPath`、`scriptPath`、`events`、`command`、`status`（`healthy` / `zombie` / `disabled`）、`reason`、`removable`。
+
+### 40.12 ToolSettings
+
+- `npmRegistryMode`（`official` / `system` / `custom`）、`customNpmRegistry`、`fallbackToOfficial`、`effectiveNpmRegistry`、`systemNpmRegistry`、`officialNpmRegistry`。
+
+## 41. 安全与隐私
+
+### 41.1 Secret
 
 - API key、token、password、env value 默认视为 Secret。
-- API 不向前端返回已保存 Secret 原值。
+- API 不向前端返回已保存 Secret 原值（MCP `maskedEnv` 仅返回掩码）。
 - 日志禁止记录 Secret。
 - 复制诊断信息自动脱敏。
-- 导出文件不包含 Secret value。
+- 导出文件不包含 Secret value（V2）。
 
-### 38.2 本地服务
+### 41.2 本地服务与 Sidecar 鉴权
 
 - 默认监听 `127.0.0.1`。
 - 不默认开放远程访问。
-- Web UI 与 API 使用同源访问。
-- 非预期 Origin 请求应拒绝。
+- Web UI 与 API 使用同源访问，非预期 Origin 请求应拒绝。
+- macOS 原生客户端通过 `--headless --auth-token-stdin` 启动内嵌 Sidecar 时，强制使用 32 字节临时随机 Bearer Token 校验全部 `/api/*` 请求（常量时间比对），并在父进程退出导致 `stdin` EOF 时自动终止 Sidecar。
 
-### 38.3 文件写入
+### 41.3 文件写入
 
 - 原子写。
 - 文件锁。
-- Apply 前备份。
-- 写入后 hash 验证。
+- Apply / 同步 / 清理前自动备份。
+- 写入后 hash 验证（Skill / Plugin 管线）。
 - 删除操作记录路径。
 
-### 38.4 远程下载
+### 41.4 远程下载
 
 - 使用 HTTPS。
 - 支持 checksum 或签名验证。
 - 下载到暂存区后再解析。
 - 不直接执行下载包中的脚本。
 
-## 39. 非功能要求
+## 42. 非功能要求
 
-### 39.1 性能
+### 42.1 性能
 
-- 本地服务启动目标：2 秒内进入可连接状态。
+- 本地服务（含 macOS Sidecar）启动目标：2 秒内进入可连接状态。
 - 首页首屏目标：本地 API 正常时 1 秒内显示框架和缓存数据。
 - 1000 个资产内，搜索和筛选响应目标低于 200ms。
 - 扫描和下载不能阻塞 UI 浏览。
 
-### 39.2 可靠性
+### 42.2 可靠性
 
 - Apply 过程中进程退出后，重启可识别未完成 Operation。
 - Manifest 损坏时可从备份或扫描重建。
 - SQLite 操作使用事务。
 - 写入失败不能留下半写文件。
 
-### 39.3 可访问性
+### 42.3 可访问性
 
 - 核心功能可键盘操作。
 - 状态不能只依赖颜色。
 - Dialog 和 Sheet 管理焦点。
 - 图标按钮有可访问名称。
+- macOS 原生客户端自动响应 Reduce Transparency、Increase Contrast 与 Reduce Motion 无障碍设置。
 
-### 39.4 国际化
+### 42.4 国际化
 
-- 首批支持简体中文和 English。
+- 首批支持简体中文和 English（Web 与 macOS 双端）。
 - 资产原文不强制翻译。
 - 错误码与展示文案分离。
 - 日期、数量和路径按本机环境展示。
 
-### 39.5 兼容性
+### 42.5 兼容性
 
-- macOS ARM64、x64。
-- Linux x64、ARM64。
+- macOS ARM64、x64（macOS 原生客户端要求 macOS 26+ Liquid Glass 环境）。
+- Linux x64、ARM64（CLI + Web UI）。
 - Chromium、Safari、Firefox 当前稳定版。
 - Windows 后置，但数据模型不写死 POSIX 路径。
 
-### 39.6 隐私
+### 42.6 隐私
 
 - 默认不发送产品使用遥测。
 - 商城请求只发送必要查询参数。
-- LLM Scan 请求在提交前排除本机无关内容和 Secret。
+- LLM Scan 请求在提交前排除本机无关内容和 Secret（V2）。
 
-## 40. 验收总表
+## 43. 验收总表
 
-### 40.1 资产发现
+### 43.1 资产发现
 
-- 能检测首批 Harness。
-- 能检测 Codex CLI、Claude Code CLI 安装状态。
-- 能扫描 Skill、MCP、Slash Command。
-- 能只读扫描 Plugin、manifest 和内含组件。
-- 能识别一致、冲突、缺失和本地修改。
+- 能识别 6 个 Harness 注册表（Codex、Claude Code、Cursor、Antigravity、OpenCode、OpenClaw）及其能力边界。
+- 能检测管理注册表中全部 12 个 AI 工具（6 个 AI CLI + 6 个桌面应用，含 Antigravity）的安装状态与版本。
+- 能扫描 Skill（含 Git / ccswitch / skill-manager / Plugin / skills.sh 来源识别）、Rules、MCP、Slash Command、Hooks 与 Codex Plugin。
+- 能识别一致、冲突、漂移、断链、僵尸 Hook、缺失和本地修改。
 
-### 40.2 资产管理
+### 43.2 资产管理
 
-- 能采纳到统一库存。
-- 能按 Harness 启用和停用。
-- 能查看来源、版本、内容、路径和 Binding。
+- Skill 能采纳到统一库存（含 canonical 路径直接纳管）、手动修改来源归因与自定义分组、按 Harness 启停、编辑与三方合并更新。
+- Codex Plugin 能按来源分组查看组件、完成注册链完全接管，并通过 Plan/Apply 执行启用、停用、更新（含失败自动回滚）与卸载。
+- MCP 与 Slash Command 能跨 5 端扫描、识别断链/漂移，并带自动备份执行一键修复/编辑/删除。
 - 能区分独立资产与 Plugin Component，并追踪组件所有权。
-- 能安全移除、卸载和删除。
 
-### 40.3 AI 工具
+### 43.3 AI 工具
 
-- 能查看管理注册表中 Codex CLI、Claude Code CLI 和 Cursor 的检测状态。
-- 能查看当前版本、最新版本、路径和安装渠道。
-- 能安装、更新、修复和卸载 AI CLI。
-- 卸载默认保留用户配置和扩展资产。
-- 更新快捷操作不替换管理入口。
-- 写操作存在临时实时输出，关闭后不保存原始输出。
+- 能查看管理注册表中 6 个 AI CLI 与 6 个桌面应用（含 Antigravity）的检测状态、版本、路径与安装渠道。
+- 能安装、更新、修复和卸载已适配 AI CLI，卸载默认保留用户配置和扩展资产。
+- 能通过 `GET/PUT /api/tools/settings` 配置 npm 镜像源（`official` / `system` / `custom` 含 `npmmirror` 快捷配置）与失败自动回退官方源。
+- 更新快捷操作不替换管理入口；写操作存在临时实时输出，关闭后不保存原始输出。
 
-### 40.4 商城
+### 43.4 商城
 
-- 能搜索和查看详情。
+- 当前版本（MVP/V1）能完成 Skill 商城搜索、详情预览与通过 Plan/Apply 安装。
 - 能区分下载、纳管和启用状态。
-- V1 能完成 Skill、MCP、Plugin 和审核过的 CLI 安装。
-- Plugin 安装前能查看组件、权限、配置要求和目标 Harness。
-- CLI 商城能区分可安装与已适配深度管理。
+- V2 补齐 MCP、CLI、Plugin 商城，并在安装前展示组件、权限、配置要求与目标 Harness，区分 CLI 可安装与已适配深度管理。
 
-### 40.5 安全写入
+### 43.5 安全写入与回滚
 
-- 所有写入前生成 Plan。
-- Apply 前创建备份。
-- 外部修改会阻止旧 Plan。
-- Operation 有完整审计记录。
-- 能生成并执行 Rollback Plan。
+- Skill 与 Codex Plugin 写入前生成 Plan、Apply 前创建备份、外部修改阻止旧 Plan，且 Apply/Update 失败自动回滚并记录审计事件。
+- Rules、MCP、Slash Command、Hooks 写入与清理前默认创建自动备份（Rules 同步前提供 Unified Diff 预览）。
+- 统一日志中心聚合 Skill / Plugin / AI Tool 三类操作历史；用户从历史主动发起手动 Rollback Plan 为当前待补齐项。
 
-### 40.6 Secret
+### 43.6 Secret 与本地安全
 
-- UI 不回显 Secret 原值。
+- UI 不回显 Secret 原值（MCP `maskedEnv` 脱敏）。
 - 日志、错误、配置摘要、导出均脱敏。
-- MCP 配置能显示 Secret 完整性。
+- macOS Sidecar 强制启用 32 字节临时 Bearer Token 鉴权与父进程退出自动回收。
 
-### 40.7 状态完整性
+### 43.7 状态完整性
 
 - 每个页面具备加载、空、错误和成功状态。
 - 长任务可离开页面后继续查看。
 - 部分失败能逐项定位。
 
-### 40.8 响应式
+### 43.8 响应式与双壳体验
 
-- 桌面端支持完整管理。
-- 移动端支持查看、搜索、轻量操作和审批。
-- 移动端不省略危险操作影响信息。
+- Web 桌面端支持完整管理，移动端支持查看、搜索、轻量操作和审批且不省略危险操作影响信息。
+- macOS SwiftUI 原生客户端覆盖全部核心工作区与 Orca 风格全屏设置工作区，全部读写经由 Go Sidecar API 完成。
 
-## 41. 实施优先级
+### 43.9 Rules 与 Hooks 专项验收
 
-### P0：必须完成
+- Rules 能完成五端扫描、未纳管块解析与去重采纳、全局/单目标排序、Unified Diff 预览与带备份一键同步。
+- Hooks 能完成跨工具扫描、脚本断链僵尸诊断、只读插件 Hook 保护与带备份一键清理。
 
-- CLI 启停。
-- 首次诊断。
-- Codex CLI、Claude Code CLI 安装管理。
-- Harness 检测。
-- 扫描与发现。
-- Skill 使用中和待确认。
-- 统一库存和 Binding。
-- Plugin Package、Plugin Component、Plugin Installation 和所有权模型。
-- Plugin 只读发现、组件清单和来源展示。
-- Plan、Apply、Backup、Audit、Rollback。
-- 基础设置。
+## 44. 实施优先级
 
-### P1：首版完整体验
+### P0：已落地核心闭环（当前版本基线）
 
-- Slash Command 管理。
-- MCP 管理和 Secret。
-- LLM Scan。
-- 操作历史。
-- 统一日志中心（应用日志 + 结构化操作日志）。
-- CLI 写操作临时实时输出窗口。
-- 导入和导出。
-- 移动端基础支持。
+- CLI 启停、Doctor 与 Sidecar 模式（`--headless` / `--auth-token-stdin` / Bearer Token 鉴权）。
+- 6 个 Harness 注册表与 12 个 AI 工具检测/管理注册表（含 Antigravity、npm 镜像源与回退设置）。
+- Skill 扫描、多管理器来源识别、手动来源归因修改、canonical 直接纳管、编辑、三方合并更新、Plan/Apply/Backup/Audit 与失败自动回滚。
+- Codex Plugin 扫描、来源分组、注册链完全接管、启用/停用/更新/卸载与失败自动回滚。
+- Rules 全局规则五端扫描、去重采纳、全局/单目标排序、Unified Diff 预览与一键同步（F-18）。
+- Hooks 跨工具扫描、僵尸 Hook 诊断与带备份一键清理（F-19）。
+- MCP 与 Slash Command 跨 5 端扫描、断链一键修复 / 漂移检测与带备份直写。
+- Skill 商城搜索、预览与安装闭环。
+- 统一日志中心（持久化应用日志 + Skill/Plugin/AI Tool 聚合操作日志 + CLI 写操作临时实时输出窗口）。
+- macOS SwiftUI 原生客户端（一核双壳，F-20）。
 
-### P2：商城闭环
+### P1：当前版本待补齐与体验升级
 
-- [Skill 商城安装和更新](docs/requirements/skill-marketplace.md)。
-- MCP 商城配置和安装。
-- Plugin 商城安装、权限审查、配置、启停、更新、回滚、卸载和修复。
-- 商城来源管理。
-- CLI 商城发现与安装。
-- 批量更新。
+- 设置中心全面完成应用内全屏设置工作区（Orca 风格）升级与全部配置分组补齐（Web + macOS 双端）。
+- 用户从操作历史页面主动发起手动 Rollback（生成并执行 Rollback Plan）。
+- 持续扩展 AI 工具注册表（Kimi Code 等更多 CLI 与桌面端）。
+- 移动端基础体验打磨与 macOS 原生客户端分发打包（DMG / 公证）。
 
-### P3：后续扩展
+### P2：V2 版本（高级治理、效率工具与全类型商城）
 
-- Hook、Agent 作为独立组件类型。
-- 第二批 Harness。
-- Windows。
+- **F-12 LLM 安全扫描**（Provider 配置、AI 辅助扫描任务、风险报告与强制继续审计）。
+- **F-13 本地目录导入与清单导出**（目录/压缩包/Manifest 导入预览与脱敏跨机导出）。
+- **F-14 全局搜索与命令面板（Cmd+K）**（跨全量资产、操作与设置的统一检索及快捷命令闭环）。
+- **F-09 MCP 商城、CLI 商城、Plugin 商城**、多商城来源管理、批量安装与批量更新。
+- MCP 与 Slash Command 接入统一 Canonical Store 与 Plan/Apply 管线、MCP 连接测试与独立 Secret 管理。
+- 多工具 Plugin 适配（Claude Code、Cursor 等）。
+
+### P3：远期扩展（V3）
+
+- Hook 创建、编辑与受管模板同步。
+- Agent 独立组件类型、通用 Prompt 与配置片段。
+- 更多 Harness 深度写入适配（含 OpenCode / OpenClaw Skill 写入）。
+- Windows 平台写入支持。
 - 团队清单和跨设备迁移增强。
 
-## 42. 已确定业务决策
+## 45. 已确定业务决策
 
-1. Web UI 是日常管理主入口，Skill King CLI 是启动和自动化入口。
-2. 统一库存和 Harness Binding 分开管理。
-3. 所有写入先 Plan，Apply 前强制备份。
+1. 产品采用「一核双壳」架构：Go Core 为唯一业务核心，macOS SwiftUI 原生客户端为 macOS 旗舰桌面入口，Web UI 覆盖 Linux、远程开发机与轻量 CLI 场景，Skill King CLI 负责启停、自动化与 Sidecar 承载；双端 UI 严禁绕过 Go Core 直接读写本机配置或数据库。
+2. 统一库存和 Harness Binding 分开管理（Skill 与 Plugin 优先落地；MCP 与 Slash Command 现行采用带自动备份直写模式，V2 接入 Canonical Store 与 Plan/Apply）。
+3. Skill 与 Codex Plugin 写入先 Plan，所有高风险写入/同步/清理前强制或默认创建备份；Skill 与 Codex Plugin 支持 Apply/Update 失败自动回滚，历史手动 Rollback 为当前待补齐项。
 4. 冲突内容不自动覆盖。
 5. 移除纳管默认保留 Harness 文件。
 6. 本地修改存在时阻止静默更新。
-7. Secret 不允许从后端回显原值。
-8. AI CLI 只使用官方支持且可审计的安装渠道。
+7. Secret 不允许从后端回显原值；macOS Sidecar 强制使用 32 字节临时 Bearer Token 保护本地 `/api/*` 接口。
+8. AI CLI 只使用官方支持且可审计的安装渠道，并允许用户配置 npm 镜像源与失败自动回退官方源。
 9. 移动端定位为辅助入口。
 10. 备份默认保留最近 20 次或 30 天。
 11. 默认不发送产品遥测。
 12. Skill King 自身只提示更新，不自动更新。
-13. 不提供通用代码 IDE 或任意资产的结构化 Diff；Skill 编辑与更新提供必要的目录级、文件级和文本三方 Diff。
+13. 不提供通用代码 IDE 或任意资产的结构化 Diff；Skill 编辑与更新提供目录级、文件级和文本三方 Diff，Rules 全局规则同步提供 Unified Diff 预览。
 14. 首页内容以第 15 节为唯一依据。
 15. 首页优先展示 AI 工具状态、待处理事项和扩展资产概览。
 16. Stitch 必须使用第 15 节规定的演示名称和数据，不得自行生成业务内容。
-17. Plugin 是版本化 Package，不属于普通 AssetKind。
+17. Plugin 是版本化 Package，不属于普通 AssetKind；当前版本已完成 Codex Plugin 完整本地生命周期管理，多工具适配（Claude Code / Cursor）与 Plugin 商城归入 V2。
 18. Plugin Component 可出现在对应能力页面，但生命周期默认由所属 Plugin 管理。
 19. 同名独立资产与 Plugin Component 保留不同来源和所有权，不按名称或内容 hash 自动合并。
-20. 商城类型为 Skill、MCP、Plugin、CLI；CLI 商城负责发现和安装，“AI 工具”只管理已适配 Adapter 的工具。
-21. 侧边栏使用统一“日志”入口，包含持久化的应用日志和结构化操作日志。
+20. 商城当前版本聚焦 Skill 商城完整闭环；MCP、CLI、Plugin 商城归入 V2（CLI 商城负责发现和安装，“AI 工具”只管理已适配 Adapter 的工具）。
+21. 侧边栏使用统一「操作记录 / 日志」入口，包含持久化的应用日志和 Skill / Plugin / AI Tool 聚合结构化操作日志。
 22. 单次 CLI 实时输出只存在于执行窗口，关闭后不缓存、不回放、不持久化。
+23. Rules 全局规则采用 `SKILL_KING_MANAGED_START/END` 显式托管区块合并策略，保留区块外用户手写内容，并在同步时自动对已收编的旧重复段落去重。
+24. Hooks 治理提前落地为跨工具盘点、脚本断链僵尸诊断与带备份一键清理（只读插件 Hook 禁止误删）；Hook 创建与编辑留待后续版本。
+25. 原 PRD 中尚未开工的 4 项——F-12 LLM 安全扫描、F-13 本地目录导入与清单导出、F-14 全局搜索与命令面板（Cmd+K）以及 F-09 中的 MCP/CLI 商城——明确调整至 V2 / 后续迭代；当前版本聚焦现行核心闭环、Orca 风格全屏设置工作区升级、历史手动回滚补齐与 AI 工具矩阵扩展。

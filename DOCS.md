@@ -69,6 +69,7 @@
 | [Skill 纵向闭环设计](docs/superpowers/specs/2026-07-15-skill-vertical-slice-design.md) | `docs/superpowers/specs/2026-07-15-skill-vertical-slice-design.md` | Skill 发现、领域模型、API、安全写入链、前端接入与测试策略。 |
 | [项目文档导航中心设计](docs/superpowers/specs/2026-07-15-documentation-navigation-center-design.md) | `docs/superpowers/specs/2026-07-15-documentation-navigation-center-design.md` | 本导航中心的范围、结构、维护方式与验收标准。 |
 | [Codex Plugin 管理设计](docs/superpowers/specs/2026-07-19-codex-plugin-management-design.md) | `docs/superpowers/specs/2026-07-19-codex-plugin-management-design.md` | Codex Plugin 真实扫描、完全接管、官方投放、更新、卸载与页面接入设计。 |
+| [macOS SwiftUI 原生客户端设计规范](docs/superpowers/specs/2026-12-14-macos-swiftui-app-design.md) | `docs/superpowers/specs/2026-12-14-macos-swiftui-app-design.md` | 一核双壳架构、Go Sidecar 生命周期、OpenAPI 三端生成与 macOS 26 Liquid Glass 设计规范。 |
 
 ## 实施计划
 

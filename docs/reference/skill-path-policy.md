@@ -8,7 +8,7 @@
 [`harness-official-configuration-paths.md`](harness-official-configuration-paths.md) 和
 [`asset-binding-target-map.md`](../requirements/asset-binding-target-map.md)。若其他文档中的 Skill 路径或管理规则与本文冲突，以本文为准。
 
-- 覆盖：Codex、Claude Code、Cursor、OpenCode、OpenClaw。
+- 覆盖：Codex、Claude Code、Cursor、OpenCode、OpenClaw、Antigravity。
 - 官方事实核验日期：2026-07-17。
 - 产品策略确认日期：2026-07-17。
 - 信息来源：各 Harness 官方文档或官方源码仓库。
@@ -65,6 +65,8 @@ Skill King 是用户级 Skill 管理器，管理对象是用户从外部安装�
 | OpenCode | `$HOME/.config/opencode/skills/<name>/SKILL.md` | 推荐 | 是（只读） | 后置 | OpenCode 用户级唯一默认写入目标 |
 | OpenClaw | `$HOME/.openclaw/skills/<name>/SKILL.md` | 推荐 | 后置 | 后置 | OpenClaw 用户级唯一默认写入目标 |
 | OpenClaw | `$HOME/.agents/skills/<name>/SKILL.md` | 推荐 | 后置 | 否 | 共享目录；可能由 Codex 绑定拥有 |
+| Antigravity | `$HOME/.gemini/config/skills/<name>/SKILL.md` | 推荐 | 是 | 是 | Antigravity 用户级专属目录，保持独立开关 |
+| Antigravity | `$HOME/.agents/skills/<name>/SKILL.md` | 支持 | 是 | 否 | 共享目录；可能由 Codex 绑定拥有 |
 
 ### 兼容或迁移路径
 
@@ -75,6 +77,7 @@ Skill King 是用户级 Skill 管理器，管理对象是用户从外部安装�
 | Cursor | `$HOME/.codex/skills/<name>/SKILL.md` | 兼容 | 只读扫描，不写入 | 可能是旧 Codex 安装 |
 | OpenCode | `$HOME/.claude/skills/<name>/SKILL.md` | 兼容 | 只读扫描，不写入 | 可能由 Claude Code 绑定拥有 |
 | OpenCode | `$HOME/.agents/skills/<name>/SKILL.md` | 兼容 | 只读扫描，不写入 | 可能由 Codex 绑定拥有 |
+| Antigravity | `$HOME/.agents/skills/<name>/SKILL.md` | 兼容 | 只读扫描，不写入 | 可能由 Codex 绑定拥有 |
 
 兼容路径只形成“Harness 可以发现”的观察关系，不形成该 Harness 的直接受管绑定。删除某个 Harness 的专属绑定后，兼容路径仍可能让该 Harness 继续发现同一 Skill。
 
@@ -137,6 +140,15 @@ OpenCode 官方从当前工作目录向 Git worktree 根逐层查找项目目录
 | `EXTRA` | `skills.load.extraDirs` | 支持 | 默认忽略，不进入全局管理 |
 | `SYSTEM` | OpenClaw 随产品内置 | 支持 | 不扫描文件系统 |
 
+### Antigravity
+
+| 作用域 | 路径 | 官方状态 | Skill King 策略 |
+|---|---|---|---|
+| `USER` dedicated | `$HOME/.gemini/config/skills` | 推荐 | 扫描、管理、写入 |
+| `USER` compatibility | `$HOME/.agents/skills` | 兼容 | 只读扫描，不写入 |
+| `REPO` | `.agents/skills`（及 `.agent/` 等工作区目录） | 推荐 | 忽略；由项目和 Git 管理 |
+| `SYSTEM` | `$HOME/.gemini/antigravity/builtin/skills` | 支持 | 不扫描文件系统 |
+
 ## 写入规则
 
 Skill King 只向以下用户级目标写入：
@@ -148,6 +160,7 @@ Skill King 只向以下用户级目标写入：
 | Cursor | `$HOME/.cursor/skills/<name>` |
 | OpenCode | `$HOME/.config/opencode/skills/<name>` |
 | OpenClaw | `$HOME/.openclaw/skills/<name>` |
+| Antigravity | `$HOME/.gemini/config/skills/<name>` |
 
 写入必须遵守：
 
