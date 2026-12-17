@@ -121,6 +121,67 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /settings:
+    get:
+      operationId: getSettings
+      summary: Get persisted local Skill King application settings.
+      responses:
+        "200":
+          description: Current local application settings and resolved storage paths.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AppSettingsResponse"
+    put:
+      operationId: updateSettings
+      summary: Update persisted local Skill King application settings.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AppSettingsUpdateRequest"
+      responses:
+        "200":
+          description: Updated local application settings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AppSettingsResponse"
+        "400":
+          description: Invalid settings request or validation error.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /doctor:
+    get:
+      operationId: getDoctorReport
+      summary: Inspect local environment, Harness paths, permissions, and Skill King storage health.
+      responses:
+        "200":
+          description: Environment diagnostic report.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DoctorReport"
+  /doctor/run:
+    post:
+      operationId: runDoctor
+      summary: Run a fresh local environment diagnostic check.
+      responses:
+        "200":
+          description: Fresh environment diagnostic report.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DoctorReport"
+        "400":
+          description: Invalid doctor run request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /tools/{toolId}/actions/{action}:
     post:
       operationId: startToolAction
@@ -2352,3 +2413,181 @@ components:
         failure: { $ref: "#/components/schemas/ErrorResponse" }
         compensationAttempted: { type: boolean }
         compensationSucceeded: { type: boolean }
+    AppLocale:
+      type: string
+      enum: [zh-CN, en]
+      x-enum-varnames: [AppLocaleZhCN, AppLocaleEn]
+    AppTheme:
+      type: string
+      enum: [system, light, dark]
+      x-enum-varnames: [AppThemeSystem, AppThemeLight, AppThemeDark]
+    DoctorStatus:
+      type: string
+      enum: [healthy, warning, error]
+      x-enum-varnames: [DoctorStatusHealthy, DoctorStatusWarning, DoctorStatusError]
+    HarnessDoctorStatus:
+      type: string
+      enum: [healthy, warning, error, disabled, not_installed]
+      x-enum-varnames: [HarnessDoctorStatusHealthy, HarnessDoctorStatusWarning, HarnessDoctorStatusError, HarnessDoctorStatusDisabled, HarnessDoctorStatusNotInstalled]
+    StorageKind:
+      type: string
+      enum: [directory, file]
+      x-enum-varnames: [StorageKindDirectory, StorageKindFile]
+    GeneralSettings:
+      type: object
+      required: [locale, theme, autoCheckUpdates, openBrowserOnStart, scanOnStartup, onboardingDoctorCompleted]
+      properties:
+        locale: { $ref: "#/components/schemas/AppLocale" }
+        theme: { $ref: "#/components/schemas/AppTheme" }
+        autoCheckUpdates: { type: boolean }
+        openBrowserOnStart: { type: boolean }
+        scanOnStartup: { type: boolean }
+        onboardingDoctorCompleted: { type: boolean }
+    GeneralSettingsPatch:
+      type: object
+      properties:
+        locale: { $ref: "#/components/schemas/AppLocale" }
+        theme: { $ref: "#/components/schemas/AppTheme" }
+        autoCheckUpdates: { type: boolean }
+        openBrowserOnStart: { type: boolean }
+        scanOnStartup: { type: boolean }
+        onboardingDoctorCompleted: { type: boolean }
+    HarnessSetting:
+      type: object
+      required: [id, label, enabled, defaultPath]
+      properties:
+        id: { $ref: "#/components/schemas/HarnessKind" }
+        label: { type: string }
+        enabled: { type: boolean }
+        customPath: { type: string }
+        defaultPath: { type: string }
+    HarnessSettingPatch:
+      type: object
+      required: [id]
+      properties:
+        id: { $ref: "#/components/schemas/HarnessKind" }
+        enabled: { type: boolean }
+        customPath: { type: string }
+    BackupPolicy:
+      type: object
+      required: [autoBackup, confirmBeforeApply, retentionDays, maxBackups]
+      properties:
+        autoBackup: { type: boolean }
+        confirmBeforeApply: { type: boolean }
+        retentionDays: { type: integer, minimum: 1, maximum: 365 }
+        maxBackups: { type: integer, minimum: 1, maximum: 500 }
+    BackupPolicyPatch:
+      type: object
+      properties:
+        autoBackup: { type: boolean }
+        confirmBeforeApply: { type: boolean }
+        retentionDays: { type: integer, minimum: 1, maximum: 365 }
+        maxBackups: { type: integer, minimum: 1, maximum: 500 }
+    StoragePaths:
+      type: object
+      required: [dataDir, sharedSkillsDir, pluginPackagesDir, pluginInstallationsDir, manifestDir, backupDir, databaseFile, marketplaceCacheDir, logFile, settingsFile]
+      properties:
+        dataDir: { type: string }
+        sharedSkillsDir: { type: string }
+        pluginPackagesDir: { type: string }
+        pluginInstallationsDir: { type: string }
+        manifestDir: { type: string }
+        backupDir: { type: string }
+        databaseFile: { type: string }
+        marketplaceCacheDir: { type: string }
+        logFile: { type: string }
+        settingsFile: { type: string }
+    AppSettingsResponse:
+      type: object
+      required: [general, harnesses, backup, storage]
+      properties:
+        general: { $ref: "#/components/schemas/GeneralSettings" }
+        harnesses:
+          type: array
+          items: { $ref: "#/components/schemas/HarnessSetting" }
+        backup: { $ref: "#/components/schemas/BackupPolicy" }
+        storage: { $ref: "#/components/schemas/StoragePaths" }
+        tools: { $ref: "#/components/schemas/ToolSettingsResponse" }
+        updatedAt: { type: string, format: date-time }
+    AppSettingsUpdateRequest:
+      type: object
+      properties:
+        general: { $ref: "#/components/schemas/GeneralSettingsPatch" }
+        harnesses:
+          type: array
+          items: { $ref: "#/components/schemas/HarnessSettingPatch" }
+        backup: { $ref: "#/components/schemas/BackupPolicyPatch" }
+        tools: { $ref: "#/components/schemas/ToolSettingsUpdateRequest" }
+    DoctorPlatformInfo:
+      type: object
+      required: [os, arch]
+      properties:
+        os: { type: string }
+        arch: { type: string }
+    DoctorServiceInfo:
+      type: object
+      required: [name, status, version, apiRevision, pid]
+      properties:
+        name: { type: string }
+        status: { type: string }
+        version: { type: string }
+        apiRevision: { type: integer }
+        pid: { type: integer }
+    DoctorSummary:
+      type: object
+      required: [overallStatus, total, healthy, warnings, errors, notInstalled, disabled]
+      properties:
+        overallStatus: { $ref: "#/components/schemas/DoctorStatus" }
+        total: { type: integer }
+        healthy: { type: integer }
+        warnings: { type: integer }
+        errors: { type: integer }
+        notInstalled: { type: integer }
+        disabled: { type: integer }
+    HarnessDiagnostic:
+      type: object
+      required: [id, label, enabled, installed, status, assetPath, configPath, usingCustomPath, exists, readable, writable, message]
+      properties:
+        id: { $ref: "#/components/schemas/HarnessKind" }
+        label: { type: string }
+        enabled: { type: boolean }
+        installed: { type: boolean }
+        status: { $ref: "#/components/schemas/HarnessDoctorStatus" }
+        assetPath: { type: string }
+        configPath: { type: string }
+        usingCustomPath: { type: boolean }
+        exists: { type: boolean }
+        readable: { type: boolean }
+        writable: { type: boolean }
+        message: { type: string }
+        remediation: { type: string }
+    StorageDiagnostic:
+      type: object
+      required: [id, label, kind, path, status, exists, readable, writable, message]
+      properties:
+        id: { type: string }
+        label: { type: string }
+        kind: { $ref: "#/components/schemas/StorageKind" }
+        path: { type: string }
+        status: { $ref: "#/components/schemas/DoctorStatus" }
+        exists: { type: boolean }
+        readable: { type: boolean }
+        writable: { type: boolean }
+        message: { type: string }
+        remediation: { type: string }
+    DoctorReport:
+      type: object
+      required: [checkedAt, version, platform, service, summary, harnesses, storage, sanitizedReport]
+      properties:
+        checkedAt: { type: string, format: date-time }
+        version: { type: string }
+        platform: { $ref: "#/components/schemas/DoctorPlatformInfo" }
+        service: { $ref: "#/components/schemas/DoctorServiceInfo" }
+        summary: { $ref: "#/components/schemas/DoctorSummary" }
+        harnesses:
+          type: array
+          items: { $ref: "#/components/schemas/HarnessDiagnostic" }
+        storage:
+          type: array
+          items: { $ref: "#/components/schemas/StorageDiagnostic" }
+        sanitizedReport: { type: string }

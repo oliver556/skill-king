@@ -780,4 +780,154 @@ final class SkillKingAPIClientTests: XCTestCase {
             XCTFail("Expected DecodingError, got \(error)")
         }
     }
+
+    // MARK: - Settings & Doctor Endpoints
+
+    func testSettingsGetAndUpdateEncodingAndDecoding() async throws {
+        let recorder = RequestRecorder()
+        let responseJSON = """
+        {
+          "general": {
+            "locale": "en",
+            "theme": "dark",
+            "autoCheckUpdates": true,
+            "openBrowserOnStart": false,
+            "scanOnStartup": true,
+            "onboardingDoctorCompleted": true
+          },
+          "harnesses": [
+            {
+              "id": "codex",
+              "label": "Codex",
+              "enabled": true,
+              "customPath": "/tmp/codex-skills",
+              "defaultPath": "/Users/test/.agents/skills"
+            }
+          ],
+          "backup": {
+            "autoBackup": true,
+            "confirmBeforeApply": true,
+            "retentionDays": 45,
+            "maxBackups": 80
+          },
+          "storage": {
+            "dataDir": "/Users/test/sk",
+            "sharedSkillsDir": "/Users/test/sk/shared/skills",
+            "pluginPackagesDir": "/Users/test/sk/plugins/packages",
+            "pluginInstallationsDir": "/Users/test/sk/plugins/installations",
+            "manifestDir": "/Users/test/sk/manifests",
+            "backupDir": "/Users/test/sk/backups",
+            "databaseFile": "/Users/test/sk/skill-king.db",
+            "marketplaceCacheDir": "/Users/test/sk/cache/marketplace",
+            "logFile": "/Users/test/sk/runtime/server.log",
+            "settingsFile": "/Users/test/sk/settings.json"
+          },
+          "tools": {
+            "npmRegistryMode": "official",
+            "customNpmRegistry": "",
+            "fallbackToOfficial": true,
+            "effectiveNpmRegistry": "https://registry.npmjs.org/",
+            "officialNpmRegistry": "https://registry.npmjs.org/"
+          }
+        }
+        """
+
+        MockURLProtocol.register(host: testHost) { request in
+            recorder.record(request)
+            return Self.jsonResponse(for: request, json: responseJSON)
+        }
+
+        let client = makeClient()
+        let loaded = try await client.getSettings()
+        XCTAssertEqual(loaded.general.locale, "en")
+        XCTAssertEqual(loaded.general.theme, "dark")
+        XCTAssertEqual(loaded.harnesses.first?.customPath, "/tmp/codex-skills")
+        XCTAssertEqual(loaded.backup.retentionDays, 45)
+        XCTAssertEqual(loaded.storage.sharedSkillsDir, "/Users/test/sk/shared/skills")
+
+        let updated = try await client.updateSettings(
+            AppSettingsUpdateBody(
+                general: GeneralSettingsPatchBody(locale: "en", theme: "dark"),
+                backup: BackupPolicyPatchBody(retentionDays: 45, maxBackups: 80)
+            )
+        )
+        XCTAssertEqual(updated.backup.maxBackups, 80)
+
+        let captured = recorder.all
+        XCTAssertEqual(captured.count, 2)
+        XCTAssertEqual(captured[0].method, "GET")
+        XCTAssertEqual(captured[0].path, "/api/settings")
+        XCTAssertEqual(captured[1].method, "PUT")
+        XCTAssertEqual(captured[1].path, "/api/settings")
+        let putBody = try XCTUnwrap(captured[1].body)
+        let putString = String(decoding: putBody, as: UTF8.self)
+        XCTAssertTrue(putString.contains("\"retentionDays\":45"))
+    }
+
+    func testDoctorGetAndRunDecoding() async throws {
+        let recorder = RequestRecorder()
+        let doctorJSON = """
+        {
+          "checkedAt": "2026-12-17T12:00:00Z",
+          "version": "0.2.0",
+          "platform": { "os": "darwin", "arch": "arm64" },
+          "service": { "name": "skill-king", "status": "running", "version": "0.2.0", "apiRevision": 3, "pid": 42 },
+          "summary": { "overallStatus": "error", "total": 2, "healthy": 1, "warnings": 0, "errors": 1, "notInstalled": 0, "disabled": 0 },
+          "harnesses": [
+            {
+              "id": "claude_code",
+              "label": "Claude Code",
+              "enabled": true,
+              "installed": true,
+              "status": "error",
+              "assetPath": "/Users/test/.claude/skills",
+              "configPath": "/Users/test/.claude",
+              "usingCustomPath": false,
+              "exists": true,
+              "readable": true,
+              "writable": false,
+              "message": "Asset directory is read-only",
+              "remediation": "chmod u+rwX \\"/Users/test/.claude/skills\\""
+            }
+          ],
+          "storage": [
+            {
+              "id": "canonical_store",
+              "label": "Canonical Store",
+              "kind": "directory",
+              "path": "/Users/test/sk/shared/skills",
+              "status": "healthy",
+              "exists": true,
+              "readable": true,
+              "writable": true,
+              "message": "Canonical Store is initialized and writable"
+            }
+          ],
+          "sanitizedReport": "Skill King Doctor Report"
+        }
+        """
+
+        MockURLProtocol.register(host: testHost) { request in
+            recorder.record(request)
+            return Self.jsonResponse(for: request, json: doctorJSON)
+        }
+
+        let client = makeClient()
+        let report = try await client.getDoctor()
+        XCTAssertEqual(report.summary.overallStatus, "error")
+        XCTAssertEqual(report.summary.errors, 1)
+        XCTAssertEqual(report.harnesses.first?.writable, false)
+        XCTAssertTrue(report.harnesses.first?.remediation?.contains("chmod") ?? false)
+
+        let fresh = try await client.runDoctor()
+        XCTAssertEqual(fresh.platform.os, "darwin")
+        XCTAssertEqual(fresh.storage.first?.id, "canonical_store")
+
+        let captured = recorder.all
+        XCTAssertEqual(captured.count, 2)
+        XCTAssertEqual(captured[0].method, "GET")
+        XCTAssertEqual(captured[0].path, "/api/doctor")
+        XCTAssertEqual(captured[1].method, "POST")
+        XCTAssertEqual(captured[1].path, "/api/doctor/run")
+    }
 }

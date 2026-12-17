@@ -1,0 +1,24 @@
+import type { components } from "@/api/generated";
+
+export type AppLocale = components["schemas"]["AppLocale"];
+export type AppTheme = components["schemas"]["AppTheme"];
+export type DoctorStatus = components["schemas"]["DoctorStatus"];
+export type HarnessDoctorStatus = components["schemas"]["HarnessDoctorStatus"];
+export type StorageKind = components["schemas"]["StorageKind"];
+export type HarnessKind = components["schemas"]["HarnessKind"];
+export type GeneralSettings = components["schemas"]["GeneralSettings"];
+export type GeneralSettingsPatch = components["schemas"]["GeneralSettingsPatch"];
+export type HarnessSetting = components["schemas"]["HarnessSetting"];
+export type HarnessSettingPatch = components["schemas"]["HarnessSettingPatch"];
+export type BackupPolicy = components["schemas"]["BackupPolicy"];
+export type BackupPolicyPatch = components["schemas"]["BackupPolicyPatch"];
+export type StoragePaths = components["schemas"]["StoragePaths"];
+export type AppSettingsResponse = components["schemas"]["AppSettingsResponse"];
+export type AppSettingsUpdateRequest = components["schemas"]["AppSettingsUpdateRequest"];
+export type DoctorPlatformInfo = components["schemas"]["DoctorPlatformInfo"];
+export type DoctorServiceInfo = components["schemas"]["DoctorServiceInfo"];
+export type DoctorSummary = components["schemas"]["DoctorSummary"];
+export type HarnessDiagnostic = components["schemas"]["HarnessDiagnostic"];
+export type StorageDiagnostic = components["schemas"]["StorageDiagnostic"];
+export type DoctorReport = components["schemas"]["DoctorReport"];
+export type HealthResponse = components["schemas"]["HealthResponse"];

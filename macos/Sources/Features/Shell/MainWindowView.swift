@@ -282,30 +282,44 @@ struct SidebarColumnView: View {
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: 0) {
                 Divider().opacity(0.5)
-                HStack(spacing: 8) {
+                VStack(spacing: 8) {
                     Button {
                         store.openSettings()
                     } label: {
-                        Image(systemName: "gearshape")
-                            .font(.system(size: 14, weight: .medium))
-                            .foregroundStyle(.secondary)
+                        HStack(spacing: 8) {
+                            Image(systemName: "gearshape")
+                                .font(.system(size: 14, weight: .medium))
+                            Text(L10n.t("设置", "Settings", locale: store.locale))
+                                .font(SKFont.sidebarItem)
+                            Spacer()
+                            Text("⌘,")
+                                .font(.system(size: 11, design: .monospaced))
+                                .foregroundStyle(.tertiary)
+                        }
+                        .foregroundStyle(.primary)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
+                        .contentShape(RoundedRectangle(cornerRadius: 8))
                     }
                     .buttonStyle(.plain)
                     .pointingHand()
                     .help(L10n.t("打开设置 (⌘,)", "Open Settings (⌘,)", locale: store.locale))
 
-                    Circle().fill(statusColor).frame(width: 8, height: 8)
-                    Text(statusText).font(SKFont.secondary).foregroundStyle(.secondary).lineLimit(1)
-                    Spacer()
-                    Button(store.locale.shortLabel) {
-                        store.locale = store.locale == .zh ? .en : .zh
+                    HStack(spacing: 8) {
+                        Circle().fill(statusColor).frame(width: 8, height: 8)
+                        Text(statusText).font(SKFont.secondary).foregroundStyle(.secondary).lineLimit(1)
+                        Spacer()
+                        Button(store.locale.shortLabel) {
+                            store.locale = store.locale == .zh ? .en : .zh
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .pointingHand()
+                        .help(L10n.t("切换界面语言", "Switch Language", locale: store.locale))
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                    .pointingHand()
-                    .help(L10n.t("切换界面语言", "Switch Language", locale: store.locale))
                 }
-                .padding(.horizontal, 14)
+                .padding(.horizontal, 12)
                 .padding(.vertical, 10)
             }
         }

@@ -362,6 +362,368 @@ public struct ToolSettingsUpdateBody: Encodable, Sendable {
     }
 }
 
+// MARK: - Application Settings & Doctor
+
+public struct GeneralSettingsDTO: Decodable, Sendable, Equatable {
+    public let locale: String
+    public let theme: String
+    public let autoCheckUpdates: Bool
+    public let openBrowserOnStart: Bool
+    public let scanOnStartup: Bool
+    public let onboardingDoctorCompleted: Bool
+
+    public init(
+        locale: String,
+        theme: String,
+        autoCheckUpdates: Bool,
+        openBrowserOnStart: Bool,
+        scanOnStartup: Bool,
+        onboardingDoctorCompleted: Bool
+    ) {
+        self.locale = locale
+        self.theme = theme
+        self.autoCheckUpdates = autoCheckUpdates
+        self.openBrowserOnStart = openBrowserOnStart
+        self.scanOnStartup = scanOnStartup
+        self.onboardingDoctorCompleted = onboardingDoctorCompleted
+    }
+}
+
+public struct GeneralSettingsPatchBody: Encodable, Sendable {
+    public let locale: String?
+    public let theme: String?
+    public let autoCheckUpdates: Bool?
+    public let openBrowserOnStart: Bool?
+    public let scanOnStartup: Bool?
+    public let onboardingDoctorCompleted: Bool?
+
+    public init(
+        locale: String? = nil,
+        theme: String? = nil,
+        autoCheckUpdates: Bool? = nil,
+        openBrowserOnStart: Bool? = nil,
+        scanOnStartup: Bool? = nil,
+        onboardingDoctorCompleted: Bool? = nil
+    ) {
+        self.locale = locale
+        self.theme = theme
+        self.autoCheckUpdates = autoCheckUpdates
+        self.openBrowserOnStart = openBrowserOnStart
+        self.scanOnStartup = scanOnStartup
+        self.onboardingDoctorCompleted = onboardingDoctorCompleted
+    }
+}
+
+public struct HarnessSettingDTO: Decodable, Identifiable, Sendable, Equatable {
+    public let id: String
+    public let label: String
+    public let enabled: Bool
+    public let customPath: String?
+    public let defaultPath: String
+
+    public init(id: String, label: String, enabled: Bool, customPath: String?, defaultPath: String) {
+        self.id = id
+        self.label = label
+        self.enabled = enabled
+        self.customPath = customPath
+        self.defaultPath = defaultPath
+    }
+}
+
+public struct HarnessSettingPatchBody: Encodable, Sendable {
+    public let id: String
+    public let enabled: Bool?
+    public let customPath: String?
+
+    public init(id: String, enabled: Bool? = nil, customPath: String? = nil) {
+        self.id = id
+        self.enabled = enabled
+        self.customPath = customPath
+    }
+}
+
+public struct BackupPolicyDTO: Decodable, Sendable, Equatable {
+    public let autoBackup: Bool
+    public let confirmBeforeApply: Bool
+    public let retentionDays: Int
+    public let maxBackups: Int
+
+    public init(autoBackup: Bool, confirmBeforeApply: Bool, retentionDays: Int, maxBackups: Int) {
+        self.autoBackup = autoBackup
+        self.confirmBeforeApply = confirmBeforeApply
+        self.retentionDays = retentionDays
+        self.maxBackups = maxBackups
+    }
+}
+
+public struct BackupPolicyPatchBody: Encodable, Sendable {
+    public let autoBackup: Bool?
+    public let confirmBeforeApply: Bool?
+    public let retentionDays: Int?
+    public let maxBackups: Int?
+
+    public init(
+        autoBackup: Bool? = nil,
+        confirmBeforeApply: Bool? = nil,
+        retentionDays: Int? = nil,
+        maxBackups: Int? = nil
+    ) {
+        self.autoBackup = autoBackup
+        self.confirmBeforeApply = confirmBeforeApply
+        self.retentionDays = retentionDays
+        self.maxBackups = maxBackups
+    }
+}
+
+public struct StoragePathsDTO: Decodable, Sendable, Equatable {
+    public let dataDir: String
+    public let sharedSkillsDir: String
+    public let pluginPackagesDir: String
+    public let pluginInstallationsDir: String
+    public let manifestDir: String
+    public let backupDir: String
+    public let databaseFile: String
+    public let marketplaceCacheDir: String
+    public let logFile: String
+    public let settingsFile: String
+
+    public init(
+        dataDir: String,
+        sharedSkillsDir: String,
+        pluginPackagesDir: String,
+        pluginInstallationsDir: String,
+        manifestDir: String,
+        backupDir: String,
+        databaseFile: String,
+        marketplaceCacheDir: String,
+        logFile: String,
+        settingsFile: String
+    ) {
+        self.dataDir = dataDir
+        self.sharedSkillsDir = sharedSkillsDir
+        self.pluginPackagesDir = pluginPackagesDir
+        self.pluginInstallationsDir = pluginInstallationsDir
+        self.manifestDir = manifestDir
+        self.backupDir = backupDir
+        self.databaseFile = databaseFile
+        self.marketplaceCacheDir = marketplaceCacheDir
+        self.logFile = logFile
+        self.settingsFile = settingsFile
+    }
+}
+
+public struct AppSettingsResponseDTO: Decodable, Sendable, Equatable {
+    public let general: GeneralSettingsDTO
+    public let harnesses: [HarnessSettingDTO]
+    public let backup: BackupPolicyDTO
+    public let storage: StoragePathsDTO
+    public let tools: ToolSettingsDTO?
+    public let updatedAt: String?
+
+    public init(
+        general: GeneralSettingsDTO,
+        harnesses: [HarnessSettingDTO],
+        backup: BackupPolicyDTO,
+        storage: StoragePathsDTO,
+        tools: ToolSettingsDTO? = nil,
+        updatedAt: String? = nil
+    ) {
+        self.general = general
+        self.harnesses = harnesses
+        self.backup = backup
+        self.storage = storage
+        self.tools = tools
+        self.updatedAt = updatedAt
+    }
+}
+
+public struct AppSettingsUpdateBody: Encodable, Sendable {
+    public let general: GeneralSettingsPatchBody?
+    public let harnesses: [HarnessSettingPatchBody]?
+    public let backup: BackupPolicyPatchBody?
+    public let tools: ToolSettingsUpdateBody?
+
+    public init(
+        general: GeneralSettingsPatchBody? = nil,
+        harnesses: [HarnessSettingPatchBody]? = nil,
+        backup: BackupPolicyPatchBody? = nil,
+        tools: ToolSettingsUpdateBody? = nil
+    ) {
+        self.general = general
+        self.harnesses = harnesses
+        self.backup = backup
+        self.tools = tools
+    }
+}
+
+public struct DoctorPlatformInfoDTO: Decodable, Sendable, Equatable {
+    public let os: String
+    public let arch: String
+
+    public init(os: String, arch: String) {
+        self.os = os
+        self.arch = arch
+    }
+}
+
+public struct DoctorServiceInfoDTO: Decodable, Sendable, Equatable {
+    public let name: String
+    public let status: String
+    public let version: String
+    public let apiRevision: Int
+    public let pid: Int
+
+    public init(name: String, status: String, version: String, apiRevision: Int, pid: Int) {
+        self.name = name
+        self.status = status
+        self.version = version
+        self.apiRevision = apiRevision
+        self.pid = pid
+    }
+}
+
+public struct DoctorSummaryDTO: Decodable, Sendable, Equatable {
+    public let overallStatus: String
+    public let total: Int
+    public let healthy: Int
+    public let warnings: Int
+    public let errors: Int
+    public let notInstalled: Int
+    public let disabled: Int
+
+    public init(
+        overallStatus: String,
+        total: Int,
+        healthy: Int,
+        warnings: Int,
+        errors: Int,
+        notInstalled: Int,
+        disabled: Int
+    ) {
+        self.overallStatus = overallStatus
+        self.total = total
+        self.healthy = healthy
+        self.warnings = warnings
+        self.errors = errors
+        self.notInstalled = notInstalled
+        self.disabled = disabled
+    }
+}
+
+public struct HarnessDiagnosticDTO: Decodable, Identifiable, Sendable, Equatable {
+    public let id: String
+    public let label: String
+    public let enabled: Bool
+    public let installed: Bool
+    public let status: String
+    public let assetPath: String
+    public let configPath: String
+    public let usingCustomPath: Bool
+    public let exists: Bool
+    public let readable: Bool
+    public let writable: Bool
+    public let message: String
+    public let remediation: String?
+
+    public init(
+        id: String,
+        label: String,
+        enabled: Bool,
+        installed: Bool,
+        status: String,
+        assetPath: String,
+        configPath: String,
+        usingCustomPath: Bool,
+        exists: Bool,
+        readable: Bool,
+        writable: Bool,
+        message: String,
+        remediation: String? = nil
+    ) {
+        self.id = id
+        self.label = label
+        self.enabled = enabled
+        self.installed = installed
+        self.status = status
+        self.assetPath = assetPath
+        self.configPath = configPath
+        self.usingCustomPath = usingCustomPath
+        self.exists = exists
+        self.readable = readable
+        self.writable = writable
+        self.message = message
+        self.remediation = remediation
+    }
+}
+
+public struct StorageDiagnosticDTO: Decodable, Identifiable, Sendable, Equatable {
+    public let id: String
+    public let label: String
+    public let kind: String
+    public let path: String
+    public let status: String
+    public let exists: Bool
+    public let readable: Bool
+    public let writable: Bool
+    public let message: String
+    public let remediation: String?
+
+    public init(
+        id: String,
+        label: String,
+        kind: String,
+        path: String,
+        status: String,
+        exists: Bool,
+        readable: Bool,
+        writable: Bool,
+        message: String,
+        remediation: String? = nil
+    ) {
+        self.id = id
+        self.label = label
+        self.kind = kind
+        self.path = path
+        self.status = status
+        self.exists = exists
+        self.readable = readable
+        self.writable = writable
+        self.message = message
+        self.remediation = remediation
+    }
+}
+
+public struct DoctorReportDTO: Decodable, Sendable, Equatable {
+    public let checkedAt: String
+    public let version: String
+    public let platform: DoctorPlatformInfoDTO
+    public let service: DoctorServiceInfoDTO
+    public let summary: DoctorSummaryDTO
+    public let harnesses: [HarnessDiagnosticDTO]
+    public let storage: [StorageDiagnosticDTO]
+    public let sanitizedReport: String
+
+    public init(
+        checkedAt: String,
+        version: String,
+        platform: DoctorPlatformInfoDTO,
+        service: DoctorServiceInfoDTO,
+        summary: DoctorSummaryDTO,
+        harnesses: [HarnessDiagnosticDTO],
+        storage: [StorageDiagnosticDTO],
+        sanitizedReport: String
+    ) {
+        self.checkedAt = checkedAt
+        self.version = version
+        self.platform = platform
+        self.service = service
+        self.summary = summary
+        self.harnesses = harnesses
+        self.storage = storage
+        self.sanitizedReport = sanitizedReport
+    }
+}
+
 public struct ToolListResponse: Decodable, Sendable {
     public let tools: [ToolSnapshotDTO]?
 }
@@ -793,6 +1155,11 @@ public protocol SkillKingAPIClientProtocol: Sendable {
     func listCommands() async throws -> CommandsListResponseDTO
     func saveCommand(_ body: SaveCommandRequestBody) async throws -> CommandsListResponseDTO
     func deleteCommand(name: String, skipBackup: Bool) async throws -> CommandsListResponseDTO
+
+    func getSettings() async throws -> AppSettingsResponseDTO
+    func updateSettings(_ body: AppSettingsUpdateBody) async throws -> AppSettingsResponseDTO
+    func getDoctor() async throws -> DoctorReportDTO
+    func runDoctor() async throws -> DoctorReportDTO
 }
 
 public extension SkillKingAPIClientProtocol {
@@ -925,6 +1292,20 @@ public struct SkillKingAPIClient: SkillKingAPIClientProtocol, Sendable {
     public func getToolSettings() async throws -> ToolSettingsDTO { try await request("GET", "/api/tools/settings") }
     public func updateToolSettings(_ body: ToolSettingsUpdateBody) async throws -> ToolSettingsDTO {
         try await request("PUT", "/api/tools/settings", body: body)
+    }
+
+    // Settings & Doctor
+    public func getSettings() async throws -> AppSettingsResponseDTO {
+        try await request("GET", "/api/settings")
+    }
+    public func updateSettings(_ body: AppSettingsUpdateBody) async throws -> AppSettingsResponseDTO {
+        try await request("PUT", "/api/settings", body: body)
+    }
+    public func getDoctor() async throws -> DoctorReportDTO {
+        try await request("GET", "/api/doctor")
+    }
+    public func runDoctor() async throws -> DoctorReportDTO {
+        try await request("POST", "/api/doctor/run", body: EmptyBody())
     }
     public func startToolAction(id: String, action: String, forceOfficialRegistry: Bool = false) async throws -> ToolActionAcceptedDTO {
         try await request(

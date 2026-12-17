@@ -36,6 +36,8 @@ type Config struct {
 	MCPService         MCPService
 	HooksService       HooksService
 	CommandsService    CommandsService
+	SettingsService    SettingsService
+	DoctorService      DoctorService
 }
 
 func ListenAndServe(ctx context.Context, cfg Config) error {
@@ -43,7 +45,7 @@ func ListenAndServe(ctx context.Context, cfg Config) error {
 	if err != nil {
 		return err
 	}
-	handler := newRouterWithAllServicesAndGovernance(cfg.FrontendDist, cfg.SkillService, cfg.ToolService, cfg.ClientService, cfg.ApplicationLogs, cfg.MarketplaceService, cfg.PluginService, cfg.RulesService, cfg.MCPService, cfg.HooksService, cfg.CommandsService)
+	handler := newRouterWithAllServicesAndSystem(cfg.FrontendDist, cfg.SkillService, cfg.ToolService, cfg.ClientService, cfg.ApplicationLogs, cfg.MarketplaceService, cfg.PluginService, cfg.RulesService, cfg.MCPService, cfg.HooksService, cfg.CommandsService, cfg.SettingsService, cfg.DoctorService)
 	if cfg.AuthToken != "" {
 		handler = requireBearerToken(cfg.AuthToken, handler)
 	}
@@ -118,7 +120,15 @@ func newRouterWithAllServices(frontendDist string, service *appskills.Service, t
 	return newRouterWithAllServicesAndGovernance(frontendDist, service, tools, clients, logs, marketplace, plugins, nil, nil, nil, nil)
 }
 
+func NewRouterWithSettingsAndDoctor(frontendDist string, settings SettingsService, doctor DoctorService, tools ToolService) http.Handler {
+	return newRouterWithAllServicesAndSystem(frontendDist, nil, tools, nil, nil, nil, nil, nil, nil, nil, nil, settings, doctor)
+}
+
 func newRouterWithAllServicesAndGovernance(frontendDist string, service *appskills.Service, tools ToolService, clients ClientService, logs *applog.Store, marketplace MarketplaceService, plugins PluginService, rules RulesService, mcp MCPService, hooks HooksService, commands CommandsService) http.Handler {
+	return newRouterWithAllServicesAndSystem(frontendDist, service, tools, clients, logs, marketplace, plugins, rules, mcp, hooks, commands, nil, nil)
+}
+
+func newRouterWithAllServicesAndSystem(frontendDist string, service *appskills.Service, tools ToolService, clients ClientService, logs *applog.Store, marketplace MarketplaceService, plugins PluginService, rules RulesService, mcp MCPService, hooks HooksService, commands CommandsService, settings SettingsService, doctor DoctorService) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", healthHandler)
 	mux.HandleFunc("GET /api/overview", overviewHandler(service, tools))
@@ -132,6 +142,8 @@ func newRouterWithAllServicesAndGovernance(frontendDist string, service *appskil
 	registerMCPRoutes(mux, mcp)
 	registerHookRoutes(mux, hooks)
 	registerCommandRoutes(mux, commands)
+	registerSettingsRoutes(mux, settings)
+	registerDoctorRoutes(mux, doctor)
 	mux.HandleFunc("/", staticHandler(frontendDist))
 	handler := recoverJSON(mux)
 	if logs != nil {
