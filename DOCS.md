@@ -22,6 +22,7 @@
 | [README (English)](README.md) | `README.md` | 英文项目介绍、能力概览、本地开发与验证入口。 |
 | [README（简体中文）](README.zh-CN.md) | `README.zh-CN.md` | 中文项目介绍、能力概览、本地开发与验证入口。 |
 | [AI 研发与协作规范（AGENTS.md）](AGENTS.md) | `AGENTS.md` | Skill King 定制版研发流程、一核双壳铁律、11 项 CR 协议、安全红线与 DoD（`CLAUDE.md` 软链指向此文件）。 |
+| [变更日志（CHANGELOG.md）](CHANGELOG.md) | `CHANGELOG.md` | 按 Keep a Changelog + SemVer 记录 `v0.1.0` 基线与后续版本可见变化。 |
 
 ## 核心研发文档（00 ~ 08）
 
@@ -33,6 +34,9 @@
 | [03 · 技术方案](docs/03-tech-design.md) | `docs/03-tech-design.md` | 一核双壳架构、真实 SQLite DDL、JSON Manifest Schema、API 契约总表、安全不变量、容量评估与回滚方案。 |
 | [04 · 里程碑与开发计划](docs/04-plan.md) | `docs/04-plan.md` | 历史里程碑（M1~M5）汇总与规范对齐/`v0.1.0` 发布收口 WBS（M6~M7）。 |
 | [05 · 测试计划与用例](docs/05-test-plan.md) | `docs/05-test-plan.md` | 5 层沙盒测试策略、精简主干 36 条 TC 清单、准出标准与基线测试报告。 |
+| [06 · 发布上线清单](docs/06-release.md) | `docs/06-release.md` | `v0.1.0` GitHub Release + 本地构建发布清单、升级演练与撤回/回滚预案。 |
+| [07 · 本地运维与故障手册](docs/07-ops.md) | `docs/07-ops.md` | 本地优先零遥测 SLO、诊断入口、4 份核心故障 Runbook（RB-01~RB-04）与恢复策略。 |
+| [08 · 复盘与迭代规划](docs/08-retro.md) | `docs/08-retro.md` | 对照立项指标的基线复盘、Keep/Problem & Try、行动项、技术债与 V2 需求池。 |
 | [需求追溯矩阵（traceability）](docs/traceability.md) | `docs/traceability.md` | `REQ-001`~`REQ-026` 与设计页面、三端代码路径/符号及 TC 的唯一对照表。 |
 
 ## 架构决策记录（ADR）
