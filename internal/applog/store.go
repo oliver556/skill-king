@@ -1,3 +1,4 @@
+// REQ-015: 统一滚动应用日志与流式推送存储
 package applog
 
 import (

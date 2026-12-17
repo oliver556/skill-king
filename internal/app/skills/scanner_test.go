@@ -1,3 +1,4 @@
+// TC-007: 多 Harness 资产只读扫描、Plugin 优先归属与冲突识别
 package skills
 
 import (

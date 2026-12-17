@@ -1,3 +1,4 @@
+// TC-018, TC-019: MCP Server 五端扫描、maskedEnv 脱敏与 broken_path 一键修复
 package mcp
 
 import (

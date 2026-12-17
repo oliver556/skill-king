@@ -1,3 +1,4 @@
+// TC-009: Skill 统一库存采纳、canonical 原地纳管与按 Harness 绑定计划
 package skills
 
 import (

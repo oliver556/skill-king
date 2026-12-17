@@ -1,3 +1,4 @@
+// TC-005, TC-006: 首页全资产真实聚合统计与单模块异常降级隔离
 package httpserver
 
 import (

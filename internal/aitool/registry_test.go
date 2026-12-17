@@ -1,3 +1,4 @@
+// TC-027: AI 工具 12 项注册表检测与 6 个 CLI 生命周期管理
 package aitool
 
 import (

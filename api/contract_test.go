@@ -1,3 +1,4 @@
+// TC-015: OpenAPI 领域枚举与 Apply 错误契约一致性测试
 package api_test
 
 import (

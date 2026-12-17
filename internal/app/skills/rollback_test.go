@@ -1,3 +1,4 @@
+// TC-023, TC-024: 操作历史手动回滚 Plan/Apply 闭环与 external_modification 冲突阻止
 package skills
 
 import (

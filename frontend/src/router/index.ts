@@ -1,3 +1,4 @@
+// REQ-004, REQ-017: Vue 3 Web 端路由映射（10 大工作区与全屏设置）
 import { createRouter, createWebHistory } from "vue-router";
 
 import AssetsPage from "@/features/assets/pages/AssetsPage.vue";

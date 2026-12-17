@@ -1,3 +1,4 @@
+// REQ-012: MCP Server 五端扫描、Secret 脱敏与断链一键修复
 package mcp
 
 import (

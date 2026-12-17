@@ -1,3 +1,4 @@
+// TC-011, TC-012: 受管 Skill 目录级三方合并更新与重叠/二进制冲突阻断
 package skills
 
 import (

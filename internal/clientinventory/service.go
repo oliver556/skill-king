@@ -1,3 +1,4 @@
+// REQ-020: AI 客户端产品清单聚合（App/CLI 共存存在性事实）
 package clientinventory
 
 import (

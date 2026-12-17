@@ -1,3 +1,4 @@
+// REQ-017: 统一设置持久化校验与安全备份策略保护
 package settings
 
 import (

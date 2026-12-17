@@ -1,3 +1,4 @@
+// REQ-003: 首次诊断与 Doctor 环境/路径/权限检查及脱敏报告
 package doctor
 
 import (

@@ -1,3 +1,4 @@
+// TC-014: 跨进程文件锁、原子写与安全备份边界
 package store
 
 import (

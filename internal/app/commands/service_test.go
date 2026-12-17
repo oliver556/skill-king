@@ -1,3 +1,4 @@
+// TC-016: Slash Command 五端扫描、漂移检测与带备份同步/删除
 package commands
 
 import (

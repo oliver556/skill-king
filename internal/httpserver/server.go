@@ -1,3 +1,4 @@
+// REQ-002, REQ-004: HTTP 服务、Sidecar Bearer Token 鉴权与首页全资产聚合
 package httpserver
 
 import (

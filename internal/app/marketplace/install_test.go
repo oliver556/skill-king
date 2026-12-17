@@ -1,3 +1,4 @@
+// TC-021: Skill 商城单次获取 InstallIntent 事务安装与暂存清理
 package marketplace
 
 import (

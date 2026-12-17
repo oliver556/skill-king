@@ -1,3 +1,4 @@
+// TC-020: Skill 商城热门/搜索与 GitHub 不可变安全准入校验
 package marketplace
 
 import (

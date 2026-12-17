@@ -1,3 +1,4 @@
+// TC-002, TC-003: Sidecar 无头模式握手、401 鉴权拦截与 stdin EOF 优雅退出
 package httpserver
 
 import (

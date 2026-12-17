@@ -1,3 +1,4 @@
+// REQ-001, REQ-002: CLI 本地服务启停、单实例复用与无头 Sidecar 入口
 package cli
 
 import (

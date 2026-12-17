@@ -1,3 +1,4 @@
+// REQ-018, REQ-019: AI 工具 12 项检测、CLI 生命周期管理与 npm 镜像源回退
 package tools
 
 import (

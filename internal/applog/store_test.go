@@ -1,3 +1,4 @@
+// TC-022: 统一应用日志滚动记录与流式追踪
 package applog
 
 import (

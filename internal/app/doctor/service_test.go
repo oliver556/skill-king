@@ -1,3 +1,4 @@
+// TC-004: Doctor 环境/路径/权限诊断与脱敏报告
 package doctor
 
 import (

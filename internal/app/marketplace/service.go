@@ -1,3 +1,4 @@
+// REQ-013: Skill 商城热门浏览、搜索与 GitHub 不可变来源校验
 package marketplace
 
 import (

@@ -1,3 +1,4 @@
+// REQ-022: Codex Plugin 启停/更新（含失败回滚）与非破坏卸载生命周期
 package plugins
 
 import (

@@ -1,3 +1,4 @@
+// TC-035: macOS SwiftUI Sidecar 启动握手、Bearer Token 鉴权与进程生命周期
 import Darwin
 import Foundation
 import XCTest

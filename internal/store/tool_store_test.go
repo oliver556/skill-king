@@ -1,3 +1,4 @@
+// TC-028: AI 工具 npm 镜像源配置与持久化存储
 package store
 
 import (

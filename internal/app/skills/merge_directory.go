@@ -1,3 +1,4 @@
+// REQ-008: 受管 Skill 目录级三方合并更新与冲突保护
 package skills
 
 import (

@@ -32,6 +32,8 @@
 | [02 · 交互与 UI 设计说明](docs/02-design.md) | `docs/02-design.md` | Web + macOS 双端信息架构、核心流程图、页面与 REQ 映射、全状态与边界值及 Liquid Glass 规范。 |
 | [03 · 技术方案](docs/03-tech-design.md) | `docs/03-tech-design.md` | 一核双壳架构、真实 SQLite DDL、JSON Manifest Schema、API 契约总表、安全不变量、容量评估与回滚方案。 |
 | [04 · 里程碑与开发计划](docs/04-plan.md) | `docs/04-plan.md` | 历史里程碑（M1~M5）汇总与规范对齐/`v0.1.0` 发布收口 WBS（M6~M7）。 |
+| [05 · 测试计划与用例](docs/05-test-plan.md) | `docs/05-test-plan.md` | 5 层沙盒测试策略、精简主干 36 条 TC 清单、准出标准与基线测试报告。 |
+| [需求追溯矩阵（traceability）](docs/traceability.md) | `docs/traceability.md` | `REQ-001`~`REQ-026` 与设计页面、三端代码路径/符号及 TC 的唯一对照表。 |
 
 ## 架构决策记录（ADR）
 

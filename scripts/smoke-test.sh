@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# TC-002, TC-003, TC-004, TC-016, TC-025, TC-033, TC-034: 隔离沙盒全链路 HTTP 冒烟与安全回归
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

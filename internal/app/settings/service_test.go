@@ -1,3 +1,4 @@
+// TC-025, TC-026: 统一设置持久化校验与禁止关闭自动备份保护
 package settings
 
 import (

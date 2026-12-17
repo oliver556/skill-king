@@ -1,3 +1,4 @@
+// TC-023: 前端手动回滚 Plan 预览与确认弹窗
 import { fireEvent, screen, within } from "@testing-library/vue";
 import { beforeEach, describe, expect, it } from "vitest";
 

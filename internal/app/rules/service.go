@@ -1,3 +1,4 @@
+// REQ-023, REQ-024: Rules 五端扫描、未纳管块采纳排序、Diff 预览与托管区块同步
 package rules
 
 import (

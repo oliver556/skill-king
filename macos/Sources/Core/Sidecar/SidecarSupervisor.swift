@@ -1,3 +1,4 @@
+// REQ-026: macOS SwiftUI Sidecar 生命周期、登录 Shell PATH 继承与 Token 握手
 import Darwin
 import Foundation
 import Security

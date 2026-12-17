@@ -1,3 +1,4 @@
+// TC-001: CLI 本地服务启停、单实例复用与回环隔离
 package cli
 
 import (

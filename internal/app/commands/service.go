@@ -1,3 +1,4 @@
+// REQ-011: Slash Command 跨五端扫描、漂移检测与带备份同步/删除
 package commands
 
 import (

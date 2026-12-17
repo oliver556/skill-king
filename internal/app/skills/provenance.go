@@ -1,3 +1,4 @@
+// REQ-006: 多管理器 Skill 来源归因与证据链解析
 package skills
 
 import (

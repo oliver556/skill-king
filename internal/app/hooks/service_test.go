@@ -1,3 +1,4 @@
+// TC-034: Hooks 五类源扫描、僵尸诊断与只读插件保护清理
 package hooks
 
 import (

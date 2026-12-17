@@ -1,3 +1,4 @@
+// REQ-010: 跨进程 Apply 文件锁互斥保护
 package store
 
 import (

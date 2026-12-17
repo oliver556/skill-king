@@ -1,3 +1,4 @@
+// TC-029: AI 客户端产品清单聚合（App/CLI 共存存在性去重）
 package clientinventory
 
 import (

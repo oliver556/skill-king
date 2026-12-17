@@ -1,3 +1,4 @@
+// REQ-010, REQ-016: 写入前强制备份与恢复引擎
 package store
 
 import (

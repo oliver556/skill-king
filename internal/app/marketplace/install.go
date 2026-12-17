@@ -1,3 +1,4 @@
+// REQ-014: Skill 商城单次获取 InstallIntent 事务安装
 package marketplace
 
 import (

@@ -1,3 +1,4 @@
+// TC-009: Skill 发现、采纳、绑定与审计纵向 E2E 闭环
 import { lstat, readlink } from "node:fs/promises";
 import path from "node:path";
 

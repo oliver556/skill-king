@@ -1,3 +1,4 @@
+// REQ-007, REQ-009, REQ-010: Skill Plan/Apply 安全写入管线、绑定启停与受管删除
 package skills
 
 import (

@@ -1,3 +1,4 @@
+// TC-005: 首页全资产真实聚合统计渲染
 import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
 import { fireEvent, screen, waitFor, within } from "@testing-library/vue";
 import { defineComponent, shallowRef } from "vue";

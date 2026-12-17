@@ -1,3 +1,4 @@
+// TC-030: Codex Plugin 发现、来源分组与注册链完全接管
 package plugins
 
 import (

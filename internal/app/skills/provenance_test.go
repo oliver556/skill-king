@@ -1,3 +1,4 @@
+// TC-008: 多管理器 Skill 来源归因与手动来源/分组修改
 package skills
 
 import (

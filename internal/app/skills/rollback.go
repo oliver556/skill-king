@@ -1,3 +1,4 @@
+// REQ-016: 操作历史手动回滚 Plan/Apply 闭环与外部修改冲突阻止
 package skills
 
 import (

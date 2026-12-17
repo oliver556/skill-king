@@ -1,3 +1,4 @@
+// TC-010, TC-013, TC-015: Skill 冲突拒绝、受管删除边界、Plan 过期/外部修改阻断与失败自动回滚
 package skills
 
 import (
