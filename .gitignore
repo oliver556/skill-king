@@ -16,3 +16,8 @@ frontend/dist/
 /output/designs/*
 !/output/designs/*.html
 !/output/designs/*.mjs
+
+# macOS SwiftPM build artifacts and OS metadata
+macos/.build/
+macos/.swiftpm/
+.DS_Store
