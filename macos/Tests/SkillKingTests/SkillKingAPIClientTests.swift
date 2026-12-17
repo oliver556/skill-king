@@ -832,4 +832,103 @@ final class SkillKingAPIClientTests: XCTestCase {
             XCTFail("Expected DecodingError, got \(error)")
         }
     }
+
+    func testDecodeRollbackOperationAndCreateRollbackPlan() async throws {
+        let recorder = RequestRecorder()
+        MockURLProtocol.register(host: testHost) { request in
+            recorder.record(request)
+            switch (request.httpMethod, request.url?.path) {
+            case ("GET", "/api/operations"):
+                return Self.jsonResponse(
+                    for: request,
+                    json: """
+                    {
+                      "operations": [
+                        {
+                          "id": "op-rb-1",
+                          "planId": "plan-rb-1",
+                          "skillId": "skill-alpha",
+                          "kind": "rollback",
+                          "status": "succeeded",
+                          "rolledBack": false,
+                          "backupPath": "/data/backups/op-rb-1",
+                          "canRollback": true,
+                          "startedAt": "2026-12-17T12:00:00Z",
+                          "completedAt": "2026-12-17T12:00:02Z",
+                          "events": [
+                            {
+                              "id": "evt-1",
+                              "operationId": "op-rb-1",
+                              "kind": "rollback",
+                              "message": "restored backup from operation op-orig-1",
+                              "succeeded": true,
+                              "occurredAt": "2026-12-17T12:00:01Z",
+                              "path": "/data/shared/skills/alpha"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                    """
+                )
+            case ("POST", "/api/operations/op-orig-1/plans/rollback"):
+                return Self.jsonResponse(
+                    for: request,
+                    status: 201,
+                    json: """
+                    {
+                      "id": "plan-rb-2",
+                      "skillId": "skill-alpha",
+                      "rollbackOperationId": "op-orig-1",
+                      "kind": "rollback",
+                      "status": "draft",
+                      "sourcePath": "/data/backups/op-orig-1",
+                      "targetPath": "/data/shared/skills/alpha",
+                      "risks": ["Restoring backup will revert affected paths."],
+                      "conflicts": [
+                        {
+                          "code": "external_modification",
+                          "message": "Target path was modified externally",
+                          "path": "/data/shared/skills/alpha"
+                        }
+                      ],
+                      "actions": [
+                        {
+                          "kind": "restore_backup",
+                          "description": "Restore alpha from backup",
+                          "sourcePath": "/data/backups/op-orig-1/snapshots/000000",
+                          "targetPath": "/data/shared/skills/alpha"
+                        }
+                      ],
+                      "canApply": false
+                    }
+                    """
+                )
+            default:
+                return Self.jsonResponse(for: request, status: 404, json: "{}")
+            }
+        }
+
+        let client = makeClient()
+        let ops = try await client.listOperations(limit: 20)
+        let first = try XCTUnwrap(ops.operations?.first)
+        XCTAssertEqual(first.kind, "rollback")
+        XCTAssertEqual(first.rolledBack, false)
+        XCTAssertEqual(first.canRollback, true)
+        XCTAssertEqual(first.backupPath, "/data/backups/op-rb-1")
+        XCTAssertEqual(first.events?.count, 1)
+
+        let plan = try await client.createRollbackPlan(operationId: "op-orig-1")
+        XCTAssertEqual(plan.id, "plan-rb-2")
+        XCTAssertEqual(plan.rollbackOperationId, "op-orig-1")
+        XCTAssertEqual(plan.kind, "rollback")
+        XCTAssertFalse(plan.canApply)
+        XCTAssertEqual(plan.conflicts?.first?.code, "external_modification")
+        XCTAssertEqual(plan.actions?.first?.description, "Restore alpha from backup")
+
+        let calls = recorder.all
+        XCTAssertEqual(calls.count, 2)
+        XCTAssertEqual(calls[1].method, "POST")
+        XCTAssertEqual(calls[1].path, "/api/operations/op-orig-1/plans/rollback")
+    }
 }

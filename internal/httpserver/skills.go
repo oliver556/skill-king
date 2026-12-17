@@ -54,6 +54,7 @@ type skillPlanDTO struct {
 	Id                  string                       `json:"id"`
 	SkillId             string                       `json:"skillId,omitempty"`
 	PluginId            string                       `json:"pluginId,omitempty"`
+	RollbackOperationId *string                      `json:"rollbackOperationId,omitempty"`
 	Kind                openapi.SkillPlanKind        `json:"kind"`
 	Status              openapi.SkillPlanStatus      `json:"status"`
 	SnapshotId          string                       `json:"snapshotId"`
@@ -518,7 +519,8 @@ func skillPlan(plan domain.Plan) skillPlanDTO {
 		})
 	}
 	response := skillPlanDTO{
-		Id: plan.ID, SkillId: plan.SkillID, PluginId: plan.PluginID, Kind: openapi.SkillPlanKind(plan.Kind),
+		Id: plan.ID, SkillId: plan.SkillID, PluginId: plan.PluginID,
+		RollbackOperationId: optionalString(plan.RollbackOperationID), Kind: openapi.SkillPlanKind(plan.Kind),
 		Status: openapi.SkillPlanStatus(plan.Status), SnapshotId: plan.SnapshotID,
 		PlanHash: plan.PlanHash, SourcePath: plan.SourcePath, TargetPath: plan.TargetPath,
 		ExpectedContentHash: plan.ExpectedContentHash, Risks: append([]string{}, plan.Risks...),
@@ -581,8 +583,12 @@ func operationDTO(operation domain.Operation) openapi.Operation {
 	response := openapi.Operation{
 		Id: operation.ID, PlanId: operation.PlanID, SkillId: optionalString(operation.SkillID),
 		Kind: openapi.SkillPlanKind(operation.Kind), Status: openapi.OperationStatus(operation.Status),
-		RolledBack: operation.RolledBack, StartedAt: operation.StartedAt,
-		CompletedAt: operation.CompletedAt, Events: events,
+		RolledBack: operation.RolledBack, BackupPath: optionalString(operation.BackupPath),
+		StartedAt: operation.StartedAt, CompletedAt: operation.CompletedAt, Events: events,
+	}
+	if operation.CanRollback {
+		canRollback := true
+		response.CanRollback = &canRollback
 	}
 	response.PluginId = optionalString(operation.PluginID)
 	if operation.Failure != nil {

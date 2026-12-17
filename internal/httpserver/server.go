@@ -151,6 +151,7 @@ func newRouterWithAllServicesAndGovernanceAndAddr(frontendDist string, service *
 		listenAddr: listenAddr,
 	}))
 	registerSkillRoutes(mux, service, plugins)
+	registerRollbackRoutes(mux, service)
 	registerPluginRoutes(mux, plugins)
 	registerToolRoutes(mux, tools)
 	registerClientRoutes(mux, clients)

@@ -215,9 +215,25 @@ public struct SkillListResponse: Decodable, Sendable {
 
 public struct SkillPlanActionDTO: Decodable, Identifiable, Sendable {
     public let kind: String?
+    public let description: String?
+    public let sourcePath: String?
     public let targetPath: String?
     public let summary: String?
     public var id: String { "\(kind ?? "act")-\(targetPath ?? UUID().uuidString)" }
+
+    public init(
+        kind: String? = nil,
+        description: String? = nil,
+        sourcePath: String? = nil,
+        targetPath: String? = nil,
+        summary: String? = nil
+    ) {
+        self.kind = kind
+        self.description = description
+        self.sourcePath = sourcePath
+        self.targetPath = targetPath
+        self.summary = summary
+    }
 }
 
 public struct SkillFileChangeDTO: Decodable, Identifiable, Sendable {
@@ -227,15 +243,30 @@ public struct SkillFileChangeDTO: Decodable, Identifiable, Sendable {
 }
 
 public struct SkillPlanConflictDTO: Decodable, Identifiable, Sendable {
+    public let code: String?
+    public let message: String?
     public let path: String
     public let reason: String?
-    public var id: String { path }
+    public var id: String { "\(code ?? "conflict"):\(path)" }
+
+    public init(
+        code: String? = nil,
+        message: String? = nil,
+        path: String,
+        reason: String? = nil
+    ) {
+        self.code = code
+        self.message = message
+        self.path = path
+        self.reason = reason
+    }
 }
 
 public struct SkillPlanDTO: Decodable, Identifiable, Sendable {
     public let id: String
     public let skillId: String?
     public let pluginId: String?
+    public let rollbackOperationId: String?
     public let kind: String
     public let status: String?
     public let sourcePath: String?
@@ -247,6 +278,40 @@ public struct SkillPlanDTO: Decodable, Identifiable, Sendable {
     public let conflicts: [SkillPlanConflictDTO]?
     public let actions: [SkillPlanActionDTO]?
     public let canApply: Bool
+
+    public init(
+        id: String,
+        skillId: String? = nil,
+        pluginId: String? = nil,
+        rollbackOperationId: String? = nil,
+        kind: String,
+        status: String? = nil,
+        sourcePath: String? = nil,
+        targetPath: String? = nil,
+        targetRevision: String? = nil,
+        updateStrategy: String? = nil,
+        fileChanges: [SkillFileChangeDTO]? = nil,
+        risks: [String]? = nil,
+        conflicts: [SkillPlanConflictDTO]? = nil,
+        actions: [SkillPlanActionDTO]? = nil,
+        canApply: Bool
+    ) {
+        self.id = id
+        self.skillId = skillId
+        self.pluginId = pluginId
+        self.rollbackOperationId = rollbackOperationId
+        self.kind = kind
+        self.status = status
+        self.sourcePath = sourcePath
+        self.targetPath = targetPath
+        self.targetRevision = targetRevision
+        self.updateStrategy = updateStrategy
+        self.fileChanges = fileChanges
+        self.risks = risks
+        self.conflicts = conflicts
+        self.actions = actions
+        self.canApply = canApply
+    }
 }
 
 public struct PlanApplyResponse: Decodable, Sendable {
@@ -510,15 +575,63 @@ public struct MarketplaceInstallIntentResponse: Decodable, Sendable {
 
 // MARK: - Operations & Application Logs
 
+public struct OperationEventDTO: Decodable, Identifiable, Sendable {
+    public let id: String
+    public let operationId: String?
+    public let kind: String
+    public let message: String
+    public let succeeded: Bool?
+    public let occurredAt: String?
+    public let path: String?
+}
+
 public struct OperationRecordDTO: Decodable, Identifiable, Sendable {
     public let id: String
     public let planId: String?
     public let skillId: String?
+    public let pluginId: String?
     public let kind: String?
     public let status: String
+    public let rolledBack: Bool?
+    public let backupPath: String?
+    public let canRollback: Bool?
     public let backupId: String?
     public let startedAt: String?
+    public let completedAt: String?
     public let summary: String?
+    public let events: [OperationEventDTO]?
+
+    public init(
+        id: String,
+        planId: String? = nil,
+        skillId: String? = nil,
+        pluginId: String? = nil,
+        kind: String? = nil,
+        status: String,
+        rolledBack: Bool? = nil,
+        backupPath: String? = nil,
+        canRollback: Bool? = nil,
+        backupId: String? = nil,
+        startedAt: String? = nil,
+        completedAt: String? = nil,
+        summary: String? = nil,
+        events: [OperationEventDTO]? = nil
+    ) {
+        self.id = id
+        self.planId = planId
+        self.skillId = skillId
+        self.pluginId = pluginId
+        self.kind = kind
+        self.status = status
+        self.rolledBack = rolledBack
+        self.backupPath = backupPath
+        self.canRollback = canRollback
+        self.backupId = backupId
+        self.startedAt = startedAt
+        self.completedAt = completedAt
+        self.summary = summary
+        self.events = events
+    }
 }
 
 public struct OperationListResponse: Decodable, Sendable {
@@ -1083,6 +1196,9 @@ public struct SkillKingAPIClient: SkillKingAPIClientProtocol, Sendable {
     // Operations & Logs
     public func listOperations(limit: Int = 50) async throws -> OperationListResponse {
         try await request("GET", "/api/operations", queryItems: [URLQueryItem(name: "limit", value: String(limit))])
+    }
+    public func createRollbackPlan(operationId: String) async throws -> SkillPlanDTO {
+        try await request("POST", "/api/operations/\(encode(operationId))/plans/rollback", body: EmptyBody())
     }
     public func listApplicationLogs(limit: Int = 200) async throws -> ApplicationLogListResponse {
         try await request("GET", "/api/logs/application", queryItems: [URLQueryItem(name: "limit", value: String(limit))])

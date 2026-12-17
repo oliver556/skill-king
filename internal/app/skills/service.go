@@ -39,6 +39,7 @@ type PlanExecutor interface {
 type ServiceOptions struct {
 	PlanStore      *store.PlanStore
 	AuditStore     *store.AuditStore
+	BackupStore    *store.BackupStore
 	Executor       PlanExecutor
 	CatalogMatcher CatalogMatcher
 	Now            func() time.Time
@@ -64,6 +65,7 @@ type Service struct {
 	project              *platform.ProjectContext
 	planStore            *store.PlanStore
 	auditStore           *store.AuditStore
+	backupStore          *store.BackupStore
 	executor             PlanExecutor
 	catalogMatcher       CatalogMatcher
 	catalogMatchInFlight string
@@ -87,6 +89,7 @@ func NewServiceWithOptions(paths platform.Paths, options ServiceOptions) *Servic
 		paths:          paths,
 		planStore:      planStore,
 		auditStore:     options.AuditStore,
+		backupStore:    options.BackupStore,
 		executor:       options.Executor,
 		catalogMatcher: options.CatalogMatcher,
 		now:            now,
@@ -297,8 +300,12 @@ func (service *Service) ListOperations(
 		}
 	}
 	end := min(start+limit, len(filtered))
+	pageOps := append([]domain.Operation{}, filtered[start:end]...)
+	for index := range pageOps {
+		service.enrichOperationRollbackInfo(&pageOps[index])
+	}
 	page := OperationPage{
-		Operations: append([]domain.Operation{}, filtered[start:end]...),
+		Operations: pageOps,
 	}
 	if end < len(filtered) && end > start {
 		page.NextCursor = filtered[end-1].ID
@@ -313,7 +320,12 @@ func (service *Service) GetOperation(
 	if service.auditStore == nil {
 		return domain.Operation{}, ErrAuditStoreUnavailable
 	}
-	return service.auditStore.GetOperation(ctx, operationID)
+	operation, err := service.auditStore.GetOperation(ctx, operationID)
+	if err != nil {
+		return domain.Operation{}, err
+	}
+	service.enrichOperationRollbackInfo(&operation)
+	return operation, nil
 }
 
 func (service *Service) scanLocked(project *platform.ProjectContext) (ScanSnapshot, error) {
