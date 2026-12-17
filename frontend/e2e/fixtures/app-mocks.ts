@@ -401,6 +401,9 @@ export const overviewFixture = {
     skills: { total: 3, inUse: 2, needsReview: 1 },
     slashCommands: { total: 2, inUse: 2, needsReview: 0 },
     mcpServers: { total: 2, inUse: 2, needsReview: 0 },
+    plugins: { total: 2, inUse: 2, needsReview: 1 },
+    rules: { total: 0, inUse: 0, needsReview: 0 },
+    hooks: { total: 0, inUse: 0, needsReview: 0 },
     harnessRoots: 4,
   },
   queues: [
@@ -418,6 +421,105 @@ export const overviewFixture = {
     { id: "cursor", label: "Cursor", enabled: true, detected: true },
     { id: "antigravity", label: "Antigravity", enabled: true, detected: true },
   ],
+  serviceStatus: {
+    running: true,
+    version: "0.1.0-e2e",
+    address: "http://127.0.0.1:8001",
+    port: 8001,
+    recentScanAt: FIXED_TIMESTAMP,
+    inventoryHealthy: true,
+    degradedModules: [],
+  },
+};
+
+export const appSettingsFixture = {
+  general: {
+    locale: "en",
+    theme: "dark",
+    autoCheckUpdates: true,
+    openBrowserOnStart: true,
+    scanOnStartup: true,
+    onboardingDoctorCompleted: true,
+  },
+  harnesses: [
+    { id: "codex", label: "Codex", enabled: true, customPath: "", defaultPath: "/fixture/home/.agents/skills" },
+    { id: "claude_code", label: "Claude Code", enabled: true, customPath: "", defaultPath: "/fixture/home/.claude/skills" },
+    { id: "cursor", label: "Cursor", enabled: true, customPath: "", defaultPath: "/fixture/home/.cursor/skills" },
+    { id: "antigravity", label: "Antigravity", enabled: true, customPath: "", defaultPath: "/fixture/home/.gemini/config/skills" },
+    { id: "opencode", label: "OpenCode", enabled: false, customPath: "", defaultPath: "/fixture/home/.config/opencode/skills" },
+    { id: "openclaw", label: "OpenClaw", enabled: false, customPath: "", defaultPath: "/fixture/home/.openclaw/skills" },
+  ],
+  backup: {
+    autoBackup: true,
+    confirmBeforeApply: true,
+    retentionDays: 30,
+    maxBackups: 50,
+  },
+  storage: {
+    dataDir: "/fixture/data",
+    sharedSkillsDir: "/fixture/data/shared/skills",
+    pluginPackagesDir: "/fixture/data/plugins/packages",
+    pluginInstallationsDir: "/fixture/data/plugins/installations",
+    manifestDir: "/fixture/data/manifests",
+    backupDir: "/fixture/data/backups",
+    databaseFile: "/fixture/data/skill-king.db",
+    marketplaceCacheDir: "/fixture/data/cache/marketplace",
+    logFile: "/fixture/data/runtime/server.log",
+    settingsFile: "/fixture/data/settings.json",
+  },
+  tools: toolSettingsFixture,
+};
+
+export const doctorReportFixture = {
+  checkedAt: FIXED_TIMESTAMP,
+  version: "0.1.0-e2e",
+  platform: { os: "darwin", arch: "arm64" },
+  service: { name: "skill-king", status: "running", version: "0.1.0-e2e", apiRevision: 3, pid: 1234 },
+  summary: { overallStatus: "healthy", total: 4, healthy: 4, warnings: 0, errors: 0, notInstalled: 0, disabled: 0 },
+  harnesses: [
+    {
+      id: "codex",
+      label: "Codex",
+      enabled: true,
+      installed: true,
+      status: "healthy",
+      assetPath: "/fixture/home/.agents/skills",
+      configPath: "/fixture/home/.codex",
+      usingCustomPath: false,
+      exists: true,
+      readable: true,
+      writable: true,
+      message: "Codex asset directory is ready and writable",
+    },
+    {
+      id: "claude_code",
+      label: "Claude Code",
+      enabled: true,
+      installed: true,
+      status: "healthy",
+      assetPath: "/fixture/home/.claude/skills",
+      configPath: "/fixture/home/.claude",
+      usingCustomPath: false,
+      exists: true,
+      readable: true,
+      writable: true,
+      message: "Claude Code asset directory is ready and writable",
+    },
+  ],
+  storage: [
+    {
+      id: "canonical_store",
+      label: "Canonical Store",
+      kind: "directory",
+      path: "/fixture/data/shared/skills",
+      status: "healthy",
+      exists: true,
+      readable: true,
+      writable: true,
+      message: "Canonical Store is initialized and writable",
+    },
+  ],
+  sanitizedReport: "Skill King Doctor Report (healthy)",
 };
 
 export async function mockAppAPI(page: Page) {
@@ -464,6 +566,12 @@ export async function mockAppAPI(page: Page) {
     }
     if (pathname === "/api/tools/settings") {
       return route.fulfill({ json: toolSettingsFixture });
+    }
+    if (pathname === "/api/settings") {
+      return route.fulfill({ json: appSettingsFixture });
+    }
+    if (pathname === "/api/doctor" || pathname === "/api/doctor/run") {
+      return route.fulfill({ json: doctorReportFixture });
     }
     if (pathname === "/api/plugins" || pathname === "/api/plugins/scan") {
       return route.fulfill({ json: pluginsSnapshotFixture });
