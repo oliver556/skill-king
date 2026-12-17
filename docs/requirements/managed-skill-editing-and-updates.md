@@ -1,8 +1,10 @@
 # 受管 Skill 编辑与上游更新需求
 
+> 版本：v1.0 ｜ 状态：有效（专题细则，关联 `REQ-008` / `REQ-009`） ｜ 最后核验：2026-12-17
+
 ## 文档定位
 
-本文扩展 [`PRD.md`](../../PRD.md) 的 F-06 Skill 管理需求，定义 Skill 的编辑资格、上游跟踪、更新发现、三方合并、冲突处理和回滚规则。
+本文扩展 [`docs/01-prd.md`](../01-prd.md) 的 Skill 管理需求（`REQ-008`、`REQ-009`），定义 Skill 的编辑资格、上游跟踪、更新发现、三方合并、冲突处理和回滚规则。
 
 本文只讨论已经成为独立 Skill 的资产。仍由 Plugin Installation 所有的 Plugin Component、Harness cache 和尚未接管的外部 Skill 不属于可编辑对象。
 

@@ -1,5 +1,7 @@
 # AI 工具官方安装渠道
 
+> 版本：v1.0 ｜ 状态：权威事实库 ｜ 官方渠道核验日期：2026-07-17（基线复核：2026-12-17，现行注册表已扩展至 12 项，详见 `internal/aitool/registry.go`）
+
 核验日期：2026-07-17。
 
 | Tool | Channel | Package ID | Ownership query | Latest query | Install | Update | Repair | Uninstall | Elevation | Official source |

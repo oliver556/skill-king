@@ -1,5 +1,6 @@
 # AI Harness 官方路径与 Skill King 目标对照
 
+> 版本：v1.0 ｜ 状态：权威事实库 ｜ 官方事实核验日期：2026-07-17（基线复核：2026-12-17）
 > Skill 目录、作用域、扫描和写入策略统一以 [`skill-path-policy.md`](skill-path-policy.md) 为准。本文中的 Skill 表保留为 Harness 综合资料；发生冲突时不具有优先级。
 
 ## 文档定位
@@ -9,7 +10,7 @@
 1. Harness 官方公开了哪些配置、Skill、MCP、Instruction 和 Command 位置？
 2. Skill King 的规范源存放在哪里，实际扫描或投放到哪个官方位置？
 
-详细的 Skill 路径策略以 [`skill-path-policy.md`](skill-path-policy.md) 为准；其他资产的绑定、写入、冲突和回滚规则仍以 [`asset-binding-target-map.md`](../requirements/asset-binding-target-map.md) 为准。
+详细的 Skill 路径策略以 [`skill-path-policy.md`](skill-path-policy.md) 为准；其他资产的安全写入、托管区块合并、冲突与回滚规则以 [`docs/03-tech-design.md`](../03-tech-design.md) 为准。
 
 - 覆盖：Codex、Claude Code、Cursor、OpenCode、OpenClaw。
 - P0：Codex、Claude Code、Cursor。

@@ -1,12 +1,14 @@
 # Skill 路径与管理策略
 
+> 版本：v1.0 ｜ 状态：权威事实库 ｜ 官方事实核验日期：2026-07-17（基线复核：2026-12-17）
+
 ## 文档定位
 
 本文是 Skill King 关于 Skill 目录、作用域、扫描和写入行为的唯一权威来源。
 
 本文只定义 Skill。Harness 配置、MCP、Plugin、Instruction、Rule 和 Command 的路径继续参考
 [`harness-official-configuration-paths.md`](harness-official-configuration-paths.md) 和
-[`asset-binding-target-map.md`](../requirements/asset-binding-target-map.md)。若其他文档中的 Skill 路径或管理规则与本文冲突，以本文为准。
+[`docs/03-tech-design.md`](../03-tech-design.md)。若其他文档中的 Skill 路径或管理规则与本文冲突，以本文为准。
 
 - 覆盖：Codex、Claude Code、Cursor、OpenCode、OpenClaw、Antigravity。
 - 官方事实核验日期：2026-07-17。
