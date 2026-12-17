@@ -6,15 +6,30 @@ export interface AssetSummary {
   needsReview: number;
 }
 
+export type OverviewQueueKind = "skill" | "slash_command" | "mcp" | "hook" | "rule" | "plugin" | "tool";
+
+export interface OverviewServiceStatus {
+  running: boolean;
+  version: string;
+  address?: string;
+  port?: number;
+  recentScanAt?: string;
+  inventoryHealthy: boolean;
+  degradedModules?: string[];
+}
+
 export interface OverviewResponse {
   summary: {
     skills: AssetSummary;
     slashCommands: AssetSummary;
     mcpServers: AssetSummary;
     harnessRoots: number;
+    plugins?: AssetSummary;
+    rules?: AssetSummary;
+    hooks?: AssetSummary;
   };
   queues: Array<{
-    kind: "skill" | "slash_command" | "mcp";
+    kind: OverviewQueueKind;
     label: string;
     count: number;
     route: string;
@@ -26,6 +41,7 @@ export interface OverviewResponse {
     enabled: boolean;
     detected: boolean;
   }>;
+  serviceStatus?: OverviewServiceStatus;
 }
 
 export function getOverview(): Promise<OverviewResponse> {

@@ -378,19 +378,31 @@ func (e PluginUpdateState) Valid() bool {
 
 // Defines values for QueueSummaryKind.
 const (
-	Mcp          QueueSummaryKind = "mcp"
-	Skill        QueueSummaryKind = "skill"
-	SlashCommand QueueSummaryKind = "slash_command"
+	QueueSummaryKindHook         QueueSummaryKind = "hook"
+	QueueSummaryKindMcp          QueueSummaryKind = "mcp"
+	QueueSummaryKindPlugin       QueueSummaryKind = "plugin"
+	QueueSummaryKindRule         QueueSummaryKind = "rule"
+	QueueSummaryKindSkill        QueueSummaryKind = "skill"
+	QueueSummaryKindSlashCommand QueueSummaryKind = "slash_command"
+	QueueSummaryKindTool         QueueSummaryKind = "tool"
 )
 
 // Valid indicates whether the value is a known member of the QueueSummaryKind enum.
 func (e QueueSummaryKind) Valid() bool {
 	switch e {
-	case Mcp:
+	case QueueSummaryKindHook:
 		return true
-	case Skill:
+	case QueueSummaryKindMcp:
 		return true
-	case SlashCommand:
+	case QueueSummaryKindPlugin:
+		return true
+	case QueueSummaryKindRule:
+		return true
+	case QueueSummaryKindSkill:
+		return true
+	case QueueSummaryKindSlashCommand:
+		return true
+	case QueueSummaryKindTool:
 		return true
 	default:
 		return false
@@ -1485,14 +1497,29 @@ type OperationStatus string
 
 // OverviewResponse defines model for OverviewResponse.
 type OverviewResponse struct {
-	Harnesses []HarnessStatus `json:"harnesses"`
-	Queues    []QueueSummary  `json:"queues"`
-	Summary   struct {
-		HarnessRoots  int          `json:"harnessRoots"`
-		McpServers    AssetSummary `json:"mcpServers"`
-		Skills        AssetSummary `json:"skills"`
-		SlashCommands AssetSummary `json:"slashCommands"`
+	Harnesses     []HarnessStatus        `json:"harnesses"`
+	Queues        []QueueSummary         `json:"queues"`
+	ServiceStatus *OverviewServiceStatus `json:"serviceStatus,omitempty"`
+	Summary       struct {
+		HarnessRoots  int           `json:"harnessRoots"`
+		Hooks         *AssetSummary `json:"hooks,omitempty"`
+		McpServers    AssetSummary  `json:"mcpServers"`
+		Plugins       *AssetSummary `json:"plugins,omitempty"`
+		Rules         *AssetSummary `json:"rules,omitempty"`
+		Skills        AssetSummary  `json:"skills"`
+		SlashCommands AssetSummary  `json:"slashCommands"`
 	} `json:"summary"`
+}
+
+// OverviewServiceStatus defines model for OverviewServiceStatus.
+type OverviewServiceStatus struct {
+	Address          *string    `json:"address,omitempty"`
+	DegradedModules  *[]string  `json:"degradedModules,omitempty"`
+	InventoryHealthy bool       `json:"inventoryHealthy"`
+	Port             *int       `json:"port,omitempty"`
+	RecentScanAt     *time.Time `json:"recentScanAt,omitempty"`
+	Running          bool       `json:"running"`
+	Version          string     `json:"version"`
 }
 
 // PhysicalLocation defines model for PhysicalLocation.
