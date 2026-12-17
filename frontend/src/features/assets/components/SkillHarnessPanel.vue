@@ -28,7 +28,7 @@ const emit = defineEmits<{
 }>();
 
 const copy = useAssetsCopy();
-const writableHarnesses = new Set<SkillBinding["harness"]>(["codex", "claude_code", "cursor"]);
+const writableHarnesses = new Set<SkillBinding["harness"]>(["codex", "claude_code", "cursor", "antigravity"]);
 const rows = computed(() => skillHarnesses.flatMap((harness) => {
   const matchingBindings = props.skill.bindings?.filter((candidate) => candidate.harness === harness.id) ?? [];
   const bindings: readonly (SkillBinding | undefined)[] = matchingBindings.length > 0
@@ -91,7 +91,7 @@ function isPending(
 </script>
 
 <template>
-  <aside class="min-w-0 border-l border-[var(--border)] bg-[color-mix(in_srgb,var(--panel-2)_42%,transparent)] max-[860px]:border-t max-[860px]:border-l-0">
+  <aside class="min-h-0 min-w-0 overflow-y-auto border-l border-[var(--border)] bg-[color-mix(in_srgb,var(--panel-2)_42%,transparent)] max-[860px]:border-t max-[860px]:border-l-0">
     <section class="px-6 py-[22px]">
       <div class="mb-3 flex items-center justify-between gap-4">
         <h3 class="text-[13px] font-[780] text-[var(--ink)]">{{ copy.skillWorkspace.dialog.harness }}</h3>

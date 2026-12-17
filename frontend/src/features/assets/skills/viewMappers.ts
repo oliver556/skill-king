@@ -57,6 +57,7 @@ function mapSkillRecord(
     repositoryLabel: source.repositoryLabel ?? skill.provenance?.repositoryLabel,
     repositoryUrl: source.repositoryUrl ?? skill.provenance?.repositoryUrl,
     provenance: skill.provenance,
+    customGroup: skill.customGroup,
     managementState: skill.managementState,
     contentHash: skill.contentHash,
     upstreamState: skill.upstreamState,
@@ -90,33 +91,82 @@ function mapSource(source: SkillSourceModel, skills: readonly SkillRecord[]): Sk
   };
 }
 
-function presentationSource(source: SkillSourceModel, skill: SkillSummaryModel): SkillSourceModel {
-  if (source.kind !== "canonical") return source;
+const harnessDisplayNames: Record<string, string> = {
+  codex: "Codex",
+  claude_code: "Claude Code",
+  cursor: "Cursor",
+  opencode: "OpenCode",
+  openclaw: "OpenClaw",
+  antigravity: "Antigravity",
+};
 
-  const provenance = skill.provenance;
-  if (skill.originPluginId) {
+function presentationSource(source: SkillSourceModel, skill: SkillSummaryModel): SkillSourceModel {
+  if (source.kind === "canonical" || skill.managementState === "managed") {
+    const customGroup = skill.customGroup?.trim();
+    if (customGroup) {
+      return {
+        id: `custom_group:${customGroup}`,
+        kind: "canonical",
+        name: customGroup,
+      };
+    }
+
+    const provenance = skill.provenance;
+    if (skill.originPluginId) {
+      return {
+        id: `plugin:${skill.originPluginId}`,
+        kind: "plugin",
+        name: skill.originPluginId,
+        pluginId: skill.originPluginId,
+        repositoryId: provenance?.repositoryId,
+        repositoryLabel: provenance?.repositoryLabel,
+        repositoryUrl: provenance?.repositoryUrl,
+      };
+    }
+
+    const repositoryIdentity = provenance?.repositoryId ?? provenance?.repositoryUrl;
+    if (repositoryIdentity) {
+      return {
+        id: repositoryIdentity,
+        kind: "external",
+        name: provenance?.repositoryLabel ?? provenance?.repositoryUrl ?? source.name,
+        repositoryId: provenance?.repositoryId,
+        repositoryLabel: provenance?.repositoryLabel,
+        repositoryUrl: provenance?.repositoryUrl,
+      };
+    }
+
     return {
-      id: `plugin:${skill.originPluginId}`,
-      kind: "plugin",
-      name: skill.originPluginId,
-      pluginId: skill.originPluginId,
-      repositoryId: provenance?.repositoryId,
-      repositoryLabel: provenance?.repositoryLabel,
-      repositoryUrl: provenance?.repositoryUrl,
+      ...source,
+      id: "local_custom",
+      kind: "canonical",
+      name: "本地自定义",
     };
   }
 
-  const repositoryIdentity = provenance?.repositoryId ?? provenance?.repositoryUrl;
-  if (!repositoryIdentity) return source;
+  const hasKnownRepo = Boolean(
+    skill.provenance?.repositoryId || skill.provenance?.repositoryUrl || source.repositoryUrl,
+  );
+  if (source.kind === "external" && !hasKnownRepo) {
+    const primaryBinding =
+      skill.bindings.find((b) => b.availabilityState === "direct" || isBindingEnabled(b)) ??
+      skill.bindings.find((b) => b.availabilityState === "indirect");
+    if (primaryBinding) {
+      const label = harnessDisplayNames[primaryBinding.harness] ?? primaryBinding.harness;
+      return {
+        id: `discovered_harness:${primaryBinding.harness}`,
+        kind: "external",
+        name: label,
+      };
+    }
+    return {
+      id: "discovered_unknown",
+      kind: "external",
+      name: "未识别来源",
+    };
+  }
 
-  return {
-    id: repositoryIdentity,
-    kind: "external",
-    name: provenance?.repositoryLabel ?? provenance?.repositoryUrl ?? source.name,
-    repositoryId: provenance?.repositoryId,
-    repositoryLabel: provenance?.repositoryLabel,
-    repositoryUrl: provenance?.repositoryUrl,
-  };
+  return source;
 }
 
 export function isBindingEnabled(binding: SkillBinding): boolean {

@@ -11,6 +11,7 @@ describe("HarnessIcon", () => {
     ["cursor", "cursor-logo.svg"],
     ["opencode", "opencode-logo.svg"],
     ["openclaw", "openclaw-logo.svg"],
+    ["antigravity", "antigravity-logo.svg"],
   ] as const)("maps %s to its SVG asset", (harness, filename) => {
     render(HarnessIcon, {
       props: { harness, state: "external", label: harness, stateLabel: "Externally available" },

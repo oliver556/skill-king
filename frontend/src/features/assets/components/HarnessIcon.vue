@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, shallowRef, useId } from "vue";
 
+import antigravityLogo from "@/assets/harness-logos/antigravity-logo.svg";
 import claudeLogo from "@/assets/harness-logos/claude-code-logo.svg";
 import codexLogo from "@/assets/harness-logos/codex-logo.svg";
 import cursorLogo from "@/assets/harness-logos/cursor-logo.svg";
@@ -27,6 +28,7 @@ const logos: Record<SkillHarness, string> = {
   cursor: cursorLogo,
   opencode: opencodeLogo,
   openclaw: openclawLogo,
+  antigravity: antigravityLogo,
 };
 const logoNames: Record<SkillHarness, string> = {
   codex: "codex-logo.svg",
@@ -34,6 +36,7 @@ const logoNames: Record<SkillHarness, string> = {
   cursor: "cursor-logo.svg",
   opencode: "opencode-logo.svg",
   openclaw: "openclaw-logo.svg",
+  antigravity: "antigravity-logo.svg",
 };
 
 const accessibleLabel = computed(() => `${props.label} · ${props.stateLabel}`);
@@ -41,6 +44,7 @@ const accessibleLabel = computed(() => `${props.label} · ${props.stateLabel}`);
 
 <template>
   <span
+    role="img"
     class="relative inline-grid shrink-0 place-items-center outline-none transition-[opacity,filter] focus-visible:ring-2 focus-visible:ring-[var(--focus)]"
     :class="[
       size === 'xs' ? 'size-5' : size === 'sm' ? 'size-8' : 'size-9',
@@ -50,7 +54,7 @@ const accessibleLabel = computed(() => `${props.label} · ${props.stateLabel}`);
     :data-logo="logoNames[harness]"
     :data-size="size"
     :aria-label="accessibleLabel"
-    :aria-describedby="tooltipId"
+    :aria-describedby="tooltipOpen ? tooltipId : undefined"
     tabindex="0"
     @mouseenter="tooltipOpen = true"
     @mouseleave="tooltipOpen = false"

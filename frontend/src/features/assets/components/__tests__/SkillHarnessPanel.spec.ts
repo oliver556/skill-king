@@ -12,6 +12,7 @@ const clients = {
   cursor: true,
   opencode: true,
   openclaw: false,
+  antigravity: true,
 } as const;
 
 const skill: SkillRecord = {
@@ -73,7 +74,7 @@ describe("SkillHarnessPanel binding requests", () => {
     expect(within(codex).queryByText("Enabled")).not.toBeInTheDocument();
     expect(within(codex).queryByText("direct_enabled")).not.toBeInTheDocument();
     expect(within(codex).getByTestId("client-state-indicator")).toHaveAttribute("data-state", "enabled");
-    expect(screen.getByText("1/5 enabled")).toBeInTheDocument();
+    expect(screen.getByText("1/6 enabled")).toBeInTheDocument();
   });
 
   it("requests unbind for a directly enabled row", async () => {
@@ -172,7 +173,7 @@ describe("SkillHarnessPanel binding requests", () => {
     expect(within(userRow).getByRole("button", { name: "Enable Codex (user)" })).toBeInTheDocument();
     expect(within(userRow).queryByText("Enabled")).not.toBeInTheDocument();
     expect(within(userRow).getByLabelText("Codex · Detected, ready to enable")).toBeInTheDocument();
-    expect(screen.getByText("1/5 enabled")).toBeInTheDocument();
+    expect(screen.getByText("1/6 enabled")).toBeInTheDocument();
   });
 
   it("shows loading only on the requested Harness action", () => {
@@ -203,7 +204,7 @@ describe("SkillHarnessPanel binding requests", () => {
       },
     });
 
-    expect(screen.getByText("1/5 enabled")).toBeInTheDocument();
+    expect(screen.getByText("1/6 enabled")).toBeInTheDocument();
     expect(screen.getAllByText("Codex").map((name) => name.closest("[data-state]")?.getAttribute("data-state"))).toEqual(["enabled", "enabled"]);
   });
 

@@ -57,6 +57,7 @@ export interface SkillRecord {
   repositoryLabel?: string;
   repositoryUrl?: string;
   provenance?: SkillSummaryModel["provenance"];
+  customGroup?: SkillSummaryModel["customGroup"];
   managementState: SkillSummaryModel["managementState"];
   contentHash: SkillSummaryModel["contentHash"];
   upstreamState?: SkillSummaryModel["upstreamState"];
@@ -95,4 +96,5 @@ export const skillHarnesses: readonly { id: SkillHarness }[] = [
   { id: "cursor" },
   { id: "opencode" },
   { id: "openclaw" },
+  { id: "antigravity" },
 ];

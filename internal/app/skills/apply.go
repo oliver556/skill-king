@@ -32,6 +32,21 @@ var (
 
 const applyFinalizationTimeout = 5 * time.Second
 
+type skipBackupContextKey struct{}
+
+// WithSkipBackup marks an apply context to skip creating a backup snapshot (honored for delete plans).
+func WithSkipBackup(ctx context.Context, skip bool) context.Context {
+	return context.WithValue(ctx, skipBackupContextKey{}, skip)
+}
+
+func shouldSkipBackup(ctx context.Context) bool {
+	if ctx == nil {
+		return false
+	}
+	skip, _ := ctx.Value(skipBackupContextKey{}).(bool)
+	return skip
+}
+
 type ApplyOptions struct {
 	Paths                platform.Paths
 	Project              *platform.ProjectContext
@@ -215,6 +230,11 @@ func ApplyPlan(ctx context.Context, options ApplyOptions, planID string) (PlanAp
 		if takeoverBinding != nil {
 			backupPaths = append(backupPaths, takeoverBinding.Path)
 		}
+		var removeLegacyPath string
+		if len(plan.Actions) == 3 && plan.Actions[2].Kind == "remove_legacy_directory" {
+			removeLegacyPath = filepath.Clean(plan.Actions[2].TargetPath)
+			backupPaths = append(backupPaths, removeLegacyPath)
+		}
 		mutationKind = "adopt"
 		mutationMessage = "canonical skill activated"
 		registerMarketplaceCandidate := len(plan.Actions) == 1 && plan.Actions[0].Kind == "register_marketplace_candidate"
@@ -249,13 +269,35 @@ func ApplyPlan(ctx context.Context, options ApplyOptions, planID string) (PlanAp
 				}
 			}
 			if takeoverBinding != nil {
-				if err := replaceDirectoryWithSymlink(
-					takeoverBinding.SourcePath,
-					takeoverBinding.Path,
-					plan.SourcePath,
-					plan.ExpectedContentHash,
-				); err != nil {
-					return err
+				if removeLegacyPath != "" {
+					createSymlink := options.CreateBindingSymlink
+					if createSymlink == nil {
+						createSymlink = createBindingSymlink
+					}
+					if err := createSymlink(
+						takeoverBinding.SourcePath,
+						takeoverBinding.Path,
+					); err != nil {
+						return err
+					}
+					if info, statErr := os.Lstat(removeLegacyPath); statErr == nil {
+						if info.Mode()&os.ModeSymlink != 0 {
+							if err := os.Remove(removeLegacyPath); err != nil {
+								return err
+							}
+						} else if err := os.RemoveAll(removeLegacyPath); err != nil {
+							return err
+						}
+					}
+				} else {
+					if err := replaceDirectoryWithSymlink(
+						takeoverBinding.SourcePath,
+						takeoverBinding.Path,
+						plan.SourcePath,
+						plan.ExpectedContentHash,
+					); err != nil {
+						return err
+					}
 				}
 				manifest.Bindings = append(manifest.Bindings, *takeoverBinding)
 			}
@@ -397,44 +439,80 @@ func ApplyPlan(ctx context.Context, options ApplyOptions, planID string) (PlanAp
 			return nil
 		}
 	case domain.PlanKindDelete:
-		skillIndex, bindings, err := validateDeletePlan(manifest, plan)
-		if err != nil {
-			return fail(err, true)
-		}
-		for _, binding := range bindings {
-			backupPaths = append(backupPaths, binding.Path)
-		}
-		mutationKind = "delete"
-		mutationMessage = "managed Skill and harness bindings removed"
-		mutate = func() error {
+		if isCandidateDeletePlan(plan) {
+			targets, err := validateCandidateDeletePlan(plan)
+			if err != nil {
+				return fail(err, true)
+			}
+			manifestChanged = false
+			backupPaths = append(backupPaths, targets...)
+			mutationKind = "delete"
+			mutationMessage = "discovered external Skill removed"
+			mutate = func() error {
+				for _, target := range targets {
+					info, statErr := os.Lstat(target)
+					if errors.Is(statErr, os.ErrNotExist) {
+						continue
+					}
+					if statErr != nil {
+						return statErr
+					}
+					if info.Mode()&os.ModeSymlink != 0 {
+						if err := os.Remove(target); err != nil {
+							return err
+						}
+					} else if err := os.RemoveAll(target); err != nil {
+						return err
+					}
+				}
+				return nil
+			}
+		} else {
+			skillIndex, bindings, err := validateDeletePlan(manifest, plan)
+			if err != nil {
+				return fail(err, true)
+			}
 			for _, binding := range bindings {
-				if err := removeBindingSymlink(binding.SourcePath, binding.Path); err != nil {
+				backupPaths = append(backupPaths, binding.Path)
+			}
+			mutationKind = "delete"
+			mutationMessage = "managed Skill and harness bindings removed"
+			mutate = func() error {
+				for _, binding := range bindings {
+					if err := removeBindingSymlink(binding.SourcePath, binding.Path); err != nil {
+						return err
+					}
+				}
+				if err := os.RemoveAll(plan.TargetPath); err != nil {
 					return err
 				}
-			}
-			if err := os.RemoveAll(plan.TargetPath); err != nil {
-				return err
-			}
-			manifest.Skills = append(manifest.Skills[:skillIndex], manifest.Skills[skillIndex+1:]...)
-			remainingBindings := manifest.Bindings[:0]
-			for _, binding := range manifest.Bindings {
-				if filepath.Clean(binding.SourcePath) != filepath.Clean(plan.TargetPath) {
-					remainingBindings = append(remainingBindings, binding)
+				manifest.Skills = append(manifest.Skills[:skillIndex], manifest.Skills[skillIndex+1:]...)
+				remainingBindings := manifest.Bindings[:0]
+				for _, binding := range manifest.Bindings {
+					if filepath.Clean(binding.SourcePath) != filepath.Clean(plan.TargetPath) {
+						remainingBindings = append(remainingBindings, binding)
+					}
 				}
+				manifest.Bindings = remainingBindings
+				return nil
 			}
-			manifest.Bindings = remainingBindings
-			return nil
 		}
 	default:
 		return fail(fmt.Errorf("%w: unsupported kind %q", ErrUnsafeApplyPlan, plan.Kind), true)
 	}
 
-	if err := options.BackupStore.Backup(operation.ID, backupPaths); err != nil {
-		return fail(err, true)
-	}
-	backupDone = true
-	if err := appendApplyEvent(ctx, options.AuditStore, &operation, now(), "backup", "affected paths backed up", true, manifestPath); err != nil {
-		return fail(err, true)
+	if shouldSkipBackup(ctx) {
+		if err := appendApplyEvent(ctx, options.AuditStore, &operation, now(), "backup", "backup skipped by user request", true, plan.TargetPath); err != nil {
+			return fail(err, true)
+		}
+	} else {
+		if err := options.BackupStore.Backup(operation.ID, backupPaths); err != nil {
+			return fail(err, true)
+		}
+		backupDone = true
+		if err := appendApplyEvent(ctx, options.AuditStore, &operation, now(), "backup", "affected paths backed up", true, manifestPath); err != nil {
+			return fail(err, true)
+		}
 	}
 	if manifestChanged && manifestBeforeMutation {
 		if err := store.SaveAssetManifestWithPolicy(manifestPath, manifest, policy); err != nil {
@@ -640,7 +718,7 @@ func validateApplyPostcondition(paths platform.Paths, project *platform.ProjectC
 		if err := validateApplySourceHash(plan.TargetPath, expectedHash); err != nil {
 			return fmt.Errorf("%w: adopt canonical hash: %v", ErrApplyPostcondition, err)
 		}
-		if plan.Kind == domain.PlanKindAdopt && len(plan.Actions) == 2 {
+		if plan.Kind == domain.PlanKindAdopt && (len(plan.Actions) == 2 || len(plan.Actions) == 3) {
 			replaceAction := plan.Actions[1]
 			create, err := inspectBindingTarget(replaceAction.SourcePath, replaceAction.TargetPath)
 			if err != nil {
@@ -648,6 +726,13 @@ func validateApplyPostcondition(paths platform.Paths, project *platform.ProjectC
 			}
 			if create {
 				return fmt.Errorf("%w: adopt binding target is missing", ErrApplyPostcondition)
+			}
+			if len(plan.Actions) == 3 && plan.Actions[2].Kind == "remove_legacy_directory" {
+				if _, err := os.Lstat(plan.Actions[2].TargetPath); err == nil {
+					return fmt.Errorf("%w: legacy adopt directory still exists", ErrApplyPostcondition)
+				} else if !errors.Is(err, os.ErrNotExist) {
+					return fmt.Errorf("%w: inspect legacy adopt directory: %v", ErrApplyPostcondition, err)
+				}
 			}
 			manifest, err := store.LoadAssetManifestWithPolicy(
 				filepath.Join(paths.ManifestDir, "assets.json"),
@@ -728,6 +813,16 @@ func validateApplyPostcondition(paths platform.Paths, project *platform.ProjectC
 			return fmt.Errorf("%w: inspect unbind canonical: %v", ErrApplyPostcondition, err)
 		}
 	case domain.PlanKindDelete:
+		if isCandidateDeletePlan(plan) {
+			for _, action := range plan.Actions {
+				if _, err := os.Lstat(action.TargetPath); err == nil {
+					return fmt.Errorf("%w: deleted candidate path still exists", ErrApplyPostcondition)
+				} else if !errors.Is(err, os.ErrNotExist) {
+					return fmt.Errorf("%w: inspect deleted candidate path: %v", ErrApplyPostcondition, err)
+				}
+			}
+			return nil
+		}
 		if _, err := os.Lstat(plan.TargetPath); err == nil {
 			return fmt.Errorf("%w: deleted canonical still exists", ErrApplyPostcondition)
 		} else if !errors.Is(err, os.ErrNotExist) {
@@ -987,6 +1082,29 @@ func validateUnbindPlan(options ApplyOptions, manifest store.AssetManifest, plan
 		}
 	}
 	return 0, ErrApplyBindingNotOwned
+}
+
+func isCandidateDeletePlan(plan domain.Plan) bool {
+	return plan.Kind == domain.PlanKindDelete && len(plan.Actions) > 0 && plan.Actions[0].Kind == "delete_candidate"
+}
+
+func validateCandidateDeletePlan(plan domain.Plan) ([]string, error) {
+	if len(plan.Actions) == 0 || filepath.Clean(plan.SourcePath) != filepath.Clean(plan.TargetPath) {
+		return nil, fmt.Errorf("%w: invalid candidate delete plan", ErrUnsafeApplyPlan)
+	}
+	targets := make([]string, 0, len(plan.Actions))
+	for index, action := range plan.Actions {
+		if action.Order != index || action.Kind != "delete_candidate" ||
+			!filepath.IsAbs(action.TargetPath) ||
+			action.ExpectedContentHash != plan.ExpectedContentHash {
+			return nil, fmt.Errorf("%w: invalid candidate delete action", ErrUnsafeApplyPlan)
+		}
+		targets = append(targets, filepath.Clean(action.TargetPath))
+	}
+	if err := validateApplySourceHash(plan.TargetPath, plan.ExpectedContentHash); err != nil {
+		return nil, err
+	}
+	return targets, nil
 }
 
 func validateDeletePlan(manifest store.AssetManifest, plan domain.Plan) (int, []store.ManagedBinding, error) {
@@ -1307,7 +1425,7 @@ func validateAdoptPlan(
 			action.ExpectedContentHash != plan.ExpectedContentHash || canonicalPath(plan.SourcePath) != canonicalPath(plan.TargetPath) {
 			return store.ManagedSkill{}, nil, fmt.Errorf("%w: invalid canonical registration action", ErrUnsafeApplyPlan)
 		}
-	} else if (len(plan.Actions) != 1 && len(plan.Actions) != 2) ||
+	} else if (len(plan.Actions) != 1 && len(plan.Actions) != 2 && len(plan.Actions) != 3) ||
 		plan.Actions[0].Order != 0 || plan.Actions[0].Kind != "copy_directory" ||
 		plan.Actions[0].SourcePath != plan.SourcePath || plan.Actions[0].TargetPath != plan.TargetPath ||
 		plan.Actions[0].ExpectedContentHash != plan.ExpectedContentHash {
@@ -1369,7 +1487,18 @@ func validateAdoptPlan(
 		return managedSkill, nil, nil
 	}
 	replaceAction := plan.Actions[1]
-	if replaceAction.Order != 1 || replaceAction.Kind != "replace_directory_with_symlink" ||
+	isLegacyMigration := len(plan.Actions) == 3
+	if isLegacyMigration {
+		cleanupAction := plan.Actions[2]
+		if replaceAction.Order != 1 || replaceAction.Kind != "create_symlink" ||
+			replaceAction.SourcePath != plan.TargetPath ||
+			replaceAction.ExpectedContentHash != plan.ExpectedContentHash || plan.Scope != domain.ScopeUser ||
+			cleanupAction.Order != 2 || cleanupAction.Kind != "remove_legacy_directory" ||
+			filepath.Clean(cleanupAction.TargetPath) != filepath.Clean(plan.SourcePath) ||
+			cleanupAction.ExpectedContentHash != plan.ExpectedContentHash {
+			return store.ManagedSkill{}, nil, fmt.Errorf("%w: invalid adopt migration action", ErrUnsafeApplyPlan)
+		}
+	} else if replaceAction.Order != 1 || replaceAction.Kind != "replace_directory_with_symlink" ||
 		replaceAction.SourcePath != plan.TargetPath ||
 		replaceAction.ExpectedContentHash != plan.ExpectedContentHash || plan.Scope != domain.ScopeUser {
 		return store.ManagedSkill{}, nil, fmt.Errorf("%w: invalid adopt replacement action", ErrUnsafeApplyPlan)
@@ -1391,28 +1520,36 @@ func validateAdoptPlan(
 		filepath.Dir(filepath.Clean(replaceAction.TargetPath)) != filepath.Clean(root.Path) {
 		return store.ManagedSkill{}, nil, fmt.Errorf("%w: adopt binding path %q", ErrUnsafeApplyPlan, replaceAction.TargetPath)
 	}
-	info, err := os.Lstat(replaceAction.TargetPath)
-	if err != nil {
-		return store.ManagedSkill{}, nil, err
-	}
-	if !info.IsDir() && info.Mode()&os.ModeSymlink == 0 {
-		return store.ManagedSkill{}, nil, fmt.Errorf("%w: adopt binding is not a directory or symlink", ErrUnsafeApplyPlan)
-	}
-	if info.Mode()&os.ModeSymlink != 0 {
-		resolved, err := filepath.EvalSymlinks(replaceAction.TargetPath)
+	if isLegacyMigration {
+		if _, err := os.Lstat(replaceAction.TargetPath); err == nil {
+			return store.ManagedSkill{}, nil, fmt.Errorf("%w: adopt binding target already exists", ErrApplyTargetConflict)
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return store.ManagedSkill{}, nil, err
+		}
+	} else {
+		info, err := os.Lstat(replaceAction.TargetPath)
 		if err != nil {
-			return store.ManagedSkill{}, nil, fmt.Errorf("%w: resolve adopt symlink: %v", ErrApplySourceStale, err)
+			return store.ManagedSkill{}, nil, err
 		}
-		if canonicalPath(resolved) != canonicalPath(plan.SourcePath) {
-			return store.ManagedSkill{}, nil, fmt.Errorf(
-				"%w: adopt symlink source changed from %q to %q",
-				ErrApplySourceStale,
-				plan.SourcePath,
-				resolved,
-			)
+		if !info.IsDir() && info.Mode()&os.ModeSymlink == 0 {
+			return store.ManagedSkill{}, nil, fmt.Errorf("%w: adopt binding is not a directory or symlink", ErrUnsafeApplyPlan)
 		}
-	} else if filepath.Clean(replaceAction.TargetPath) != filepath.Clean(plan.SourcePath) {
-		return store.ManagedSkill{}, nil, fmt.Errorf("%w: adopt directory source changed", ErrApplySourceStale)
+		if info.Mode()&os.ModeSymlink != 0 {
+			resolved, err := filepath.EvalSymlinks(replaceAction.TargetPath)
+			if err != nil {
+				return store.ManagedSkill{}, nil, fmt.Errorf("%w: resolve adopt symlink: %v", ErrApplySourceStale, err)
+			}
+			if canonicalPath(resolved) != canonicalPath(plan.SourcePath) {
+				return store.ManagedSkill{}, nil, fmt.Errorf(
+					"%w: adopt symlink source changed from %q to %q",
+					ErrApplySourceStale,
+					plan.SourcePath,
+					resolved,
+				)
+			}
+		} else if filepath.Clean(replaceAction.TargetPath) != filepath.Clean(plan.SourcePath) {
+			return store.ManagedSkill{}, nil, fmt.Errorf("%w: adopt directory source changed", ErrApplySourceStale)
+		}
 	}
 	binding := store.ManagedBinding{
 		Harness:    plan.Harness,

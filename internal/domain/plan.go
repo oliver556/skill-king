@@ -83,7 +83,7 @@ type SkillBindingTarget struct {
 
 func (target SkillBindingTarget) Valid() bool {
 	switch target.Harness {
-	case HarnessCodex, HarnessClaudeCode, HarnessCursor, HarnessOpenCode, HarnessOpenClaw:
+	case HarnessCodex, HarnessClaudeCode, HarnessCursor, HarnessOpenCode, HarnessOpenClaw, HarnessAntigravity:
 	default:
 		return false
 	}

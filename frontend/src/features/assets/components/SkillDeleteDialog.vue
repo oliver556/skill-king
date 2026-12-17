@@ -20,7 +20,7 @@ withDefaults(defineProps<{ open: boolean; skill: SkillRecord; pending?: boolean 
 });
 
 const emit = defineEmits<{
-  confirm: [skill: SkillRecord];
+  confirm: [skill: SkillRecord, options?: { skipBackup?: boolean }];
   "update:open": [open: boolean];
 }>();
 
@@ -42,9 +42,10 @@ const copy = useAssetsCopy();
           </div>
           <p class="rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--panel-2)] p-3 text-[13px] leading-[1.55] text-[var(--muted)]">{{ copy.skillWorkspace.dialog.deletePreservesExternal }}</p>
         </div>
-        <div class="flex justify-end gap-2 border-t border-[var(--border)] px-5 py-3.5 max-[560px]:px-4 max-[560px]:[&_[data-slot=button]]:flex-1">
+        <div class="flex flex-wrap justify-end gap-2 border-t border-[var(--border)] px-5 py-3.5 max-[560px]:px-4 max-[560px]:[&_[data-slot=button]]:flex-1">
           <AlertDialogCancel as-child><Button :disabled="pending">{{ copy.skillWorkspace.dialog.cancel }}</Button></AlertDialogCancel>
-          <AlertDialogAction as-child><Button variant="destructive" :loading="pending" @click="emit('confirm', skill)"><Trash2 class="size-4" aria-hidden="true" />{{ copy.skillWorkspace.dialog.deleteSkill }}</Button></AlertDialogAction>
+          <Button variant="outline" :disabled="pending" @click="emit('confirm', skill, { skipBackup: false })">备份并删除</Button>
+          <AlertDialogAction as-child><Button variant="destructive" :loading="pending" @click="emit('confirm', skill, { skipBackup: true })"><Trash2 class="size-4" aria-hidden="true" />直接删除（不备份）</Button></AlertDialogAction>
         </div>
       </AlertDialogContent>
     </AlertDialogPortal>

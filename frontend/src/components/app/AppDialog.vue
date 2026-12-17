@@ -72,16 +72,16 @@ const emit = defineEmits<{
         </template>
         <header
           data-slot="app-dialog-header"
-          :class="cn('flex items-start justify-between gap-5 border-b border-[var(--border)] bg-[color-mix(in_srgb,var(--panel-2)_58%,transparent)] px-5 py-[18px] max-[680px]:p-4', headerClass)"
+          :class="cn('flex justify-between gap-5 border-b border-[var(--border)] bg-[color-mix(in_srgb,var(--panel-2)_58%,transparent)] px-5 py-3.5 max-[680px]:p-4', description ? 'items-start' : 'items-center', headerClass)"
         >
           <slot name="header">
-            <div>
-              <DialogTitle class="text-lg leading-[1.2] font-[760] text-[var(--ink)]">{{ title }}</DialogTitle>
+            <div class="min-w-0">
+              <DialogTitle class="m-0 text-lg leading-[1.25] font-[760] text-[var(--ink)]">{{ title }}</DialogTitle>
               <DialogDescription v-if="description" class="mt-[7px] max-w-[76ch] text-[13px] leading-[1.55] text-[var(--muted)] [text-wrap:pretty]">{{ description }}</DialogDescription>
             </div>
           </slot>
           <DialogClose as-child>
-            <Button size="icon" class="text-[var(--muted)]" :aria-label="closeLabel">
+            <Button size="icon" class="shrink-0 text-[var(--muted)]" :aria-label="closeLabel">
               <X class="size-4" aria-hidden="true" />
             </Button>
           </DialogClose>

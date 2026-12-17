@@ -25,6 +25,7 @@ type ManagedSkill struct {
 	UpstreamRevision   string                         `json:"upstreamRevision,omitempty"`
 	Marketplace        *domain.MarketplaceIdentity    `json:"marketplace,omitempty"`
 	OriginPluginID     string                         `json:"originPluginId,omitempty"`
+	CustomGroup        string                         `json:"customGroup,omitempty"`
 }
 
 type ManagedBinding struct {
@@ -146,6 +147,7 @@ func normalizeAssetManifest(manifest *AssetManifest) {
 			*manifest.Skills[index].Provenance == (domain.SkillProvenance{}) {
 			manifest.Skills[index].Provenance = nil
 		}
+		manifest.Skills[index].CustomGroup = strings.TrimSpace(manifest.Skills[index].CustomGroup)
 		if manifest.Skills[index].Marketplace != nil &&
 			*manifest.Skills[index].Marketplace == (domain.MarketplaceIdentity{}) {
 			manifest.Skills[index].Marketplace = nil
@@ -266,7 +268,8 @@ func validHarness(harness domain.HarnessKind) bool {
 		domain.HarnessClaudeCode,
 		domain.HarnessCursor,
 		domain.HarnessOpenCode,
-		domain.HarnessOpenClaw:
+		domain.HarnessOpenClaw,
+		domain.HarnessAntigravity:
 		return true
 	default:
 		return false

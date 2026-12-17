@@ -171,12 +171,31 @@ func TestRegistryUsesClaudeCodeHarnessID(t *testing.T) {
 		domain.HarnessCursor,
 		domain.HarnessOpenCode,
 		domain.HarnessOpenClaw,
+		domain.HarnessAntigravity,
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("Harnesses() = %q, want %q", got, want)
 	}
 	if got[1] != "claude_code" {
 		t.Fatalf("Claude Code harness ID = %q", got[1])
+	}
+}
+
+func TestAntigravitySkillRootsIncludeDirectAndCompatibleAgents(t *testing.T) {
+	home := t.TempDir()
+	roots, capability, ok := NewRegistry().SkillRoots(domain.HarnessAntigravity, platform.Paths{HomeDir: home}, nil)
+	if !ok {
+		t.Fatal("SkillRoots(antigravity) ok = false")
+	}
+	if capability != CapabilityAvailable {
+		t.Fatalf("SkillRoots(antigravity) capability = %q, want %q", capability, CapabilityAvailable)
+	}
+	want := []Root{
+		userRoot(home, domain.HarnessAntigravity, domain.LocationRelationDirect, filepath.Join(".gemini", "config")),
+		userRoot(home, domain.HarnessAntigravity, domain.LocationRelationCompatible, ".agents"),
+	}
+	if !reflect.DeepEqual(roots, want) {
+		t.Fatalf("SkillRoots(antigravity) = %#v, want %#v", roots, want)
 	}
 }
 

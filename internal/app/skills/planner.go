@@ -82,6 +82,9 @@ func CreatePlan(options PlanOptions, request PlanRequest) (domain.Plan, error) {
 }
 
 func createDeletePlan(options PlanOptions, request PlanRequest, asset domain.SkillAsset) (domain.Plan, error) {
+	if asset.ManagementState == domain.ManagementStateCandidate {
+		return createCandidateDeletePlan(options, request, asset)
+	}
 	if asset.ManagementState != domain.ManagementStateManaged {
 		return domain.Plan{}, ErrSkillNotManaged
 	}
@@ -134,6 +137,57 @@ func createDeletePlan(options PlanOptions, request PlanRequest, asset domain.Ski
 		canonicalPath,
 		[]string{fmt.Sprintf("removes %d managed harness bindings and deletes the canonical Skill", len(actions)-1)},
 		conflicts,
+		actions,
+	)
+	if err != nil {
+		return domain.Plan{}, err
+	}
+	return savePlan(options.PlanStore, plan)
+}
+
+func createCandidateDeletePlan(options PlanOptions, request PlanRequest, asset domain.SkillAsset) (domain.Plan, error) {
+	if err := validateExpectedHash(asset, request.ExpectedContentHash); err != nil {
+		return domain.Plan{}, err
+	}
+	seen := map[string]struct{}{}
+	targets := make([]string, 0, len(asset.PhysicalLocations))
+	for _, loc := range asset.PhysicalLocations {
+		cleaned := filepath.Clean(loc.Path)
+		if !filepath.IsAbs(cleaned) {
+			continue
+		}
+		if _, ok := seen[cleaned]; ok {
+			continue
+		}
+		seen[cleaned] = struct{}{}
+		targets = append(targets, cleaned)
+	}
+	if len(targets) == 0 {
+		return domain.Plan{}, fmt.Errorf("%w: candidate Skill has no physical locations", ErrSkillNotFound)
+	}
+	primary := targets[0]
+	actions := make([]domain.PlanAction, 0, len(targets))
+	for idx, target := range targets {
+		action, err := newPlanAction(
+			idx,
+			"delete_candidate",
+			"Delete discovered external Skill path",
+			primary,
+			target,
+			request.ExpectedContentHash,
+		)
+		if err != nil {
+			return domain.Plan{}, err
+		}
+		actions = append(actions, action)
+	}
+	plan, err := newDraftPlan(
+		options,
+		request,
+		primary,
+		primary,
+		[]string{fmt.Sprintf("deletes %d discovered external Skill path(s)", len(actions))},
+		nil,
 		actions,
 	)
 	if err != nil {
@@ -533,21 +587,50 @@ func createAdoptPlan(options PlanOptions, request PlanRequest, asset domain.Skil
 	actions := []domain.PlanAction{action}
 	risks := []string{"writes a new canonical skill directory"}
 	if takeover, ok := userHarnessTakeover(options, asset, sourcePath); ok {
-		replaceAction, err := newPlanAction(
-			1,
-			"replace_directory_with_symlink",
-			"Replace discovered user Skill directory with managed symlink",
-			targetPath,
-			takeover.targetPath,
-			request.ExpectedContentHash,
-		)
-		if err != nil {
-			return domain.Plan{}, err
+		if takeover.removeLegacyPath != "" {
+			bindAction, err := newPlanAction(
+				1,
+				"create_symlink",
+				"Create managed Harness symlink for adopted Skill",
+				targetPath,
+				takeover.targetPath,
+				request.ExpectedContentHash,
+			)
+			if err != nil {
+				return domain.Plan{}, err
+			}
+			cleanupAction, err := newPlanAction(
+				2,
+				"remove_legacy_directory",
+				"Remove legacy discovered Skill directory after migration",
+				takeover.removeLegacyPath,
+				takeover.removeLegacyPath,
+				request.ExpectedContentHash,
+			)
+			if err != nil {
+				return domain.Plan{}, err
+			}
+			request.Harness = takeover.harness
+			request.Scope = domain.ScopeUser
+			actions = append(actions, bindAction, cleanupAction)
+			risks = append(risks, "creates a harness symlink", "removes the legacy discovered Skill directory after migrating to managed symlink")
+		} else {
+			replaceAction, err := newPlanAction(
+				1,
+				"replace_directory_with_symlink",
+				"Replace discovered user Skill directory with managed symlink",
+				targetPath,
+				takeover.targetPath,
+				request.ExpectedContentHash,
+			)
+			if err != nil {
+				return domain.Plan{}, err
+			}
+			request.Harness = takeover.harness
+			request.Scope = domain.ScopeUser
+			actions = append(actions, replaceAction)
+			risks = append(risks, "replaces the discovered user Skill directory with a managed symlink")
 		}
-		request.Harness = takeover.harness
-		request.Scope = domain.ScopeUser
-		actions = append(actions, replaceAction)
-		risks = append(risks, "replaces the discovered user Skill directory with a managed symlink")
 	}
 	plan, err := newDraftPlan(options, request, sourcePath, targetPath, risks, conflicts, actions)
 	if err != nil {
@@ -557,8 +640,9 @@ func createAdoptPlan(options PlanOptions, request PlanRequest, asset domain.Skil
 }
 
 type adoptTakeover struct {
-	harness    domain.HarnessKind
-	targetPath string
+	harness          domain.HarnessKind
+	targetPath       string
+	removeLegacyPath string
 }
 
 func userHarnessTakeover(options PlanOptions, asset domain.SkillAsset, sourcePath string) (adoptTakeover, bool) {
@@ -570,6 +654,7 @@ func userHarnessTakeover(options PlanOptions, asset domain.SkillAsset, sourcePat
 	if len(registry.Harnesses()) == 0 {
 		registry = harness.NewRegistry()
 	}
+	// Pass 1: exact match on a Harness primary direct user root (e.g. ~/.agents/skills/<name>, ~/.claude/skills/<name>).
 	for _, observation := range asset.DiscoveryObservations {
 		if observation.Scope != domain.ScopeUser || observation.Relation != domain.LocationRelationDirect {
 			continue
@@ -599,6 +684,46 @@ func userHarnessTakeover(options PlanOptions, asset domain.SkillAsset, sourcePat
 			continue
 		}
 		return adoptTakeover{harness: observation.Harness, targetPath: filepath.Clean(location.Path)}, true
+	}
+
+	// Pass 2: compatible/legacy user root migration (e.g. ~/.codex/skills/<name> -> ~/.agents/skills/<name> symlink + cleanup legacy dir).
+	for _, observation := range asset.DiscoveryObservations {
+		if observation.Scope != domain.ScopeUser || observation.Relation != domain.LocationRelationCompatible {
+			continue
+		}
+		location, ok := locations[observation.PhysicalLocationID]
+		if !ok || (location.EntryType != domain.EntryTypeDirectory && location.EntryType != domain.EntryTypeSymlink) ||
+			!filepath.IsAbs(location.Path) {
+			continue
+		}
+		locationSource := location.Path
+		if location.RealPath != "" {
+			locationSource = location.RealPath
+		}
+		if filepath.Clean(locationSource) != filepath.Clean(sourcePath) {
+			continue
+		}
+		roots, capability, known := registry.SkillRoots(observation.Harness, options.Paths, nil)
+		if !known || capability != harness.CapabilityAvailable {
+			continue
+		}
+		root, ok := selectedDirectRoot(roots, domain.ScopeUser)
+		if !ok {
+			continue
+		}
+		wantTarget := filepath.Clean(filepath.Join(root.Path, asset.Name))
+		legacyPath := filepath.Clean(location.Path)
+		if legacyPath == wantTarget {
+			continue
+		}
+		if _, err := os.Lstat(wantTarget); !errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		return adoptTakeover{
+			harness:          observation.Harness,
+			targetPath:       wantTarget,
+			removeLegacyPath: legacyPath,
+		}, true
 	}
 	return adoptTakeover{}, false
 }

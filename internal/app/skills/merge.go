@@ -67,12 +67,22 @@ func (builder *mergeBuilder) addCandidate(
 		}
 	}
 	builder.addAsset(path, realPath, entryType, observations, assetIdentity{
-		id:                    hashID(realPath),
+		id:                    builder.uniqueCandidateID(realPath),
 		workflowState:         domain.WorkflowStateNeedsReview,
 		managementState:       domain.ManagementStateCandidate,
 		provenance:            provenance,
 		provenanceDiagnostics: provenanceDiagnostics,
 	})
+}
+
+func (builder *mergeBuilder) uniqueCandidateID(realPath string) string {
+	id := hashID(realPath)
+	for _, asset := range builder.assets {
+		if asset.ID == id && asset.ManagementState == domain.ManagementStateManaged {
+			return hashID("candidate\x00" + realPath)
+		}
+	}
+	return id
 }
 
 func (builder *mergeBuilder) addPlugin(
@@ -125,7 +135,9 @@ func (builder *mergeBuilder) addManaged(
 	provenanceDiagnostics := []domain.SkillDiagnostic{}
 	if managed.Provenance != nil {
 		provenance = *managed.Provenance
-		provenance.EvidenceKind = domain.SourceEvidenceSkillKingManifest
+		if provenance.EvidenceKind != domain.SourceEvidenceUserBound {
+			provenance.EvidenceKind = domain.SourceEvidenceSkillKingManifest
+		}
 	}
 	builder.addAsset(path, realPath, entryType, []observationInput{{
 		scope:    domain.ScopeUser,
@@ -148,6 +160,7 @@ func (builder *mergeBuilder) addManaged(
 		upstreamRevision:      managed.UpstreamRevision,
 		marketplace:           managed.Marketplace,
 		originPluginID:        managed.OriginPluginID,
+		customGroup:           managed.CustomGroup,
 	})
 }
 
@@ -221,6 +234,7 @@ type assetIdentity struct {
 	upstreamRevision      string
 	marketplace           *domain.MarketplaceIdentity
 	originPluginID        string
+	customGroup           string
 }
 
 func (builder *mergeBuilder) addPendingMarketplace(
@@ -292,6 +306,7 @@ func (builder *mergeBuilder) addAsset(
 			Bindings:              []domain.SkillBinding{},
 			Marketplace:           identity.marketplace,
 			OriginPluginID:        identity.originPluginID,
+			CustomGroup:           identity.customGroup,
 		}
 		for index := range asset.Diagnostics {
 			asset.Diagnostics[index].SkillID = id

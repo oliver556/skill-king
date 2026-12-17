@@ -3,11 +3,12 @@ package domain
 type HarnessKind string
 
 const (
-	HarnessCodex      HarnessKind = "codex"
-	HarnessClaudeCode HarnessKind = "claude_code"
-	HarnessCursor     HarnessKind = "cursor"
-	HarnessOpenCode   HarnessKind = "opencode"
-	HarnessOpenClaw   HarnessKind = "openclaw"
+	HarnessCodex       HarnessKind = "codex"
+	HarnessClaudeCode  HarnessKind = "claude_code"
+	HarnessCursor      HarnessKind = "cursor"
+	HarnessOpenCode    HarnessKind = "opencode"
+	HarnessOpenClaw    HarnessKind = "openclaw"
+	HarnessAntigravity HarnessKind = "antigravity"
 )
 
 type Scope string
@@ -85,6 +86,7 @@ const (
 	ProvenanceKindGitHub       ProvenanceKind = "github"
 	ProvenanceKindGit          ProvenanceKind = "git"
 	ProvenanceKindPlugin       ProvenanceKind = "plugin"
+	ProvenanceKindLocalCustom  ProvenanceKind = "local_custom"
 	ProvenanceKindLocalUnknown ProvenanceKind = "local_unknown"
 )
 
@@ -97,6 +99,7 @@ const (
 	SourceEvidenceManagerMetadata   SourceEvidenceKind = "manager_metadata"
 	SourceEvidenceSkillKingManifest SourceEvidenceKind = "skill_king_manifest"
 	SourceEvidenceCatalogMatch      SourceEvidenceKind = "catalog_match"
+	SourceEvidenceUserBound         SourceEvidenceKind = "user_bound"
 )
 
 type DiagnosticSeverity string
@@ -232,6 +235,7 @@ type SkillAsset struct {
 	Bindings              []SkillBinding          `json:"bindings"`
 	Marketplace           *MarketplaceIdentity    `json:"marketplace,omitempty"`
 	OriginPluginID        string                  `json:"originPluginId,omitempty"`
+	CustomGroup           string                  `json:"customGroup,omitempty"`
 }
 
 func ReduceAvailabilityState(observations ...DiscoveryObservation) AvailabilityState {

@@ -278,6 +278,7 @@ func TestManifestPolicyUsesOnlyDirectUserRoots(t *testing.T) {
 		filepath.Join(paths.HomeDir, ".agents", "skills"),
 		filepath.Join(paths.HomeDir, ".claude", "skills"),
 		filepath.Join(paths.HomeDir, ".cursor", "skills"),
+		filepath.Join(paths.HomeDir, ".gemini", "config", "skills"),
 	}
 	sort.Strings(wantRoots)
 	if got.SharedSkillsRoot != paths.SharedSkillsDir {

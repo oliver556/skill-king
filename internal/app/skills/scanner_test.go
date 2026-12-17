@@ -54,8 +54,8 @@ func TestScanDiscoversRealDirectoryCandidate(t *testing.T) {
 	if asset.AvailabilityState != domain.AvailabilityStateDirect {
 		t.Fatalf("AvailabilityState = %q, want direct", asset.AvailabilityState)
 	}
-	if len(asset.Bindings) != 5 {
-		t.Fatalf("bindings = %d, want 5", len(asset.Bindings))
+	if len(asset.Bindings) != 6 {
+		t.Fatalf("bindings = %d, want 6", len(asset.Bindings))
 	}
 }
 
@@ -261,8 +261,8 @@ func TestCandidateExternalSymlinkIsAvailableButNotEnabled(t *testing.T) {
 			enabled++
 		}
 	}
-	if enabled != 0 || len(asset.Bindings) != 5 {
-		t.Fatalf("enabled coverage = %d/%d, want 0/5; bindings = %#v", enabled, len(asset.Bindings), asset.Bindings)
+	if enabled != 0 || len(asset.Bindings) != 6 {
+		t.Fatalf("enabled coverage = %d/%d, want 0/6; bindings = %#v", enabled, len(asset.Bindings), asset.Bindings)
 	}
 }
 
@@ -359,6 +359,8 @@ func TestScanKeepsOnePhysicalLocationPerEntryPath(t *testing.T) {
 				t.Fatalf("OpenCode observation location = %q, want either symlink location", observation.PhysicalLocationID)
 			}
 			continue
+		case domain.HarnessAntigravity:
+			wantLocationID = locationIDs[agentsLink]
 		}
 		if observation.PhysicalLocationID != wantLocationID {
 			t.Fatalf("%s observation location = %q, want %q", observation.Harness, observation.PhysicalLocationID, wantLocationID)

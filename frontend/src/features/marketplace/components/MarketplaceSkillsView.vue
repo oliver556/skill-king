@@ -89,8 +89,18 @@ function openLocal(localSkillId: string, state: "in_use" | "needs_review" = "in_
 
 <template>
   <div class="grid gap-3.5">
-    <MarketplaceControls v-model:search="liveQuery" v-model:layout="layout" v-model:sort="sort" />
     <div v-if="installError" class="fixed right-6 bottom-6 z-[110] max-w-[min(420px,calc(100vw-32px))] rounded-[var(--radius-sm)] border border-[var(--destructive-line)] bg-[var(--destructive-soft)] px-4 py-3 text-sm text-[var(--ink)] shadow-[0_18px_46px_rgba(3,7,13,.34)] max-[680px]:right-3 max-[680px]:bottom-3" role="alert" aria-live="assertive">{{ installError }}</div>
+    <MarketplaceSkillDialog
+      v-if="selectedSkillId !== null"
+      :inline="true"
+      :open="true"
+      :skill-id="selectedSkillId"
+      @close="selectedSkillId = null"
+      @install="startInstall"
+      @open-local="openLocal"
+    />
+    <template v-else>
+    <MarketplaceControls v-model:search="liveQuery" v-model:layout="layout" v-model:sort="sort" />
     <MarketplaceSkillList
       :items="visibleSkills"
       :layout="layout"
@@ -110,12 +120,6 @@ function openLocal(localSkillId: string, state: "in_use" | "needs_review" = "in_
       :error="skillsQuery.isFetchNextPageError.value"
       @load-more="loadMore"
     />
-    <MarketplaceSkillDialog
-      :open="selectedSkillId !== null"
-      :skill-id="selectedSkillId"
-      @close="selectedSkillId = null"
-      @install="startInstall"
-      @open-local="openLocal"
-    />
+    </template>
   </div>
 </template>

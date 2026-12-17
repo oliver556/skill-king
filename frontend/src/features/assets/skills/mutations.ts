@@ -2,6 +2,8 @@ import { useMutation, useQueryClient, type QueryClient } from "@tanstack/vue-que
 
 import { queryKeys } from "@/api/queryKeys";
 
+import { updateSkillSource } from "./api";
+import type { SkillSourceUpdateRequestDto } from "./types";
 import {
   applyPlan,
   createAdoptPlan,
@@ -107,10 +109,22 @@ export function useCreateUpdatePlanMutation() {
   });
 }
 
+export type ApplyPlanVariables = string | { planId: string; skipBackup?: boolean };
+
 export function useApplyPlanMutation() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (planId: string) => applyPlan(planId),
+    mutationFn: (input: ApplyPlanVariables) =>
+      typeof input === "string" ? applyPlan(input) : applyPlan(input.planId, { skipBackup: input.skipBackup }),
+    onSuccess: () => invalidatePlanData(queryClient),
+  });
+}
+
+export function useUpdateSkillSourceMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ skillId, request }: { skillId: string; request: SkillSourceUpdateRequestDto }) =>
+      updateSkillSource(skillId, request),
     onSuccess: () => invalidatePlanData(queryClient),
   });
 }

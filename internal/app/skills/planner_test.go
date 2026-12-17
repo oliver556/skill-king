@@ -1024,13 +1024,24 @@ func TestCreateDeletePlanIncludesEveryOwnedBindingAndCanonicalDirectory(t *testi
 	}
 }
 
-func TestCreateDeletePlanRejectsUnmanagedSkill(t *testing.T) {
-	fixture := newPlannerFixture(t, domain.ManagementStateCandidate, "reviewer")
-	_, err := CreatePlan(fixture.options(), PlanRequest{
-		Kind: domain.PlanKindDelete, SkillID: fixture.asset.ID, ExpectedContentHash: fixture.asset.ContentHash,
+func TestCreateDeletePlanAllowsCandidateAndRejectsPluginComponent(t *testing.T) {
+	candidateFixture := newPlannerFixture(t, domain.ManagementStateCandidate, "reviewer")
+	plan, err := CreatePlan(candidateFixture.options(), PlanRequest{
+		Kind: domain.PlanKindDelete, SkillID: candidateFixture.asset.ID, ExpectedContentHash: candidateFixture.asset.ContentHash,
+	})
+	if err != nil {
+		t.Fatalf("CreatePlan(candidate delete) error = %v", err)
+	}
+	if !plan.CanApply || len(plan.Actions) != 1 || plan.Actions[0].Kind != "delete_candidate" {
+		t.Fatalf("unexpected candidate delete plan: %+v", plan)
+	}
+
+	pluginFixture := newPlannerFixture(t, domain.ManagementStatePluginComponent, "reviewer")
+	_, err = CreatePlan(pluginFixture.options(), PlanRequest{
+		Kind: domain.PlanKindDelete, SkillID: pluginFixture.asset.ID, ExpectedContentHash: pluginFixture.asset.ContentHash,
 	})
 	if !errors.Is(err, ErrSkillNotManaged) {
-		t.Fatalf("CreatePlan(candidate delete) error = %v, want ErrSkillNotManaged", err)
+		t.Fatalf("CreatePlan(plugin_component delete) error = %v, want ErrSkillNotManaged", err)
 	}
 }
 

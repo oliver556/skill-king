@@ -22,7 +22,8 @@ describe("SkillDeleteDialog", () => {
     expect(await screen.findByRole("alertdialog", { name: "Delete reviewer?" })).toBeInTheDocument();
     expect(screen.getByText("2 managed Harness bindings will be removed.")).toBeInTheDocument();
     expect(screen.getByText("The original folder, Git repository, and upstream source will not be deleted.")).toBeInTheDocument();
-    await fireEvent.click(screen.getByRole("button", { name: "Delete Skill" }));
+    await fireEvent.click(screen.getByRole("button", { name: "直接删除（不备份）" }));
     expect(confirm).toHaveBeenCalledOnce();
+    expect(confirm).toHaveBeenCalledWith(skill, { skipBackup: true });
   });
 });

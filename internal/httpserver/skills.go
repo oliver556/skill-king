@@ -21,6 +21,7 @@ import (
 func registerSkillRoutes(mux *http.ServeMux, service *appskills.Service, plugins PluginService) {
 	mux.HandleFunc("GET /api/skills", listSkillsHandler(service))
 	mux.HandleFunc("GET /api/skills/{skillId}", getSkillHandler(service))
+	mux.HandleFunc("PATCH /api/skills/{skillId}/source", updateSkillSourceHandler(service))
 	mux.HandleFunc("POST /api/skills/scan", scanSkillsHandler(service))
 	mux.HandleFunc("POST /api/skills/{skillId}/plans/adopt", createPlanHandler(service, domain.PlanKindAdopt))
 	mux.HandleFunc("POST /api/skills/{skillId}/plans/edit", createPlanHandler(service, domain.PlanKindEdit))
@@ -221,6 +222,52 @@ func decodeRequiredJSON[T any](r *http.Request) (T, error) {
 	return *request, nil
 }
 
+func updateSkillSourceHandler(service *appskills.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if service == nil {
+			writeAPIError(w, http.StatusServiceUnavailable, "service_unavailable", "skill service is unavailable", "")
+			return
+		}
+		body, err := decodeRequiredJSON[openapi.SkillSourceUpdateRequest](r)
+		if err != nil {
+			writeAPIError(w, http.StatusBadRequest, "invalid_json", "invalid source update request", err.Error())
+			return
+		}
+		if !body.Mode.Valid() {
+			writeAPIError(w, http.StatusBadRequest, "invalid_request", "invalid source update mode", string(body.Mode))
+			return
+		}
+		req := appskills.SkillSourceUpdateRequest{
+			Mode:        appskills.SkillSourceUpdateMode(body.Mode),
+			CustomGroup: body.CustomGroup,
+		}
+		if body.RepositoryUrl != nil {
+			req.RepositoryURL = *body.RepositoryUrl
+		}
+		if body.SourcePath != nil {
+			req.SourcePath = *body.SourcePath
+		}
+		updated, err := service.UpdateSkillSource(r.PathValue("skillId"), req)
+		if errors.Is(err, appskills.ErrInvalidSkillSource) {
+			writeAPIError(w, http.StatusBadRequest, "invalid_request", "invalid source update request", err.Error())
+			return
+		}
+		if errors.Is(err, appskills.ErrSkillNotFound) {
+			writeAPIError(w, http.StatusNotFound, "not_found", "Skill was not found", "")
+			return
+		}
+		if errors.Is(err, appskills.ErrSkillSourceNotManaged) {
+			writeAPIError(w, http.StatusConflict, "skill_not_managed", "Skill must be managed before updating source", err.Error())
+			return
+		}
+		if err != nil {
+			writeAPIError(w, http.StatusInternalServerError, "source_update_failed", "Skill source could not be updated", err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, skillDetail(updated))
+	}
+}
+
 func getPlanHandler(service *appskills.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if service == nil {
@@ -264,7 +311,16 @@ func applyPlanHandler(service *appskills.Service, plugins PluginService) http.Ha
 			writeAPIError(w, http.StatusServiceUnavailable, "service_unavailable", "skill service is unavailable", "")
 			return
 		}
-		result, err := service.ApplyPlan(r.Context(), r.PathValue("planId"))
+		applyCtx := r.Context()
+		if r.Body != nil {
+			var applyReq struct {
+				SkipBackup bool `json:"skipBackup"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&applyReq); err == nil && applyReq.SkipBackup {
+				applyCtx = appskills.WithSkipBackup(applyCtx, true)
+			}
+		}
+		result, err := service.ApplyPlan(applyCtx, r.PathValue("planId"))
 		if err != nil {
 			writeApplyError(w, result.Operation.ID, err)
 			return
@@ -727,6 +783,7 @@ func skillSummary(skill domain.SkillAsset) openapi.SkillSummary {
 		OriginPluginId:    optionalString(skill.OriginPluginID),
 		ContentHash:       skill.ContentHash,
 		Provenance:        mapSkillProvenance(skill.Provenance),
+		CustomGroup:       optionalString(skill.CustomGroup),
 		Bindings:          skillBindings(skill.Bindings),
 	}
 	if skill.UpstreamState != "" {
@@ -755,6 +812,7 @@ func skillDetail(skill domain.SkillAsset) openapi.SkillDetail {
 		OriginPluginId:        optionalString(skill.OriginPluginID),
 		ContentHash:           skill.ContentHash,
 		Provenance:            mapSkillProvenance(skill.Provenance),
+		CustomGroup:           optionalString(skill.CustomGroup),
 		Source:                skillSource(skill.Source),
 		Document:              skillDocument(skill.Document),
 		PhysicalLocations:     make([]openapi.PhysicalLocation, 0, len(skill.PhysicalLocations)),

@@ -27,6 +27,7 @@ const mocks = vi.hoisted(() => ({
   editPending: undefined as ReturnType<typeof shallowRef<boolean>> | undefined,
   deletePending: undefined as ReturnType<typeof shallowRef<boolean>> | undefined,
   updatePending: undefined as ReturnType<typeof shallowRef<boolean>> | undefined,
+  updateSourcePending: undefined as ReturnType<typeof shallowRef<boolean>> | undefined,
   applyPending: undefined as ReturnType<typeof shallowRef<boolean>> | undefined,
   adoptMutateAsync: vi.fn(),
   bindMutateAsync: vi.fn(),
@@ -35,6 +36,7 @@ const mocks = vi.hoisted(() => ({
   editMutateAsync: vi.fn(),
   deleteMutateAsync: vi.fn(),
   updateMutateAsync: vi.fn(),
+  updateSourceMutateAsync: vi.fn(),
   applyMutateAsync: vi.fn(),
   listViews: [] as SkillListView[],
   detailId: undefined as MaybeRefOrGetter<string | null | undefined> | undefined,
@@ -53,6 +55,7 @@ vi.mock("../../skills/mutations", () => ({
   useCreateEditPlanMutation: () => ({ isPending: mocks.editPending!, mutateAsync: mocks.editMutateAsync }),
   useCreateDeletePlanMutation: () => ({ isPending: mocks.deletePending!, mutateAsync: mocks.deleteMutateAsync }),
   useCreateUpdatePlanMutation: () => ({ isPending: mocks.updatePending!, mutateAsync: mocks.updateMutateAsync }),
+  useUpdateSkillSourceMutation: () => ({ isPending: mocks.updateSourcePending!, mutateAsync: mocks.updateSourceMutateAsync }),
   useApplyPlanMutation: () => ({ isPending: mocks.applyPending!, mutateAsync: mocks.applyMutateAsync }),
 }));
 
@@ -173,6 +176,7 @@ describe("SkillWorkspace queries", () => {
     mocks.editPending = shallowRef(false);
     mocks.deletePending = shallowRef(false);
     mocks.updatePending = shallowRef(false);
+    mocks.updateSourcePending = shallowRef(false);
     mocks.applyPending = shallowRef(false);
     mocks.scanMutateAsync.mockReset();
     mocks.adoptMutateAsync.mockReset();
@@ -182,6 +186,7 @@ describe("SkillWorkspace queries", () => {
     mocks.editMutateAsync.mockReset();
     mocks.deleteMutateAsync.mockReset();
     mocks.updateMutateAsync.mockReset();
+    mocks.updateSourceMutateAsync.mockReset();
     mocks.applyMutateAsync.mockReset();
   });
 
@@ -194,7 +199,8 @@ describe("SkillWorkspace queries", () => {
     });
 
     await waitFor(() => expect(toValue(mocks.detailId!)).toBe("real-skill"));
-    expect(await screen.findByRole("dialog", { name: "real-skill" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 2, name: "real-skill" })).toBeInTheDocument();
+    expect(screen.getByText("Real document")).toBeInTheDocument();
   });
 
   it("opens an exact review candidate requested by route", async () => {
@@ -207,7 +213,8 @@ describe("SkillWorkspace queries", () => {
     });
 
     await waitFor(() => expect(toValue(mocks.detailId!)).toBe("real-skill"));
-    expect(await screen.findByRole("dialog", { name: "real-skill" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 2, name: "real-skill" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Adopt Skill" })).toBeInTheDocument();
   });
 
   it("maps workspace state to the real list query view", async () => {
@@ -269,19 +276,35 @@ describe("SkillWorkspace queries", () => {
   });
 
   it("sorts source groups and Skills alphabetically by default", () => {
-		const baseSkill = scan.sourceGroups[0]!.skills[0]!;
+		const baseSkill = {
+			...scan.sourceGroups[0]!.skills[0]!,
+			managementState: "candidate" as const,
+			workflowState: "needs_review" as const,
+		};
 		mocks.reviewData!.value = {
 			...scan,
 			sourceGroups: [
 				{
-					source: { id: "zeta", kind: "external", name: "Zeta source" },
+					source: {
+						id: "zeta",
+						kind: "external",
+						name: "Zeta source",
+						repositoryUrl: "https://github.com/example/zeta",
+						repositoryLabel: "Zeta source",
+					},
 					skills: [
 						{ ...baseSkill, id: "zulu", name: "zulu", sourceId: "zeta" },
 						{ ...baseSkill, id: "alpha", name: "alpha", sourceId: "zeta" },
 					],
 				},
 				{
-					source: { id: "alpha-source", kind: "external", name: "Alpha source" },
+					source: {
+						id: "alpha-source",
+						kind: "external",
+						name: "Alpha source",
+						repositoryUrl: "https://github.com/example/alpha",
+						repositoryLabel: "Alpha source",
+					},
 					skills: [{ ...baseSkill, id: "beta", name: "beta", sourceId: "alpha-source" }],
 				},
 			],
@@ -290,7 +313,7 @@ describe("SkillWorkspace queries", () => {
 		render(SkillWorkspace, { props: { state: "review", importRequested: false } });
 
 		const sourceNames = screen.getAllByRole("heading", { level: 2 })
-			.map((heading) => heading.textContent)
+			.map((heading) => heading.textContent?.trim())
 			.filter((name) => name === "Alpha source" || name === "Zeta source");
 		expect(sourceNames).toEqual(["Alpha source", "Zeta source"]);
 		const skillNames = screen.getAllByRole("heading", { level: 3 })
@@ -320,20 +343,23 @@ describe("SkillWorkspace queries", () => {
   });
 
   it("shows the existing skeleton only while the detail query is pending", async () => {
-    render(SkillWorkspace, {
+    const { container } = render(SkillWorkspace, {
       props: { state: "in-use", importRequested: false },
     });
 
     await fireEvent.click(screen.getByRole("button", { name: "Open real-skill" }));
     expect(toValue(mocks.detailId!)).toBe("real-skill");
-    expect(await screen.findByRole("dialog", { name: "Reading SKILL.md" })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(container.querySelector('[data-slot="skill-detail-skeleton"]')).toBeInTheDocument();
+    });
 
     mocks.detailData!.value = detail;
     mocks.detailPending!.value = false;
     await nextTick();
 
-    expect(await screen.findByRole("dialog", { name: "real-skill" })).toBeInTheDocument();
-    expect(screen.getByText("# Real document")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 2, name: "real-skill" })).toBeInTheDocument();
+    expect(container.querySelector('[data-slot="skill-detail-skeleton"]')).not.toBeInTheDocument();
+    expect(screen.getByText("Real document")).toBeInTheDocument();
   });
 
   it("shows detail query failures through the existing toast", async () => {
@@ -439,9 +465,8 @@ describe("SkillWorkspace queries", () => {
       request: { expectedContentHash: "sha256:real" },
     });
     await waitFor(() => {
-      expect(mocks.applyMutateAsync).toHaveBeenCalledWith("plan-1");
+      expect(mocks.applyMutateAsync).toHaveBeenCalledWith({ planId: "plan-1", skipBackup: true });
       expect(screen.queryByRole("dialog", { name: "Review adopt Plan" })).not.toBeInTheDocument();
-      expect(screen.queryByRole("dialog", { name: "real-skill" })).not.toBeInTheDocument();
       expect(screen.getByRole("status")).toHaveTextContent("Adopted real-skill");
     });
   });
@@ -531,7 +556,7 @@ describe("SkillWorkspace queries", () => {
     });
     await waitFor(() => {
       expect(mocks.applyMutateAsync).toHaveBeenCalledWith("plan-1");
-      expect(screen.getByRole("dialog", { name: "real-skill" })).toBeInTheDocument();
+      expect(screen.getByRole("heading", { level: 2, name: "real-skill" })).toBeInTheDocument();
       expect(screen.queryByRole("dialog", { name: "Review unbind Plan" })).not.toBeInTheDocument();
     });
   });
@@ -570,7 +595,7 @@ describe("SkillWorkspace queries", () => {
     });
     await waitFor(() => {
       expect(mocks.applyMutateAsync).toHaveBeenCalledWith("plan-1");
-      expect(screen.getByRole("dialog", { name: "real-skill" })).toBeInTheDocument();
+      expect(screen.getByRole("heading", { level: 2, name: "real-skill" })).toBeInTheDocument();
       expect(screen.queryByRole("dialog", { name: "Review bind Plan" })).not.toBeInTheDocument();
     });
   });
@@ -603,14 +628,14 @@ describe("SkillWorkspace queries", () => {
     render(SkillWorkspace, { props: { state: "in-use", importRequested: false } });
     await fireEvent.click(screen.getByRole("button", { name: "Open real-skill" }));
     await fireEvent.click(await screen.findByRole("button", { name: "Delete Skill" }));
-    await fireEvent.click(within(screen.getByRole("alertdialog", { name: "Delete real-skill?" })).getByRole("button", { name: "Delete Skill" }));
+    await fireEvent.click(within(screen.getByRole("alertdialog", { name: "Delete real-skill?" })).getByRole("button", { name: "直接删除（不备份）" }));
 
     await waitFor(() => expect(mocks.deleteMutateAsync).toHaveBeenCalledWith({
       skillId: "real-skill",
       request: { expectedContentHash: "sha256:real" },
     }));
-    await waitFor(() => expect(mocks.applyMutateAsync).toHaveBeenCalledWith("plan-delete"));
-    expect(screen.queryByRole("dialog", { name: "real-skill" })).not.toBeInTheDocument();
+    await waitFor(() => expect(mocks.applyMutateAsync).toHaveBeenCalledWith({ planId: "plan-delete", skipBackup: true }));
+    expect(screen.queryByRole("heading", { level: 2, name: "real-skill" })).not.toBeInTheDocument();
   });
 
   it("copies a Plugin Component as an independent Skill", async () => {
@@ -713,5 +738,56 @@ describe("SkillWorkspace queries", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Run discovery" }));
 
     expect(screen.getByRole("status")).toHaveAttribute("data-tone", "success");
+  });
+
+  it("updates custom group and GitHub source attribution for a managed Skill", async () => {
+    mocks.detailData!.value = detail;
+    mocks.detailPending!.value = false;
+    mocks.updateSourceMutateAsync.mockResolvedValue(detail);
+
+    render(SkillWorkspace, { props: { state: "in-use", importRequested: false } });
+    await fireEvent.click(screen.getByRole("button", { name: "Open real-skill" }));
+
+    const groupInput = await screen.findByPlaceholderText("输入分组名，例如：uking 套件 / 个人工作流");
+    await fireEvent.update(groupInput, "个人工作流");
+    await fireEvent.click(screen.getByRole("button", { name: "保存分组" }));
+
+    await waitFor(() => {
+      expect(mocks.updateSourceMutateAsync).toHaveBeenCalledWith({
+        skillId: "real-skill",
+        request: { mode: "group_only", customGroup: "个人工作流" },
+      });
+    });
+    expect(screen.getByRole("status")).toHaveTextContent("已归入分组「个人工作流」");
+
+    const repoInput = screen.getByPlaceholderText("粘贴 GitHub 仓库链接或 owner/repo（如 simple0926/app-logo-design）");
+    await fireEvent.update(repoInput, "acme/skills");
+    await fireEvent.click(screen.getByRole("button", { name: "绑定 GitHub" }));
+
+    await waitFor(() => {
+      expect(mocks.updateSourceMutateAsync).toHaveBeenCalledWith({
+        skillId: "real-skill",
+        request: { mode: "github", repositoryUrl: "acme/skills" },
+      });
+    });
+    expect(screen.getByRole("status")).toHaveTextContent("已绑定 GitHub 来源");
+  });
+
+  it("shows error toast when updating Skill source attribution fails", async () => {
+    mocks.detailData!.value = detail;
+    mocks.detailPending!.value = false;
+    mocks.updateSourceMutateAsync.mockRejectedValue(new Error("Invalid repository URL"));
+
+    render(SkillWorkspace, { props: { state: "in-use", importRequested: false } });
+    await fireEvent.click(screen.getByRole("button", { name: "Open real-skill" }));
+    await fireEvent.click(await screen.findByRole("button", { name: "标记本地原创" }));
+
+    await waitFor(() => {
+      expect(mocks.updateSourceMutateAsync).toHaveBeenCalledWith({
+        skillId: "real-skill",
+        request: { mode: "local_custom" },
+      });
+      expect(screen.getByRole("alert")).toHaveTextContent("Invalid repository URL");
+    });
   });
 });

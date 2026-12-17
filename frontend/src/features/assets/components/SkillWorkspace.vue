@@ -3,7 +3,7 @@ import { computed, onScopeDispose, shallowRef, watch } from "vue";
 import { useRouter } from "vue-router";
 
 import { useCommonCopy } from "@/i18n";
-import { Trash2, X } from "lucide-vue-next";
+import { Loader2, Trash2, X } from "lucide-vue-next";
 
 import { Button } from "@/components/ui/button";
 import { useClientsQuery } from "@/features/clients/queries";
@@ -19,6 +19,7 @@ import {
   useCreateEditPlanMutation,
   useCreateUnbindPlanMutation,
   useCreateUpdatePlanMutation,
+  useUpdateSkillSourceMutation,
 } from "../skills/mutations";
 import type { SkillPlanDto, SkillUpdatePlanRequestDto } from "../skills/plans";
 import { useScanSkillsMutation, useSkillDetailQuery, useSkillsQuery } from "../skills/queries";
@@ -29,7 +30,7 @@ import {
   skillBindingCoverage,
   skillScanCount,
 } from "../skills/viewMappers";
-import type { SkillListView } from "../skills/types";
+import type { SkillListView, SkillSourceUpdateRequestDto } from "../skills/types";
 import {
   type SkillBindingRequest,
   type SkillGrouping,
@@ -98,13 +99,26 @@ const createCopyPlanMutation = useCreateCopyPlanMutation();
 const createEditPlanMutation = useCreateEditPlanMutation();
 const createDeletePlanMutation = useCreateDeletePlanMutation();
 const createUpdatePlanMutation = useCreateUpdatePlanMutation();
+const updateSkillSourceMutation = useUpdateSkillSourceMutation();
 const applyPlanMutation = useApplyPlanMutation();
+const busyMessage = shallowRef("");
+const bulkOperating = shallowRef(false);
 const adoptPending = computed(() => createAdoptPlanMutation.isPending.value || applyPlanMutation.isPending.value);
 const managedCount = computed(() => skillScanCount(managedSkillsQuery.data.value));
 const reviewCount = computed(() => skillScanCount(reviewSkillsQuery.data.value));
 const sources = computed(() => mapSkillScanToSources(skillsQuery.value.data.value));
 const clientPresence = computed(() => clientPresenceFromList(clientsQuery.data.value));
 const allSkills = computed(() => sources.value.flatMap((source) => source.skills));
+const existingCustomGroups = computed(() => {
+  const groups = new Set<string>();
+  for (const source of mapSkillScanToSources(managedSkillsQuery.data.value)) {
+    for (const skill of source.skills) {
+      const g = skill.customGroup?.trim();
+      if (g) groups.add(g);
+    }
+  }
+  return [...groups].sort((a, b) => a.localeCompare(b));
+});
 const partialCount = computed(() => allSkills.value.filter((skill) => {
   const coverage = skillBindingCoverage(skill);
   return coverage.enabled > 0 && coverage.enabled < coverage.actionable;
@@ -208,12 +222,25 @@ async function createAdoptPlan(skill: SkillRecord) {
       showToast(copy.value.skillWorkspace.messages.planApplyFailed, "error");
       return;
     }
-    await applyPlanMutation.mutateAsync(plan.id);
-    closeSkillDialog();
+    await applyPlanMutation.mutateAsync({ planId: plan.id, skipBackup: true });
     showToast(copy.value.skillWorkspace.messages.adopted(skill.name));
   } catch (error) {
     void error;
     showToast(copy.value.skillWorkspace.messages.adoptFailed, "error");
+  }
+}
+
+async function handleUpdateSource(request: SkillSourceUpdateRequestDto, successMessage: string) {
+  const skill = selectedSkill.value;
+  if (!skill || skill.managementState !== "managed") return;
+  busyMessage.value = "正在更新来源归属…";
+  try {
+    await updateSkillSourceMutation.mutateAsync({ skillId: skill.id, request });
+    showToast(successMessage);
+  } catch (error) {
+    showToast(planErrorMessage(error, "更新来源失败"), "error");
+  } finally {
+    busyMessage.value = "";
   }
 }
 
@@ -232,9 +259,9 @@ async function saveManagedDocument(raw: string) {
   }
 }
 
-function openDeleteDialog() {
-  const skill = selectedSkill.value;
-  if (!skill || skill.managementState !== "managed") return;
+function openDeleteDialog(target?: SkillRecord) {
+  const skill = target ?? selectedSkill.value;
+  if (!skill || (skill.managementState !== "managed" && skill.managementState !== "candidate")) return;
   deleteDialogSkill.value = skill;
 }
 
@@ -243,8 +270,10 @@ function closeDeleteDialog() {
   deleteDialogSkill.value = null;
 }
 
-async function deleteManagedSkill(skill: SkillRecord) {
-  if (!skill || skill.managementState !== "managed") return;
+async function deleteManagedSkill(skill: SkillRecord, options?: { skipBackup?: boolean }) {
+  if (!skill || (skill.managementState !== "managed" && skill.managementState !== "candidate")) return;
+  const skipBackup = options?.skipBackup ?? false;
+  busyMessage.value = `正在删除 ${skill.name}…`;
   try {
     const plan = await createDeletePlanMutation.mutateAsync({
       skillId: skill.id,
@@ -254,12 +283,16 @@ async function deleteManagedSkill(skill: SkillRecord) {
       showToast(copy.value.skillWorkspace.messages.planApplyFailed, "error");
       return;
     }
-    await applyPlanMutation.mutateAsync(plan.id);
+    await applyPlanMutation.mutateAsync({ planId: plan.id, skipBackup });
     deleteDialogSkill.value = null;
-    closeSkillDialog();
-    showToast(copy.value.skillWorkspace.messages.deleted(skill.name));
+    if (selectedSkillId.value === skill.id) {
+      closeSkillDialog();
+    }
+    showToast(skipBackup ? `已直接删除 ${skill.name}` : copy.value.skillWorkspace.messages.deleted(skill.name));
   } catch (error) {
     showToast(planErrorMessage(error, copy.value.skillWorkspace.messages.deleteFailed), "error");
+  } finally {
+    busyMessage.value = "";
   }
 }
 
@@ -389,9 +422,111 @@ async function runDiscovery() {
   }
 }
 
-function runBulkAction() {
-  showToast("Plan not connected", "error");
-  selectedIds.value = new Set();
+async function bulkAdoptSelected() {
+  if (bulkOperating.value) return;
+  const targets = allSkills.value.filter((s) => selectedIds.value.has(s.id) && s.managementState === "candidate");
+  if (targets.length === 0) return;
+  bulkOperating.value = true;
+  let succeeded = 0;
+  try {
+    for (let i = 0; i < targets.length; i += 1) {
+      const skill = targets[i];
+      busyMessage.value = `正在接管 Skill (${i + 1}/${targets.length})：${skill.name}…`;
+      try {
+        const plan = await createAdoptPlanMutation.mutateAsync({
+          skillId: skill.id,
+          request: { expectedContentHash: skill.contentHash },
+        });
+        if (plan.canApply) {
+          await applyPlanMutation.mutateAsync({ planId: plan.id, skipBackup: true });
+          succeeded += 1;
+        }
+      } catch {
+        // continue with remaining skills
+      }
+    }
+    selectedIds.value = new Set();
+    showToast(`批量接管完成：成功 ${succeeded}/${targets.length} 个 Skill`);
+  } finally {
+    bulkOperating.value = false;
+    busyMessage.value = "";
+  }
+}
+
+async function bulkSetBindingSelected(enable: boolean) {
+  if (bulkOperating.value) return;
+  const targets = allSkills.value.filter((s) => selectedIds.value.has(s.id) && s.managementState === "managed");
+  if (targets.length === 0) return;
+  const installedHarnesses = (Object.entries(clientPresence.value) as [SkillBindingRequest["harness"], boolean][])
+    .filter(([, installed]) => installed)
+    .map(([harness]) => harness);
+  bulkOperating.value = true;
+  let ops = 0;
+  try {
+    for (let i = 0; i < targets.length; i += 1) {
+      const skill = targets[i];
+      busyMessage.value = `正在${enable ? "启用" : "停用"} Skill (${i + 1}/${targets.length})：${skill.name}…`;
+      for (const harness of installedHarnesses) {
+        const currentlyOn = skill.harnesses.includes(harness);
+        if (currentlyOn === enable) continue;
+        try {
+          const plan = enable
+            ? await createBindPlanMutation.mutateAsync({
+              skillId: skill.id,
+              request: { harness, scope: "user", expectedContentHash: skill.contentHash },
+            })
+            : await createUnbindPlanMutation.mutateAsync({
+              skillId: skill.id,
+              request: { harness, scope: "user", expectedContentHash: skill.contentHash },
+            });
+          if (plan.canApply) {
+            await applyPlanMutation.mutateAsync({ planId: plan.id, skipBackup: true });
+            ops += 1;
+          }
+        } catch {
+          // continue
+        }
+      }
+    }
+    selectedIds.value = new Set();
+    showToast(`批量${enable ? "启用" : "停用"}完成：已应用 ${ops} 项绑定变更`);
+  } finally {
+    bulkOperating.value = false;
+    busyMessage.value = "";
+  }
+}
+
+async function bulkDeleteSelected(skipBackup = true) {
+  if (bulkOperating.value) return;
+  const targets = allSkills.value.filter(
+    (s) => selectedIds.value.has(s.id) && (s.managementState === "managed" || s.managementState === "candidate"),
+  );
+  if (targets.length === 0) return;
+  bulkOperating.value = true;
+  let deleted = 0;
+  try {
+    for (let i = 0; i < targets.length; i += 1) {
+      const skill = targets[i];
+      busyMessage.value = `正在删除 Skill (${i + 1}/${targets.length})：${skill.name}…`;
+      try {
+        const plan = await createDeletePlanMutation.mutateAsync({
+          skillId: skill.id,
+          request: { expectedContentHash: skill.contentHash },
+        });
+        if (plan.canApply) {
+          await applyPlanMutation.mutateAsync({ planId: plan.id, skipBackup });
+          deleted += 1;
+        }
+      } catch {
+        // continue
+      }
+    }
+    selectedIds.value = new Set();
+    showToast(skipBackup ? `批量删除完成：已直接删除 ${deleted} 个 Skill` : `批量删除完成：已备份并删除 ${deleted} 个 Skill`);
+  } finally {
+    bulkOperating.value = false;
+    busyMessage.value = "";
+  }
 }
 
 function notifyPlanUnavailable() {
@@ -445,6 +580,35 @@ onScopeDispose(() => {
 
 <template>
   <div class="grid content-start">
+    <SkillDetailDialog
+      v-if="dialogPhase !== null && selectedSkill"
+      :inline="true"
+      :phase="dialogPhase"
+      :skill="selectedSkill"
+      :existing-groups="existingCustomGroups"
+      :source-update-pending="updateSkillSourceMutation.isPending.value"
+      :clients="clientPresence"
+      :adopt-pending="adoptPending"
+      :pending-binding-request="pendingBindingRequest"
+      :edit-pending="createEditPlanMutation.isPending.value || applyPlanMutation.isPending.value"
+      :copy-pending="createCopyPlanMutation.isPending.value || applyPlanMutation.isPending.value"
+      :update-pending="createUpdatePlanMutation.isPending.value"
+      :delete-pending="createDeletePlanMutation.isPending.value || applyPlanMutation.isPending.value"
+      @close="closeSkillDialog"
+      @notify="showToast"
+      @adopt="requestAdoptPlan"
+      @binding-request="createBindingPlan"
+      @save-document="saveManagedDocument"
+      @copy-independent="copyPluginSkill"
+      @check-update="createUpdateReview('merge')"
+      @restore-upstream="createUpdateReview('restore_upstream')"
+      @detach-upstream="createUpdateReview('keep_local_detach')"
+      @reconnect-upstream="createUpdateReview('reconnect_upstream')"
+      @delete-request="openDeleteDialog()"
+      @update-source="handleUpdateSource"
+    />
+
+    <template v-else>
     <SkillWorkspaceHeader
       :state="state"
       :skill-count="allSkills.length"
@@ -525,36 +689,18 @@ onScopeDispose(() => {
         <Button @click="clearFilters">{{ copy.skillWorkspace.controls.clearFilters }}</Button>
     </section>
 
-    <div v-if="state === 'in-use' && selectedIds.size > 0" class="fixed bottom-5 left-[calc(var(--sidebar-width)+(100vw-var(--sidebar-width))/2)] z-40 flex -translate-x-1/2 items-center gap-2 rounded-[var(--radius-lg)] border border-[var(--border-strong)] bg-[color-mix(in_srgb,var(--panel)_94%,transparent)] py-[9px] pr-2.5 pl-3.5 shadow-[0_18px_46px_rgba(3,7,13,.34)] backdrop-blur-[18px] max-[680px]:bottom-3 max-[680px]:left-1/2 max-[680px]:w-[calc(100vw-24px)] max-[680px]:flex-wrap max-[680px]:justify-center max-[680px]:[&_[data-slot=button]]:min-h-11" role="toolbar" :aria-label="copy.skillWorkspace.bulk.selected(selectedIds.size)">
+    <div v-if="selectedIds.size > 0" class="fixed bottom-5 left-[calc(var(--sidebar-width)+(100vw-var(--sidebar-width))/2)] z-40 flex -translate-x-1/2 items-center gap-2 rounded-[var(--radius-lg)] border border-[var(--border-strong)] bg-[color-mix(in_srgb,var(--panel)_94%,transparent)] py-[9px] pr-2.5 pl-3.5 shadow-[0_18px_46px_rgba(3,7,13,.34)] backdrop-blur-[18px] max-[680px]:bottom-3 max-[680px]:left-1/2 max-[680px]:w-[calc(100vw-24px)] max-[680px]:flex-wrap max-[680px]:justify-center max-[680px]:[&_[data-slot=button]]:min-h-11" role="toolbar" :aria-label="copy.skillWorkspace.bulk.selected(selectedIds.size)">
       <strong class="whitespace-nowrap pr-1.5 text-[13px]">{{ copy.skillWorkspace.bulk.selected(selectedIds.size) }}</strong>
-      <Button variant="primary" @click="runBulkAction">{{ copy.skillWorkspace.bulk.enableAll }}</Button>
-      <Button @click="runBulkAction">{{ copy.skillWorkspace.bulk.disableAll }}</Button>
-      <Button size="icon" variant="ghost" class="text-[var(--destructive)] hover:text-[var(--destructive)]" :aria-label="copy.skillWorkspace.bulk.deleteSelected" :title="copy.skillWorkspace.bulk.deleteSelected" @click="runBulkAction"><Trash2 class="size-4" aria-hidden="true" /></Button>
-      <Button size="icon" class="text-[var(--muted)]" :aria-label="copy.skillWorkspace.bulk.clear" @click="selectedIds = new Set()"><X class="size-4" aria-hidden="true" /></Button>
+      <Button v-if="state === 'review'" variant="primary" :disabled="bulkOperating" @click="bulkAdoptSelected">全部接管</Button>
+      <template v-else>
+        <Button variant="primary" :disabled="bulkOperating" @click="bulkSetBindingSelected(true)">{{ copy.skillWorkspace.bulk.enableAll }}</Button>
+        <Button :disabled="bulkOperating" @click="bulkSetBindingSelected(false)">{{ copy.skillWorkspace.bulk.disableAll }}</Button>
+      </template>
+      <Button size="icon" variant="ghost" class="text-[var(--destructive)] hover:text-[var(--destructive)]" :disabled="bulkOperating" :aria-label="copy.skillWorkspace.bulk.deleteSelected" title="直接删除所选（不备份）" @click="bulkDeleteSelected(true)"><Trash2 class="size-4" aria-hidden="true" /></Button>
+      <Button size="icon" class="text-[var(--muted)]" :disabled="bulkOperating" :aria-label="copy.skillWorkspace.bulk.clear" @click="selectedIds = new Set()"><X class="size-4" aria-hidden="true" /></Button>
     </div>
+    </template>
 
-    <SkillDetailDialog
-      :phase="dialogPhase"
-      :skill="selectedSkill"
-      :clients="clientPresence"
-      :adopt-pending="adoptPending"
-      :pending-binding-request="pendingBindingRequest"
-      :edit-pending="createEditPlanMutation.isPending.value || applyPlanMutation.isPending.value"
-      :copy-pending="createCopyPlanMutation.isPending.value || applyPlanMutation.isPending.value"
-      :update-pending="createUpdatePlanMutation.isPending.value"
-      :delete-pending="createDeletePlanMutation.isPending.value || applyPlanMutation.isPending.value"
-      @close="closeSkillDialog"
-      @notify="showToast"
-      @adopt="requestAdoptPlan"
-      @binding-request="createBindingPlan"
-      @save-document="saveManagedDocument"
-      @copy-independent="copyPluginSkill"
-      @check-update="createUpdateReview('merge')"
-      @restore-upstream="createUpdateReview('restore_upstream')"
-      @detach-upstream="createUpdateReview('keep_local_detach')"
-      @reconnect-upstream="createUpdateReview('reconnect_upstream')"
-      @delete-request="openDeleteDialog"
-    />
     <SkillDeleteDialog
       v-if="deleteDialogSkill"
       :open="true"
@@ -572,6 +718,10 @@ onScopeDispose(() => {
       @restore-upstream="createUpdateReview('restore_upstream')"
     />
     <ImportSkillDialog :open="importDialogOpen" @close="closeImportDialog" @preview="notifyPlanUnavailable" />
-    <div v-if="toastMessage" :data-tone="toastTone" class="fixed right-6 bottom-6 z-[110] flex min-h-[46px] max-w-[min(360px,calc(100vw-32px))] items-center gap-2.5 rounded-[var(--radius-md)] border bg-[color-mix(in_srgb,var(--panel)_96%,transparent)] px-4 text-[var(--ink)] shadow-[0_18px_46px_rgba(3,7,13,.34)] backdrop-blur-[18px] max-[680px]:right-3 max-[680px]:bottom-3" :class="toastTone === 'error' ? 'border-[var(--destructive-line)]' : 'border-[var(--border-strong)]'" :role="toastTone === 'error' ? 'alert' : 'status'" aria-live="polite"><span class="size-2 rounded-full" :class="toastTone === 'error' ? 'bg-[var(--destructive)] shadow-[0_0_0_4px_var(--destructive-soft)]' : 'bg-[var(--accent)] shadow-[0_0_0_4px_var(--accent-soft)]'"></span>{{ toastMessage }}</div>
+    <div v-if="busyMessage" class="fixed right-6 bottom-6 z-[115] flex min-h-[46px] max-w-[min(420px,calc(100vw-32px))] items-center gap-2.5 rounded-[var(--radius-md)] border border-[var(--border-strong)] bg-[color-mix(in_srgb,var(--panel)_96%,transparent)] px-4 text-sm text-[var(--ink)] shadow-[0_18px_46px_rgba(3,7,13,.34)] backdrop-blur-[18px]" role="status" aria-live="polite">
+      <Loader2 class="size-4 shrink-0 animate-spin text-[var(--accent)]" aria-hidden="true" />
+      <span class="truncate">{{ busyMessage }}</span>
+    </div>
+    <div v-else-if="toastMessage" :data-tone="toastTone" class="fixed right-6 bottom-6 z-[110] flex min-h-[46px] max-w-[min(360px,calc(100vw-32px))] items-center gap-2.5 rounded-[var(--radius-md)] border bg-[color-mix(in_srgb,var(--panel)_96%,transparent)] px-4 text-[var(--ink)] shadow-[0_18px_46px_rgba(3,7,13,.34)] backdrop-blur-[18px] max-[680px]:right-3 max-[680px]:bottom-3" :class="toastTone === 'error' ? 'border-[var(--destructive-line)]' : 'border-[var(--border-strong)]'" :role="toastTone === 'error' ? 'alert' : 'status'" aria-live="polite"><span class="size-2 rounded-full" :class="toastTone === 'error' ? 'bg-[var(--destructive)] shadow-[0_0_0_4px_var(--destructive-soft)]' : 'bg-[var(--accent)] shadow-[0_0_0_4px_var(--accent-soft)]'"></span>{{ toastMessage }}</div>
   </div>
 </template>

@@ -123,9 +123,9 @@ describe("Skill view mappers", () => {
     };
 
     expect(mapSkillScanToSources(nativeScan)[0]).toMatchObject({
-      id: "canonical-source",
+      id: "local_custom",
       kind: "canonical",
-      name: "Skill King shared",
+      name: "本地自定义",
     });
   });
 

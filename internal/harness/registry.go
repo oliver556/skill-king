@@ -27,6 +27,7 @@ func NewRegistry() Registry {
 			domain.HarnessCursor,
 			domain.HarnessOpenCode,
 			domain.HarnessOpenClaw,
+			domain.HarnessAntigravity,
 		},
 		adapters: map[domain.HarnessKind]adapter{
 			domain.HarnessCodex: {
@@ -47,6 +48,10 @@ func NewRegistry() Registry {
 			},
 			domain.HarnessOpenClaw: {
 				capability: CapabilityDeferred,
+			},
+			domain.HarnessAntigravity: {
+				capability: CapabilityAvailable,
+				roots:      antigravityRoots,
 			},
 		},
 	}
@@ -104,6 +109,13 @@ func cursorRoots(paths platform.Paths, _ *platform.ProjectContext) []Root {
 		roots = append(roots, makeUserRoot(paths.HomeDir, domain.HarnessCursor, kind.relation, kind.dirName))
 	}
 	return roots
+}
+
+func antigravityRoots(paths platform.Paths, _ *platform.ProjectContext) []Root {
+	return []Root{
+		makeUserRoot(paths.HomeDir, domain.HarnessAntigravity, domain.LocationRelationDirect, filepath.Join(".gemini", "config")),
+		makeUserRoot(paths.HomeDir, domain.HarnessAntigravity, domain.LocationRelationCompatible, ".agents"),
+	}
 }
 
 type rootKind struct {

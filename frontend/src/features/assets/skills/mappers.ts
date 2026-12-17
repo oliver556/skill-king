@@ -72,6 +72,7 @@ export function mapSkillSummary(dto: SkillSummaryDto): SkillSummaryModel {
     baseContentHash: dto.baseContentHash,
     upstreamRevision: dto.upstreamRevision,
     provenance: dto.provenance ? mapSkillProvenance(dto.provenance) : undefined,
+    customGroup: dto.customGroup,
     bindings: dto.bindings.map(mapSkillBinding),
   };
 }

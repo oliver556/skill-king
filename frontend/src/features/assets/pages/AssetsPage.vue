@@ -1,5 +1,5 @@
 <template>
-  <div class="mx-auto grid gap-6">
+  <div class="mx-auto grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-6">
     <SkillWorkspace
       v-if="kind === 'skills'"
       :state="state"
@@ -9,6 +9,9 @@
       @close-import="closeImport"
       @clear-requested-skill="clearRequestedSkill"
     />
+
+    <McpWorkspace v-else-if="kind === 'mcp'" />
+    <CommandsWorkspace v-else-if="kind === 'slash-commands'" />
 
     <template v-else>
       <section class="grid min-h-[116px] grid-cols-[minmax(0,1fr)_auto] items-center gap-[18px] rounded-[var(--radius-lg)] border border-[var(--border)] bg-[linear-gradient(135deg,color-mix(in_srgb,var(--accent-soft)_54%,transparent),transparent_46%),color-mix(in_srgb,var(--panel)_94%,transparent)] px-5 py-[18px] shadow-[inset_0_1px_0_color-mix(in_srgb,var(--ink)_5%,transparent)] max-[680px]:grid-cols-1">
@@ -40,6 +43,8 @@ import { useRoute, useRouter } from "vue-router";
 import { useCommonCopy } from "@/i18n";
 import { Button } from "@/components/ui/button";
 
+import CommandsWorkspace from "@/features/commands/components/CommandsWorkspace.vue";
+import McpWorkspace from "@/features/mcp/components/McpWorkspace.vue";
 import SkillWorkspace from "../components/SkillWorkspace.vue";
 import { useAssetsCopy } from "../i18n";
 import type { SkillWorkspaceState } from "../types";

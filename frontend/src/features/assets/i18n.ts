@@ -260,6 +260,7 @@ const englishAssetsCopy = {
       cursor: "Cursor",
       opencode: "OpenCode",
       openclaw: "OpenClaw",
+      antigravity: "Antigravity",
     },
     sources: {
       mouseLin: {
@@ -574,6 +575,7 @@ export const assetsCopy = {
         cursor: "Cursor",
         opencode: "OpenCode",
         openclaw: "OpenClaw",
+        antigravity: "Antigravity",
       },
       sources: {
         mouseLin: {

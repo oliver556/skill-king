@@ -102,7 +102,43 @@ func resolveUpstreamSourcePath(repositoryRoot, sourcePath string) (string, error
 	if err != nil || !info.IsDir() {
 		return "", errorsNewUpstream("source path is not a directory")
 	}
+	if cleanSource == "." && !hasSkillDocument(path) {
+		if single, ok := findSingleSkillSubdir(repositoryRoot); ok {
+			return single, nil
+		}
+	}
 	return path, nil
+}
+
+func hasSkillDocument(dir string) bool {
+	info, err := os.Stat(filepath.Join(dir, "SKILL.md"))
+	return err == nil && !info.IsDir()
+}
+
+func findSingleSkillSubdir(repositoryRoot string) (string, bool) {
+	var found []string
+	_ = filepath.WalkDir(repositoryRoot, func(current string, d os.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if d.IsDir() {
+			if d.Name() == ".git" {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if d.Name() == "SKILL.md" {
+			found = append(found, filepath.Dir(current))
+			if len(found) > 1 {
+				return filepath.SkipAll
+			}
+		}
+		return nil
+	})
+	if len(found) == 1 {
+		return found[0], true
+	}
+	return "", false
 }
 
 func copyUpstreamSkill(sourcePath, targetPath string) error {

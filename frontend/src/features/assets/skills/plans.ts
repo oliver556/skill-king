@@ -68,7 +68,17 @@ export function getPlan(planId: string): Promise<SkillPlanDto> {
   );
 }
 
-export function applyPlan(planId: string): Promise<SkillPlanApplyResponseDto> {
+export function applyPlan(
+  planId: string,
+  options?: { skipBackup?: boolean },
+): Promise<SkillPlanApplyResponseDto> {
+  if (options?.skipBackup) {
+    return fetchJson<SkillPlanApplyResponseDto>(`/plans/${encodeURIComponent(planId)}/apply`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ skipBackup: true }),
+    });
+  }
   return fetchJson<SkillPlanApplyResponseDto>(`/plans/${encodeURIComponent(planId)}/apply`, {
     method: "POST",
   });

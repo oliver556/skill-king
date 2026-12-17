@@ -454,7 +454,6 @@ func TestPlanRoutesValidateBodiesAndMapPlanningErrors(t *testing.T) {
 		{name: "stale hash", path: candidate.Id + "/plans/adopt", body: `{"expectedContentHash":"stale"}`, wantStatus: 422, wantCode: "stale_content"},
 		{name: "removed source field", path: candidate.Id + "/plans/adopt", body: `{"expectedContentHash":` + quoteJSON(t, candidate.ContentHash) + `,"exactSourceUrl":"https://github.com/obra/superpowers"}`, wantStatus: 400, wantCode: "invalid_json"},
 		{name: "missing skill", path: "missing/plans/adopt", body: `{"expectedContentHash":"hash"}`, wantStatus: 404, wantCode: "not_found"},
-		{name: "delete candidate skill", path: candidate.Id + "/plans/delete", body: `{"expectedContentHash":` + quoteJSON(t, candidate.ContentHash) + `}`, wantStatus: 409, wantCode: "plan_conflict"},
 		{
 			name: "adopt managed skill", path: managed.Id + "/plans/adopt",
 			body:       `{"expectedContentHash":` + quoteJSON(t, managed.ContentHash) + `}`,

@@ -555,8 +555,8 @@ func TestScanBuildsOnlyUserBindingsWhenProjectContextIsProvided(t *testing.T) {
 	})
 
 	asset := assetByID(t, snapshot, "managed")
-	if len(asset.Bindings) != 5 {
-		t.Fatalf("bindings = %d, want 5 USER bindings; got %#v", len(asset.Bindings), asset.Bindings)
+	if len(asset.Bindings) != 6 {
+		t.Fatalf("bindings = %d, want 6 USER bindings; got %#v", len(asset.Bindings), asset.Bindings)
 	}
 	for _, binding := range asset.Bindings {
 		if binding.Scope != domain.ScopeUser {

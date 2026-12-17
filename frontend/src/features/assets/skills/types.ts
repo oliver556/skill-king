@@ -9,6 +9,7 @@ export type SkillListView = NonNullable<SkillListQuery["view"]>;
 export type SkillScanDto = SkillListOperation["responses"][200]["content"]["application/json"];
 export type SkillDetailDto = SkillDetailOperation["responses"][200]["content"]["application/json"];
 export type SkillScanRequestDto = NonNullable<SkillScanOperation["requestBody"]>["content"]["application/json"];
+export type SkillSourceUpdateRequestDto = components["schemas"]["SkillSourceUpdateRequest"];
 export type SkillSummaryDto = components["schemas"]["SkillSummary"];
 export type SkillSourceDto = components["schemas"]["SkillSource"];
 export type SkillProvenanceDto = components["schemas"]["SkillProvenance"];
@@ -63,6 +64,7 @@ export interface SkillSummaryModel {
   baseContentHash?: SkillSummaryDto["baseContentHash"];
   upstreamRevision?: SkillSummaryDto["upstreamRevision"];
   provenance?: SkillProvenanceModel;
+  customGroup?: SkillSummaryDto["customGroup"];
   bindings: readonly SkillBindingModel[];
 }
 

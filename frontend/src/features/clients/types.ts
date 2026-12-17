@@ -11,6 +11,7 @@ export const emptyClientPresence: ClientPresence = {
   cursor: false,
   opencode: false,
   openclaw: false,
+  antigravity: false,
 };
 
 export function clientPresenceFromList(list: ClientListResponse | undefined): ClientPresence {

@@ -216,12 +216,12 @@ describe("Skill detail business components", () => {
     });
 
     await screen.findByRole("dialog", { name: "finesse-ui" });
-    expect(screen.getByText("3/5 discovered")).toBeInTheDocument();
+    expect(screen.getByText("3/6 discovered")).toBeInTheDocument();
     const harnesses = Array.from(
       document.querySelectorAll<HTMLElement>("[data-harness]"),
       (element) => element.dataset.harness,
     );
-    expect(harnesses).toEqual(["codex", "claude_code", "cursor", "opencode", "openclaw"]);
+    expect(harnesses).toEqual(["codex", "claude_code", "cursor", "opencode", "openclaw", "antigravity"]);
     expect(screen.queryByText("/srv/skills/finesse-ui")).not.toBeInTheDocument();
     expect(screen.getByText("/mnt/skills/finesse-ui")).toBeInTheDocument();
     expect(screen.getByText("/home/test/.claude/skills/finesse-ui")).toBeInTheDocument();
@@ -234,7 +234,7 @@ describe("Skill detail business components", () => {
     const { container } = render(SkillDetailDialog, { props: { phase: "detail", skill } });
 
     await screen.findByRole("dialog", { name: "finesse-ui" });
-    expect(container.ownerDocument.querySelector('[data-slot="skill-detail-primary"]')).toHaveClass("h-[360px]");
+    expect(container.ownerDocument.querySelector('[data-slot="skill-detail-primary"]')).toHaveClass("h-[430px]");
     expect(screen.getByText(/Audit before editing\./)).toBeInTheDocument();
     expect(container.ownerDocument.querySelector('[data-slot="skill-document-scroll"]')).toHaveClass("overflow-y-auto");
     expect(screen.getByRole("button", { name: "Read SKILL.md full screen" })).toBeInTheDocument();

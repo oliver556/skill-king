@@ -132,12 +132,22 @@ func (service *Service) Detail(skillID string) (domain.SkillAsset, error) {
 		}
 	}
 
+	var fallback *domain.SkillAsset
 	for _, group := range service.current.SourceGroups {
 		for _, skill := range group.Skills {
 			if skill.ID == skillID {
-				return cloneSkill(skill), nil
+				if skill.ManagementState == domain.ManagementStateManaged {
+					return cloneSkill(skill), nil
+				}
+				if fallback == nil {
+					copied := cloneSkill(skill)
+					fallback = &copied
+				}
 			}
 		}
+	}
+	if fallback != nil {
+		return *fallback, nil
 	}
 	return domain.SkillAsset{}, ErrSkillNotFound
 }

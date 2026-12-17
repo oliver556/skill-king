@@ -42,6 +42,7 @@ describe("SkillDiscoveryPanel", () => {
       "cursor",
       "opencode",
       "openclaw",
+      "antigravity",
     ]);
     expect(rows.map((row) => row.textContent)).toEqual([
       expect.stringContaining("Official discovery path"),
@@ -49,7 +50,8 @@ describe("SkillDiscoveryPanel", () => {
       expect.stringContaining("Compatible discovery path"),
       expect.stringContaining("Compatible discovery path"),
       expect.stringContaining("Not supported in this version"),
+      expect.stringContaining("Not detected"),
     ]);
-    expect(screen.getByText("3/5 discovered")).toBeInTheDocument();
+    expect(screen.getByText("3/6 discovered")).toBeInTheDocument();
   });
 });

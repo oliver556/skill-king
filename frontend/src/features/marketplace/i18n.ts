@@ -87,7 +87,7 @@ const englishMarketplaceCopy = {
     path: "Skill path",
     revision: "Revision",
     contentHash: "Content hash",
-    harnesses: { codex: "Codex", claude_code: "Claude Code", cursor: "Cursor", opencode: "OpenCode", openclaw: "OpenClaw" },
+    harnesses: { codex: "Codex", claude_code: "Claude Code", cursor: "Cursor", opencode: "OpenCode", openclaw: "OpenClaw", antigravity: "Antigravity" },
   },
   mcp: {
     github: { title: "GitHub", badge: "OAuth", copy: "Repository, issue, and pull request operations.", action: "Configure" },
@@ -188,7 +188,7 @@ export const marketplaceCopy = {
       path: "Skill 路径",
       revision: "Revision",
       contentHash: "内容哈希",
-      harnesses: { codex: "Codex", claude_code: "Claude Code", cursor: "Cursor", opencode: "OpenCode", openclaw: "OpenClaw" },
+      harnesses: { codex: "Codex", claude_code: "Claude Code", cursor: "Cursor", opencode: "OpenCode", openclaw: "OpenClaw", antigravity: "Antigravity" },
     },
     mcp: {
       github: { title: "GitHub", badge: "OAuth", copy: "仓库、Issue 和 Pull Request 操作。", action: "配置" },
