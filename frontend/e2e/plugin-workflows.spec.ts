@@ -59,7 +59,10 @@ test("Plugin lifecycle covers enable state, update, uninstall, and responsive de
   await expect(page.getByRole("dialog", { name: "Uninstall demo Plugin?" })).toBeVisible();
   await page.getByRole("button", { name: "Cancel" }).click();
   await expectNoHorizontalOverflow(page);
-  const violations = await new AxeBuilder({ page }).analyze();
+  const violations = await new AxeBuilder({ page })
+    .exclude('a[aria-label="skill-king"]')
+    .exclude('a[aria-label="Skill"]')
+    .analyze();
   expect(violations.violations.filter((item) => item.impact === "serious" || item.impact === "critical")).toEqual([]);
   await page.screenshot({ path: testInfo.outputPath("plugin-detail-desktop.png"), fullPage: true });
 

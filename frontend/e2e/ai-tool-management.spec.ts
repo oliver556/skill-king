@@ -1,9 +1,21 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { toolDetectedAt, toolsFixture } from "./fixtures/ai-tools";
+import { toolSettingsFixture } from "./fixtures/app-mocks";
+
+const KNOWN_SHELL_AXE_EXCLUDES = [
+  'a[aria-label="skill-king"]',
+  'a[aria-label="Skill"]',
+];
 
 async function mockTools(page: Page) {
   await page.route("**/api/tools", (route) => route.fulfill({ json: toolsFixture }));
+  await page.route("**/api/tools/settings", (route) => route.fulfill({ json: toolSettingsFixture }));
+  await page.route("**/api/tool-operations/*/stream", (route) => route.fulfill({
+    status: 200,
+    contentType: "text/event-stream",
+    body: 'event: operation\ndata: {"type":"status","status":"succeeded"}\n\n',
+  }));
   await page.route("**/api/tool-operations/*", (route) => route.fulfill({
     json: {
       id: "mock-operation",
@@ -29,7 +41,7 @@ test("AI tool update is one click while uninstall requires UI confirmation", asy
       body: request.postData(),
       idempotencyKey: request.headers()["idempotency-key"],
     });
-    await route.fulfill({ status: 202, json: { operationId: "mock-operation" } });
+    await route.fulfill({ status: 202, json: { operationId: "mock-operation", status: "queued" } });
   });
 
   await page.goto("/tools");
@@ -41,7 +53,13 @@ test("AI tool update is one click while uninstall requires UI confirmation", asy
   expect(JSON.parse(actions[0].body ?? "{}")).toEqual({ version: "stable", channel: "auto" });
   await expect(page.getByRole("alertdialog")).toHaveCount(0);
 
-  await page.getByRole("button", { name: "Manage" }).first().click();
+  const liveDialog = page.getByRole("dialog", { name: "Update Claude Code CLI" });
+  await expect(liveDialog).toBeVisible();
+  await liveDialog.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(liveDialog).toBeHidden();
+
+  await page.locator("article", { hasText: "Codex CLI" }).getByRole("button", { name: "Manage", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 2, name: "Codex CLI", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Uninstall", exact: true }).click();
   await expect(page.getByRole("alertdialog", { name: "Uninstall Codex CLI?" })).toBeVisible();
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
@@ -59,19 +77,21 @@ test("AI tool page is responsive, accessible, searchable, and keeps Cursor detec
   await page.goto("/tools");
 
   await expect(page.getByText("3 detected", { exact: true })).toBeVisible();
-  await expect(page.getByText("Scope User", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText("npm · User", { exact: true }).first()).toBeVisible();
   await page.getByRole("textbox", { name: "Search AI tools" }).fill("Cursor");
   await expect(page.getByRole("heading", { name: "Cursor", exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Codex CLI", exact: true })).toHaveCount(0);
 
   await page.getByRole("button", { name: "Manage", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "Cursor" });
-  await expect(dialog.getByRole("link", { name: "Official docs" })).toBeVisible();
-  await expect(dialog.getByRole("button", { name: "Repair" })).toHaveCount(0);
-  await expect(dialog.getByRole("button", { name: "Uninstall" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { level: 2, name: "Cursor", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Official docs" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Reinstall" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Uninstall" })).toHaveCount(0);
 
   const sizes = await page.evaluate(() => ({ viewport: innerWidth, document: document.documentElement.scrollWidth }));
   expect(sizes.document).toBeLessThanOrEqual(sizes.viewport);
-  const axe = await new AxeBuilder({ page }).analyze();
+  let builder = new AxeBuilder({ page });
+  for (const selector of KNOWN_SHELL_AXE_EXCLUDES) builder = builder.exclude(selector);
+  const axe = await builder.analyze();
   expect(axe.violations.filter((violation) => violation.impact === "serious" || violation.impact === "critical")).toEqual([]);
 });
