@@ -1,16 +1,39 @@
 package domain
 
-import "time"
+import (
+	"fmt"
+	"net/url"
+	"strings"
+	"time"
+)
 
 type ToolID string
 
 const (
-	ToolCodex      ToolID = "codex"
-	ToolClaudeCode ToolID = "claude_code"
-	ToolCursor     ToolID = "cursor"
+	ToolCodex       ToolID = "codex"
+	ToolClaudeCode  ToolID = "claude_code"
+	ToolCursor      ToolID = "cursor"
+	ToolAntigravity ToolID = "antigravity"
+	ToolOpenCode    ToolID = "opencode"
+	ToolOpenClaw    ToolID = "openclaw"
+	ToolGeminiCLI   ToolID = "gemini_cli"
+	ToolQwenCode    ToolID = "qwen_code"
+	ToolWindsurf    ToolID = "windsurf"
+	ToolVSCode      ToolID = "vscode"
+	ToolTrae        ToolID = "trae"
+	ToolKiro        ToolID = "kiro"
 )
 
-func (v ToolID) Valid() bool { return v == ToolCodex || v == ToolClaudeCode || v == ToolCursor }
+func (v ToolID) Valid() bool {
+	switch v {
+	case ToolCodex, ToolClaudeCode, ToolCursor, ToolAntigravity,
+		ToolOpenCode, ToolOpenClaw, ToolGeminiCLI, ToolQwenCode,
+		ToolWindsurf, ToolVSCode, ToolTrae, ToolKiro:
+		return true
+	default:
+		return false
+	}
+}
 
 type ToolKind string
 
@@ -84,6 +107,90 @@ func (v ToolAction) Valid() bool {
 	return v == ToolActionInstall || v == ToolActionUpdate || v == ToolActionRepair || v == ToolActionUninstall
 }
 
+const OfficialNPMRegistry = "https://registry.npmjs.org/"
+
+type ToolRegistryMode string
+
+const (
+	ToolRegistryOfficial ToolRegistryMode = "official"
+	ToolRegistrySystem   ToolRegistryMode = "system"
+	ToolRegistryCustom   ToolRegistryMode = "custom"
+)
+
+func (v ToolRegistryMode) Valid() bool {
+	return v == ToolRegistryOfficial || v == ToolRegistrySystem || v == ToolRegistryCustom
+}
+
+type ToolSettings struct {
+	NPMRegistryMode    ToolRegistryMode `json:"npmRegistryMode"`
+	CustomNPMRegistry  string           `json:"customNpmRegistry,omitempty"`
+	FallbackToOfficial bool             `json:"fallbackToOfficial"`
+}
+
+func DefaultToolSettings() ToolSettings {
+	return ToolSettings{
+		NPMRegistryMode:    ToolRegistryOfficial,
+		FallbackToOfficial: true,
+	}
+}
+
+func (s ToolSettings) Normalized() (ToolSettings, error) {
+	if s.NPMRegistryMode == "" {
+		s.NPMRegistryMode = ToolRegistryOfficial
+	}
+	if !s.NPMRegistryMode.Valid() {
+		return ToolSettings{}, fmt.Errorf("invalid npmRegistryMode %q", s.NPMRegistryMode)
+	}
+	s.CustomNPMRegistry = strings.TrimSpace(s.CustomNPMRegistry)
+	if s.NPMRegistryMode == ToolRegistryCustom {
+		if s.CustomNPMRegistry == "" {
+			return ToolSettings{}, fmt.Errorf("customNpmRegistry is required when mode is custom")
+		}
+		parsed, err := url.Parse(s.CustomNPMRegistry)
+		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+			return ToolSettings{}, fmt.Errorf("customNpmRegistry must be a valid http or https URL")
+		}
+		if !strings.HasSuffix(s.CustomNPMRegistry, "/") {
+			s.CustomNPMRegistry += "/"
+		}
+	} else if s.CustomNPMRegistry != "" {
+		parsed, err := url.Parse(s.CustomNPMRegistry)
+		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+			return ToolSettings{}, fmt.Errorf("customNpmRegistry must be a valid http or https URL")
+		}
+		if !strings.HasSuffix(s.CustomNPMRegistry, "/") {
+			s.CustomNPMRegistry += "/"
+		}
+	}
+	return s, nil
+}
+
+func (s ToolSettings) EffectiveNPMRegistry(systemRegistry string) string {
+	switch s.NPMRegistryMode {
+	case ToolRegistryCustom:
+		if trimmed := strings.TrimSpace(s.CustomNPMRegistry); trimmed != "" {
+			return trimmed
+		}
+		return OfficialNPMRegistry
+	case ToolRegistrySystem:
+		if trimmed := strings.TrimSpace(systemRegistry); trimmed != "" {
+			return trimmed
+		}
+		return OfficialNPMRegistry
+	default:
+		return OfficialNPMRegistry
+	}
+}
+
+type ToolSettingsView struct {
+	NPMRegistryMode      ToolRegistryMode `json:"npmRegistryMode"`
+	CustomNPMRegistry    string           `json:"customNpmRegistry,omitempty"`
+	FallbackToOfficial   bool             `json:"fallbackToOfficial"`
+	EffectiveNPMRegistry string           `json:"effectiveNpmRegistry"`
+	SystemNPMRegistry    string           `json:"systemNpmRegistry,omitempty"`
+	OfficialNPMRegistry  string           `json:"officialNpmRegistry"`
+}
+
 type ToolDefinition struct {
 	ID             ToolID             `json:"id"`
 	Name           string             `json:"name"`
@@ -123,6 +230,7 @@ type ToolSnapshot struct {
 	LatestVersion   string                `json:"latestVersion,omitempty"`
 	ExecutablePath  string                `json:"executablePath,omitempty"`
 	ResolvedPath    string                `json:"resolvedExecutablePath,omitempty"`
+	AlternatePaths  []string              `json:"alternatePaths,omitempty"`
 	InstallChannel  ToolInstallChannel    `json:"installChannel"`
 	InstallScope    ToolInstallScope      `json:"installScope"`
 	AssetCounts     ToolAssetCounts       `json:"assetCounts"`

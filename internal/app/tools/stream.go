@@ -23,12 +23,23 @@ type OperationStreamEvent struct {
 	OccurredAt time.Time                  `json:"occurredAt"`
 }
 
+const maxActiveStreamEvents = 128
+
 func (s *Service) SubscribeOperation(ctx context.Context, operationID string) (<-chan OperationStreamEvent, error) {
-	if _, err := s.GetOperation(operationID); err != nil {
+	op, err := s.GetOperation(operationID)
+	if err != nil {
 		return nil, err
 	}
-	stream := make(chan OperationStreamEvent, 128)
+	stream := make(chan OperationStreamEvent, 256)
 	s.streamMu.Lock()
+	if op.Status.Active() {
+		for _, event := range s.activeStreams[operationID] {
+			select {
+			case stream <- event:
+			default:
+			}
+		}
+	}
 	if s.streams[operationID] == nil {
 		s.streams[operationID] = map[chan OperationStreamEvent]struct{}{}
 	}
@@ -57,6 +68,15 @@ func (s *Service) publishOperationEvent(operationID string, event OperationStrea
 	}
 	s.streamMu.Lock()
 	defer s.streamMu.Unlock()
+	if event.Type == OperationStreamStatus && !event.Status.Active() {
+		delete(s.activeStreams, operationID)
+	} else {
+		buf := append(s.activeStreams[operationID], event)
+		if len(buf) > maxActiveStreamEvents {
+			buf = buf[len(buf)-maxActiveStreamEvents:]
+		}
+		s.activeStreams[operationID] = buf
+	}
 	for subscriber := range s.streams[operationID] {
 		select {
 		case subscriber <- event:

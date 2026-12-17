@@ -30,9 +30,12 @@ func (p SkillAssetCountsProvider) AssetCounts(_ context.Context) (map[domain.Too
 	}
 
 	boundSkills := map[domain.ToolID]map[string]struct{}{
-		domain.ToolCodex:      {},
-		domain.ToolClaudeCode: {},
-		domain.ToolCursor:     {},
+		domain.ToolCodex:       {},
+		domain.ToolClaudeCode:  {},
+		domain.ToolCursor:      {},
+		domain.ToolAntigravity: {},
+		domain.ToolOpenCode:    {},
+		domain.ToolOpenClaw:    {},
 	}
 	for _, group := range snapshot.SourceGroups {
 		for _, skill := range group.Skills {
@@ -61,6 +64,12 @@ func toolIDForHarness(harness domain.HarnessKind) (domain.ToolID, bool) {
 		return domain.ToolClaudeCode, true
 	case domain.HarnessCursor:
 		return domain.ToolCursor, true
+	case domain.HarnessAntigravity:
+		return domain.ToolAntigravity, true
+	case domain.HarnessOpenCode:
+		return domain.ToolOpenCode, true
+	case domain.HarnessOpenClaw:
+		return domain.ToolOpenClaw, true
 	default:
 		return "", false
 	}

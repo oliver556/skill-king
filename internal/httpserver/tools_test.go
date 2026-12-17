@@ -15,10 +15,12 @@ import (
 )
 
 type fakeToolService struct {
-	list      apptools.ToolList
-	operation domain.ToolOperation
-	started   bool
-	stream    chan apptools.OperationStreamEvent
+	list        apptools.ToolList
+	operation   domain.ToolOperation
+	started     bool
+	lastRequest aitool.ActionRequest
+	settings    domain.ToolSettingsView
+	stream      chan apptools.OperationStreamEvent
 }
 
 func (f *fakeToolService) List(context.Context) (apptools.ToolList, error) { return f.list, nil }
@@ -26,8 +28,36 @@ func (f *fakeToolService) Get(context.Context, domain.ToolID) (domain.ToolSnapsh
 	return f.list.Tools[0], nil
 }
 func (f *fakeToolService) Scan(context.Context, bool) (apptools.ToolList, error) { return f.list, nil }
-func (f *fakeToolService) StartAction(context.Context, domain.ToolID, domain.ToolAction, aitool.ActionRequest, string) (domain.ToolOperation, error) {
+func (f *fakeToolService) GetSettings(context.Context) domain.ToolSettingsView {
+	if f.settings.NPMRegistryMode == "" {
+		return domain.ToolSettingsView{
+			NPMRegistryMode:      domain.ToolRegistryOfficial,
+			FallbackToOfficial:   true,
+			EffectiveNPMRegistry: domain.OfficialNPMRegistry,
+			SystemNPMRegistry:    domain.OfficialNPMRegistry,
+			OfficialNPMRegistry:  domain.OfficialNPMRegistry,
+		}
+	}
+	return f.settings
+}
+func (f *fakeToolService) UpdateSettings(_ context.Context, next domain.ToolSettings) (domain.ToolSettingsView, error) {
+	normalized, err := next.Normalized()
+	if err != nil {
+		return domain.ToolSettingsView{}, apptools.ErrInvalidSettings
+	}
+	f.settings = domain.ToolSettingsView{
+		NPMRegistryMode:      normalized.NPMRegistryMode,
+		CustomNPMRegistry:    normalized.CustomNPMRegistry,
+		FallbackToOfficial:   normalized.FallbackToOfficial,
+		EffectiveNPMRegistry: normalized.EffectiveNPMRegistry(domain.OfficialNPMRegistry),
+		SystemNPMRegistry:    domain.OfficialNPMRegistry,
+		OfficialNPMRegistry:  domain.OfficialNPMRegistry,
+	}
+	return f.settings, nil
+}
+func (f *fakeToolService) StartAction(_ context.Context, _ domain.ToolID, _ domain.ToolAction, req aitool.ActionRequest, _ string) (domain.ToolOperation, error) {
 	f.started = true
+	f.lastRequest = req
 	return f.operation, nil
 }
 func (f *fakeToolService) GetOperation(string) (domain.ToolOperation, error) { return f.operation, nil }
@@ -68,12 +98,28 @@ func TestToolRoutes(t *testing.T) {
 
 	t.Run("action", func(t *testing.T) {
 		recorder := httptest.NewRecorder()
-		request := httptest.NewRequest(http.MethodPost, "/api/tools/codex/actions/update", bytes.NewBufferString(`{"version":"stable","channel":"auto"}`))
+		request := httptest.NewRequest(http.MethodPost, "/api/tools/codex/actions/update", bytes.NewBufferString(`{"version":"stable","channel":"auto","forceOfficialRegistry":true}`))
 		request.Header.Set("Content-Type", "application/json")
 		request.Header.Set("Idempotency-Key", "request-1")
 		router.ServeHTTP(recorder, request)
-		if recorder.Code != http.StatusAccepted || !service.started {
-			t.Fatalf("status = %d started=%v body=%s", recorder.Code, service.started, recorder.Body.String())
+		if recorder.Code != http.StatusAccepted || !service.started || !service.lastRequest.ForceOfficialRegistry {
+			t.Fatalf("status = %d started=%v req=%#v body=%s", recorder.Code, service.started, service.lastRequest, recorder.Body.String())
+		}
+	})
+
+	t.Run("settings get and put", func(t *testing.T) {
+		getRec := httptest.NewRecorder()
+		router.ServeHTTP(getRec, httptest.NewRequest(http.MethodGet, "/api/tools/settings", nil))
+		if getRec.Code != http.StatusOK || !strings.Contains(getRec.Body.String(), `"npmRegistryMode":"official"`) {
+			t.Fatalf("get status=%d body=%s", getRec.Code, getRec.Body.String())
+		}
+
+		putRec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPut, "/api/tools/settings", bytes.NewBufferString(`{"npmRegistryMode":"custom","customNpmRegistry":"https://registry.npmmirror.com","fallbackToOfficial":true}`))
+		req.Header.Set("Content-Type", "application/json")
+		router.ServeHTTP(putRec, req)
+		if putRec.Code != http.StatusOK || !strings.Contains(putRec.Body.String(), `"effectiveNpmRegistry":"https://registry.npmmirror.com/"`) {
+			t.Fatalf("put status=%d body=%s", putRec.Code, putRec.Body.String())
 		}
 	})
 }

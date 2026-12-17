@@ -3,11 +3,15 @@ import { computed, toValue, type MaybeRefOrGetter } from "vue";
 
 import { queryKeys } from "@/api/queryKeys";
 
-import { getTool, getToolOperation, listTools, scanTools } from "./api";
+import { getTool, getToolOperation, getToolSettings, listTools, scanTools } from "./api";
 import type { ToolId } from "./types";
 
 export function useToolsQuery() {
   return useQuery({ queryKey: queryKeys.tools.lists(), queryFn: listTools });
+}
+
+export function useToolSettingsQuery() {
+  return useQuery({ queryKey: queryKeys.tools.settings(), queryFn: getToolSettings });
 }
 
 export function useToolDetailQuery(id: MaybeRefOrGetter<ToolId | null>) {

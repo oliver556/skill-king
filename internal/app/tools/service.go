@@ -6,6 +6,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -20,6 +22,7 @@ var (
 	ErrOperationNotFound   = errors.New("tool operation not found")
 	ErrOperationConflict   = errors.New("tool operation already active")
 	ErrIdempotencyConflict = errors.New("idempotency key reused for another action")
+	ErrInvalidSettings     = errors.New("invalid tool settings")
 )
 
 type Summary struct {
@@ -51,11 +54,14 @@ type Service struct {
 	operationOrder []string
 	idempotency    map[string]idempotencyRecord
 	store          *store.ToolStore
+	settings       domain.ToolSettings
 	slots          chan struct{}
 	channelLocks   map[domain.ToolInstallChannel]*sync.Mutex
 	broker         appruntime.ElevationBroker
 	assetCounts    AssetCountsProvider
-	streams        map[string]map[chan OperationStreamEvent]struct{}
+	streams            map[string]map[chan OperationStreamEvent]struct{}
+	activeStreams      map[string][]OperationStreamEvent
+	refreshingVersions bool
 }
 
 func (s *Service) SetAssetCountsProvider(provider AssetCountsProvider) {
@@ -77,12 +83,20 @@ func NewServiceWithStore(registry aitool.Registry, runner appruntime.Runner, too
 		registry: registry, runner: runner, now: time.Now,
 		snapshots: map[domain.ToolID]domain.ToolSnapshot{}, operations: map[string]domain.ToolOperation{},
 		idempotency: map[string]idempotencyRecord{}, store: toolStore,
-		slots: make(chan struct{}, 2), channelLocks: map[domain.ToolInstallChannel]*sync.Mutex{},
-		broker:  appruntime.SystemElevationBroker{},
-		streams: map[string]map[chan OperationStreamEvent]struct{}{},
+		settings: domain.DefaultToolSettings(),
+		slots:    make(chan struct{}, 2), channelLocks: map[domain.ToolInstallChannel]*sync.Mutex{},
+		broker:        appruntime.SystemElevationBroker{},
+		streams:       map[string]map[chan OperationStreamEvent]struct{}{},
+		activeStreams: map[string][]OperationStreamEvent{},
 	}
+	registry.SetSettingsProvider(service.currentSettings)
 	if toolStore != nil {
 		ctx := context.Background()
+		if loadedSettings, ok, err := toolStore.LoadSettings(ctx); err != nil {
+			return nil, err
+		} else if ok {
+			service.settings = loadedSettings
+		}
 		if err := toolStore.InterruptActive(ctx, service.now().UTC()); err != nil {
 			return nil, err
 		}
@@ -110,15 +124,98 @@ func NewServiceWithStore(registry aitool.Registry, runner appruntime.Runner, too
 	return service, nil
 }
 
+func (s *Service) currentSettings() domain.ToolSettings {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.settings
+}
+
+func (s *Service) GetSettings(ctx context.Context) domain.ToolSettingsView {
+	settings := s.currentSettings()
+	return s.buildSettingsView(ctx, settings)
+}
+
+func (s *Service) UpdateSettings(ctx context.Context, next domain.ToolSettings) (domain.ToolSettingsView, error) {
+	normalized, err := next.Normalized()
+	if err != nil {
+		return domain.ToolSettingsView{}, fmt.Errorf("%w: %v", ErrInvalidSettings, err)
+	}
+	s.mu.Lock()
+	if s.store != nil {
+		if err := s.store.SaveSettings(ctx, normalized, s.now().UTC()); err != nil {
+			s.mu.Unlock()
+			return domain.ToolSettingsView{}, err
+		}
+	}
+	s.settings = normalized
+	s.mu.Unlock()
+	return s.buildSettingsView(ctx, normalized), nil
+}
+
+func (s *Service) buildSettingsView(ctx context.Context, settings domain.ToolSettings) domain.ToolSettingsView {
+	systemRegistry := aitool.DetectSystemNPMRegistry(ctx, s.runner, "")
+	return domain.ToolSettingsView{
+		NPMRegistryMode:      settings.NPMRegistryMode,
+		CustomNPMRegistry:    settings.CustomNPMRegistry,
+		FallbackToOfficial:   settings.FallbackToOfficial,
+		EffectiveNPMRegistry: settings.EffectiveNPMRegistry(systemRegistry),
+		SystemNPMRegistry:    systemRegistry,
+		OfficialNPMRegistry:  domain.OfficialNPMRegistry,
+	}
+}
+
 func (s *Service) List(ctx context.Context) (ToolList, error) {
 	s.mu.RLock()
-	hasSnapshots := len(s.snapshots) > 0
+	hasAllSnapshots := len(s.snapshots) > 0
+	needsVersionRefresh := false
+	if hasAllSnapshots {
+		for _, adapter := range s.registry.Adapters() {
+			snap, ok := s.snapshots[adapter.Definition().ID]
+			if !ok {
+				hasAllSnapshots = false
+				break
+			}
+			if snap.InstallState == domain.ToolInstallInstalled && snap.LatestVersion == "" && snap.UpdateState == domain.ToolUpdateUnknown {
+				needsVersionRefresh = true
+			}
+		}
+	}
 	s.mu.RUnlock()
-	if !hasSnapshots {
-		return s.Scan(ctx, true)
+	if !hasAllSnapshots {
+		// Return fast local detection immediately without blocking on remote version checks;
+		// remote latest versions are refreshed asynchronously in the background.
+		list, err := s.Scan(ctx, false)
+		if err != nil {
+			return ToolList{}, err
+		}
+		s.triggerBackgroundVersionRefresh()
+		return list, nil
+	}
+	if needsVersionRefresh {
+		s.triggerBackgroundVersionRefresh()
 	}
 	s.refreshAssetCounts(ctx)
 	return s.currentList(), nil
+}
+
+func (s *Service) triggerBackgroundVersionRefresh() {
+	s.mu.Lock()
+	if s.refreshingVersions {
+		s.mu.Unlock()
+		return
+	}
+	s.refreshingVersions = true
+	s.mu.Unlock()
+	go func() {
+		defer func() {
+			s.mu.Lock()
+			s.refreshingVersions = false
+			s.mu.Unlock()
+		}()
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		_, _ = s.Scan(ctx, true)
+	}()
 }
 
 func (s *Service) Get(ctx context.Context, id domain.ToolID) (domain.ToolSnapshot, error) {
@@ -160,16 +257,18 @@ func (s *Service) Scan(ctx context.Context, refreshVersions bool) (ToolList, err
 					InstallChannel: domain.ToolChannelUnknown, InstallScope: domain.ToolScopeUnknown,
 					Diagnostics: []domain.ToolDiagnostic{{Code: "detection_failed", Message: "Tool detection failed", Detail: err.Error()}},
 				}
-			} else if refreshVersions && snapshot.InstallState == domain.ToolInstallInstalled && definition.ManagementMode == domain.ToolManagementFull {
+			} else if refreshVersions && snapshot.InstallState == domain.ToolInstallInstalled {
 				latest, latestErr := adapter.ResolveLatest(ctx, snapshot)
 				if latestErr != nil {
-					snapshot.UpdateState = domain.ToolUpdateCheckFailed
-					snapshot.Diagnostics = append(snapshot.Diagnostics, domain.ToolDiagnostic{Code: "version_check_failed", Message: "Latest version could not be checked", Detail: latestErr.Error()})
+					if !errors.Is(latestErr, aitool.ErrActionNotSupported) && definition.ManagementMode == domain.ToolManagementFull {
+						snapshot.UpdateState = domain.ToolUpdateCheckFailed
+						snapshot.Diagnostics = append(snapshot.Diagnostics, domain.ToolDiagnostic{Code: "version_check_failed", Message: "Latest version could not be checked", Detail: latestErr.Error()})
+					}
 				} else {
 					snapshot.LatestVersion = latest.Version
-					if compareVersions(snapshot.CurrentVersion, latest.Version) < 0 {
+					if snapshot.CurrentVersion != "" && compareVersions(snapshot.CurrentVersion, latest.Version) < 0 {
 						snapshot.UpdateState = domain.ToolUpdateAvailable
-					} else {
+					} else if snapshot.CurrentVersion != "" {
 						snapshot.UpdateState = domain.ToolUpdateUpToDate
 					}
 				}
@@ -230,33 +329,156 @@ func withoutDiagnostic(diagnostics []domain.ToolDiagnostic, code string) []domai
 	return filtered
 }
 
+type parsedSemVer struct {
+	major      int
+	minor      int
+	patch      int
+	prerelease []string
+}
+
+func parseSemVer(raw string) (parsedSemVer, bool) {
+	s := strings.TrimSpace(raw)
+	if len(s) > 0 && (s[0] == 'v' || s[0] == 'V') {
+		s = s[1:]
+	}
+	if s == "" {
+		return parsedSemVer{}, false
+	}
+	if idx := strings.IndexByte(s, '+'); idx >= 0 {
+		s = s[:idx]
+	}
+	core := s
+	var prerelease []string
+	if idx := strings.IndexByte(s, '-'); idx >= 0 {
+		core = s[:idx]
+		pre := s[idx+1:]
+		if pre == "" {
+			return parsedSemVer{}, false
+		}
+		parts := strings.Split(pre, ".")
+		for _, p := range parts {
+			if p == "" {
+				return parsedSemVer{}, false
+			}
+		}
+		prerelease = parts
+	}
+	coreParts := strings.Split(core, ".")
+	if len(coreParts) != 2 && len(coreParts) != 3 {
+		return parsedSemVer{}, false
+	}
+	nums := [3]int{}
+	for i, part := range coreParts {
+		if !isASCIIDigits(part) {
+			return parsedSemVer{}, false
+		}
+		n, err := strconv.Atoi(part)
+		if err != nil {
+			return parsedSemVer{}, false
+		}
+		nums[i] = n
+	}
+	return parsedSemVer{
+		major:      nums[0],
+		minor:      nums[1],
+		patch:      nums[2],
+		prerelease: prerelease,
+	}, true
+}
+
+func isASCIIDigits(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+func compareNumericStrings(left, right string) int {
+	l := strings.TrimLeft(left, "0")
+	r := strings.TrimLeft(right, "0")
+	if len(l) != len(r) {
+		if len(l) < len(r) {
+			return -1
+		}
+		return 1
+	}
+	return strings.Compare(l, r)
+}
+
 func compareVersions(left, right string) int {
 	if left == right {
 		return 0
 	}
-	var la, lb, lc, ra, rb, rc int
-	if _, err := fmt.Sscanf(left, "%d.%d.%d", &la, &lb, &lc); err != nil {
+	lv, ok := parseSemVer(left)
+	if !ok {
 		return 0
 	}
-	if _, err := fmt.Sscanf(right, "%d.%d.%d", &ra, &rb, &rc); err != nil {
+	rv, ok := parseSemVer(right)
+	if !ok {
 		return 0
 	}
-	if la != ra {
-		if la < ra {
+	if lv.major != rv.major {
+		if lv.major < rv.major {
 			return -1
 		}
 		return 1
 	}
-	if lb != rb {
-		if lb < rb {
+	if lv.minor != rv.minor {
+		if lv.minor < rv.minor {
 			return -1
 		}
 		return 1
 	}
-	if lc < rc {
+	if lv.patch != rv.patch {
+		if lv.patch < rv.patch {
+			return -1
+		}
+		return 1
+	}
+	if len(lv.prerelease) == 0 && len(rv.prerelease) == 0 {
+		return 0
+	}
+	if len(lv.prerelease) == 0 {
+		return 1
+	}
+	if len(rv.prerelease) == 0 {
 		return -1
 	}
-	if lc > rc {
+	limit := len(lv.prerelease)
+	if len(rv.prerelease) < limit {
+		limit = len(rv.prerelease)
+	}
+	for i := 0; i < limit; i++ {
+		lp, rp := lv.prerelease[i], rv.prerelease[i]
+		if lp == rp {
+			continue
+		}
+		lNum := isASCIIDigits(lp)
+		rNum := isASCIIDigits(rp)
+		switch {
+		case lNum && rNum:
+			if cmp := compareNumericStrings(lp, rp); cmp != 0 {
+				return cmp
+			}
+		case lNum:
+			return -1
+		case rNum:
+			return 1
+		default:
+			if cmp := strings.Compare(lp, rp); cmp != 0 {
+				return cmp
+			}
+		}
+	}
+	if len(lv.prerelease) < len(rv.prerelease) {
+		return -1
+	}
+	if len(lv.prerelease) > len(rv.prerelease) {
 		return 1
 	}
 	return 0
@@ -267,7 +489,18 @@ func (s *Service) currentList() ToolList {
 	defer s.mu.RUnlock()
 	list := ToolList{Tools: make([]domain.ToolSnapshot, 0, len(s.registry.Adapters()))}
 	for _, adapter := range s.registry.Adapters() {
-		snapshot := s.snapshots[adapter.Definition().ID]
+		snapshot, ok := s.snapshots[adapter.Definition().ID]
+		if !ok {
+			snapshot = domain.ToolSnapshot{
+				Definition:     adapter.Definition(),
+				InstallState:   domain.ToolInstallNotDetected,
+				HealthState:    domain.ToolHealthHealthy,
+				UpdateState:    domain.ToolUpdateUnknown,
+				InstallChannel: domain.ToolChannelUnknown,
+				InstallScope:   domain.ToolScopeUnknown,
+				Diagnostics:    []domain.ToolDiagnostic{},
+			}
+		}
 		list.Tools = append(list.Tools, snapshot)
 		if snapshot.InstallState == domain.ToolInstallInstalled {
 			list.Summary.Detected++
@@ -362,6 +595,17 @@ func (s *Service) execute(ctx context.Context, adapter aitool.Adapter, plan doma
 	channelLock.Lock()
 	defer channelLock.Unlock()
 	s.setOperationStatus(operationID, domain.ToolOperationRunning)
+	if plan.Channel == domain.ToolChannelNPM {
+		regLabel := plan.Registry
+		if regLabel == "" {
+			regLabel = "system (.npmrc)"
+		}
+		s.publishOperationEvent(operationID, OperationStreamEvent{
+			Type:   OperationStreamOutput,
+			Stream: appruntime.OutputStdout,
+			Data:   fmt.Sprintf("[skill-king] action=%s channel=%s registry=%s\n", plan.Action, plan.Channel, regLabel),
+		})
+	}
 	var executeErr error
 	for _, command := range plan.Commands {
 		var err error
@@ -387,6 +631,55 @@ func (s *Service) execute(ctx context.Context, adapter aitool.Adapter, plan doma
 			break
 		}
 	}
+	s.setOperationStatus(operationID, domain.ToolOperationVerifying)
+	after, verifyErr := adapter.Verify(ctx, plan)
+	healthErr := verifySnapshotHealth(plan.Action, after)
+	if executeErr == nil {
+		if verifyErr != nil {
+			executeErr = verifyErr
+		} else if healthErr != nil {
+			executeErr = healthErr
+		}
+	}
+
+	settings := s.currentSettings()
+	if executeErr != nil && plan.Action != domain.ToolActionUninstall && plan.Channel == domain.ToolChannelNPM &&
+		settings.FallbackToOfficial && !isOfficialRegistry(plan.Registry) {
+		s.publishOperationEvent(operationID, OperationStreamEvent{
+			Type:   OperationStreamOutput,
+			Stream: appruntime.OutputStdout,
+			Data:   fmt.Sprintf("\n[skill-king] 检测到安装或健康校验失败（%s），自动回退至 npm 官方源 (%s) 强制重装…\n", executeErr.Error(), domain.OfficialNPMRegistry),
+		})
+		s.setOperationStatus(operationID, domain.ToolOperationRunning)
+		fallbackPlan, fbPlanErr := adapter.BuildPlan(ctx, domain.ToolActionRepair, aitool.ActionRequest{
+			Version:               plan.RequestedVersion,
+			Channel:               plan.Channel,
+			ForceOfficialRegistry: true,
+		}, plan.BeforeSnapshot)
+		if fbPlanErr == nil {
+			var fbErr error
+			for _, command := range fallbackPlan.Commands {
+				if _, err := s.runCommand(ctx, operationID, command); err != nil {
+					fbErr = err
+					break
+				}
+			}
+			s.setOperationStatus(operationID, domain.ToolOperationVerifying)
+			fbAfter, fbVerifyErr := adapter.Verify(ctx, fallbackPlan)
+			fbHealthErr := verifySnapshotHealth(fallbackPlan.Action, fbAfter)
+			after = fbAfter
+			if fbErr != nil {
+				executeErr = fbErr
+			} else if fbVerifyErr != nil {
+				executeErr = fbVerifyErr
+			} else if fbHealthErr != nil {
+				executeErr = fbHealthErr
+			} else {
+				executeErr = nil
+			}
+		}
+	}
+
 	compensationAttempted := false
 	compensationSucceeded := false
 	if executeErr != nil && plan.Action == domain.ToolActionUpdate && plan.BeforeSnapshot.CurrentVersion != "" {
@@ -402,10 +695,20 @@ func (s *Service) execute(ctx context.Context, adapter aitool.Adapter, plan doma
 			}
 		}
 	}
-	s.setOperationStatus(operationID, domain.ToolOperationVerifying)
-	after, verifyErr := adapter.Verify(ctx, plan)
-	if executeErr == nil {
-		executeErr = verifyErr
+	if executeErr == nil && plan.Action != domain.ToolActionUninstall && after.InstallState == domain.ToolInstallInstalled {
+		if latest, latestErr := adapter.ResolveLatest(ctx, after); latestErr == nil && latest.Version != "" {
+			after.LatestVersion = latest.Version
+			if after.CurrentVersion != "" && compareVersions(after.CurrentVersion, latest.Version) < 0 {
+				after.UpdateState = domain.ToolUpdateAvailable
+			} else if after.CurrentVersion != "" {
+				after.UpdateState = domain.ToolUpdateUpToDate
+			}
+		} else if plan.BeforeSnapshot.LatestVersion != "" {
+			after.LatestVersion = plan.BeforeSnapshot.LatestVersion
+			if after.CurrentVersion != "" && compareVersions(after.CurrentVersion, after.LatestVersion) >= 0 {
+				after.UpdateState = domain.ToolUpdateUpToDate
+			}
+		}
 	}
 	now := s.now().UTC()
 	s.mu.Lock()
@@ -439,6 +742,14 @@ func (s *Service) execute(ctx context.Context, adapter aitool.Adapter, plan doma
 }
 
 func (s *Service) runCommand(ctx context.Context, operationID string, command domain.ToolCommandSpec) (appruntime.CommandResult, error) {
+	cmdLine := strings.TrimSpace(command.Executable + " " + strings.Join(command.Args, " "))
+	if cmdLine != "" {
+		s.publishOperationEvent(operationID, OperationStreamEvent{
+			Type:   OperationStreamOutput,
+			Stream: appruntime.OutputStdout,
+			Data:   "$ " + cmdLine + "\n",
+		})
+	}
 	if runner, ok := s.runner.(appruntime.StreamingRunner); ok {
 		return runner.RunStreaming(ctx, command, func(chunk appruntime.OutputChunk) {
 			s.publishOperationEvent(operationID, OperationStreamEvent{Type: OperationStreamOutput, Stream: chunk.Stream, Data: chunk.Data})
@@ -512,4 +823,33 @@ func newID(prefix string) string {
 	data := make([]byte, 12)
 	_, _ = rand.Read(data)
 	return prefix + "-" + hex.EncodeToString(data)
+}
+
+func isOfficialRegistry(reg string) bool {
+	trimmed := strings.TrimSpace(strings.TrimRight(reg, "/"))
+	official := strings.TrimRight(domain.OfficialNPMRegistry, "/")
+	return strings.EqualFold(trimmed, official)
+}
+
+func verifySnapshotHealth(action domain.ToolAction, snapshot domain.ToolSnapshot) error {
+	if action == domain.ToolActionUninstall {
+		return nil
+	}
+	if snapshot.InstallState != domain.ToolInstallInstalled {
+		return fmt.Errorf("verification failed: tool is not installed after %s", action)
+	}
+	switch snapshot.HealthState {
+	case domain.ToolHealthVersionUnreadable, domain.ToolHealthPathInvalid, domain.ToolHealthDetectionFailed:
+		for _, diag := range snapshot.Diagnostics {
+			if diag.Detail != "" {
+				return fmt.Errorf("verification failed (%s): %s", snapshot.HealthState, diag.Detail)
+			}
+			if diag.Message != "" {
+				return fmt.Errorf("verification failed (%s): %s", snapshot.HealthState, diag.Message)
+			}
+		}
+		return fmt.Errorf("verification failed: tool health is %s", snapshot.HealthState)
+	default:
+		return nil
+	}
 }

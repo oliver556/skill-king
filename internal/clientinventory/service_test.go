@@ -104,6 +104,41 @@ func TestScanDetectsCodexBundledInChatGPTApp(t *testing.T) {
 	}
 }
 
+func TestScanDetectsAntigravityAppsAndCLI(t *testing.T) {
+	home := "/Users/test"
+	service := NewService(Dependencies{
+		HomeDir: home,
+		GOOS:    "darwin",
+		FindExecutable: func(name string) (string, error) {
+			if name == "agy" {
+				return "/usr/local/bin/agy", nil
+			}
+			return "", errors.New("not found")
+		},
+		Stat: func(path string) (os.FileInfo, error) {
+			if path == filepath.Join(home, "Applications", "Antigravity Prism.app") {
+				return fakeFileInfo{name: "Antigravity Prism.app", directory: true}, nil
+			}
+			return nil, os.ErrNotExist
+		},
+	})
+
+	list, err := service.Scan(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	antigravity := findClient(t, list.Clients, domain.HarnessAntigravity)
+	if !antigravity.Installed {
+		t.Fatalf("Antigravity installed = false, want true: %#v", antigravity)
+	}
+	if got := installation(antigravity, domain.ClientInstallationDesktopApp); !got.Installed || got.Path != filepath.Join(home, "Applications", "Antigravity Prism.app") {
+		t.Fatalf("Antigravity App installation = %#v", got)
+	}
+	if got := installation(antigravity, domain.ClientInstallationCLI); !got.Installed || got.Path != "/usr/local/bin/agy" {
+		t.Fatalf("Antigravity CLI installation = %#v", got)
+	}
+}
+
 type fakeFileInfo struct {
 	name      string
 	directory bool

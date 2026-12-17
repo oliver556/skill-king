@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { listTools, scanTools, startToolAction } from "../api";
+import { getToolSettings, listTools, scanTools, startToolAction, updateToolSettings } from "../api";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -32,6 +32,25 @@ describe("Tool API", () => {
       method: "POST",
       headers: { "Content-Type": "application/json", "Idempotency-Key": "request-1" },
       body: JSON.stringify({ version: "stable", channel: "auto" }),
+    });
+  });
+
+  it("supports forceOfficialRegistry and tool settings endpoints", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200, json: vi.fn().mockResolvedValue({ npmRegistryMode: "official" }) });
+    vi.stubGlobal("fetch", fetchMock);
+    await startToolAction("codex", "repair", "request-2", "stable", "auto", true);
+    expect(fetchMock).toHaveBeenCalledWith("/api/tools/codex/actions/repair", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Idempotency-Key": "request-2" },
+      body: JSON.stringify({ version: "stable", channel: "auto", forceOfficialRegistry: true }),
+    });
+    await getToolSettings();
+    expect(fetchMock).toHaveBeenCalledWith("/api/tools/settings");
+    await updateToolSettings({ npmRegistryMode: "custom", customNpmRegistry: "https://registry.npmmirror.com/", fallbackToOfficial: true });
+    expect(fetchMock).toHaveBeenCalledWith("/api/tools/settings", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ npmRegistryMode: "custom", customNpmRegistry: "https://registry.npmmirror.com/", fallbackToOfficial: true }),
     });
   });
 });

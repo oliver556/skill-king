@@ -66,6 +66,13 @@ func NewService(raw Dependencies) *Service {
 			{id: domain.HarnessOpenClaw, name: "OpenClaw", installations: []installationDefinition{
 				{kind: domain.ClientInstallationCLI, binary: "openclaw"},
 			}},
+			{id: domain.HarnessAntigravity, name: "Antigravity", installations: []installationDefinition{
+				{kind: domain.ClientInstallationDesktopApp, apps: []appDefinition{
+					{name: "Antigravity.app"},
+					{name: "Antigravity Prism.app"},
+				}},
+				{kind: domain.ClientInstallationCLI, binary: "agy"},
+			}},
 		},
 	}
 }

@@ -16,6 +16,8 @@ type ToolService interface {
 	List(context.Context) (apptools.ToolList, error)
 	Get(context.Context, domain.ToolID) (domain.ToolSnapshot, error)
 	Scan(context.Context, bool) (apptools.ToolList, error)
+	GetSettings(context.Context) domain.ToolSettingsView
+	UpdateSettings(context.Context, domain.ToolSettings) (domain.ToolSettingsView, error)
 	StartAction(context.Context, domain.ToolID, domain.ToolAction, aitool.ActionRequest, string) (domain.ToolOperation, error)
 	GetOperation(string) (domain.ToolOperation, error)
 	ListOperations() []domain.ToolOperation
@@ -24,6 +26,8 @@ type ToolService interface {
 
 func registerToolRoutes(mux *http.ServeMux, service ToolService) {
 	mux.HandleFunc("GET /api/tools", listToolsHandler(service))
+	mux.HandleFunc("GET /api/tools/settings", getToolSettingsHandler(service))
+	mux.HandleFunc("PUT /api/tools/settings", updateToolSettingsHandler(service))
 	mux.HandleFunc("GET /api/tools/{toolId}", getToolHandler(service))
 	mux.HandleFunc("POST /api/tools/scan", scanToolsHandler(service))
 	for _, action := range []domain.ToolAction{domain.ToolActionInstall, domain.ToolActionUpdate, domain.ToolActionRepair, domain.ToolActionUninstall} {
@@ -32,6 +36,40 @@ func registerToolRoutes(mux *http.ServeMux, service ToolService) {
 	mux.HandleFunc("GET /api/tool-operations", listToolOperationsHandler(service))
 	mux.HandleFunc("GET /api/tool-operations/{operationId}", getToolOperationHandler(service))
 	mux.HandleFunc("GET /api/tool-operations/{operationId}/stream", streamToolOperationHandler(service))
+}
+
+func getToolSettingsHandler(service ToolService) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if service == nil {
+			writeAPIError(w, http.StatusServiceUnavailable, "service_unavailable", "tool service is unavailable", "")
+			return
+		}
+		writeJSON(w, http.StatusOK, service.GetSettings(r.Context()))
+	}
+}
+
+func updateToolSettingsHandler(service ToolService) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if service == nil {
+			writeAPIError(w, http.StatusServiceUnavailable, "service_unavailable", "tool service is unavailable", "")
+			return
+		}
+		request, err := decodeRequiredJSON[domain.ToolSettings](r)
+		if err != nil {
+			writeAPIError(w, http.StatusBadRequest, "invalid_request", "invalid tool settings request", err.Error())
+			return
+		}
+		updated, err := service.UpdateSettings(r.Context(), request)
+		if errors.Is(err, apptools.ErrInvalidSettings) {
+			writeAPIError(w, http.StatusBadRequest, "invalid_request", "invalid tool settings", err.Error())
+			return
+		}
+		if err != nil {
+			writeAPIError(w, http.StatusInternalServerError, "tool_settings_save_failed", "tool settings could not be saved", err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, updated)
+	}
 }
 
 func streamToolOperationHandler(service ToolService) http.HandlerFunc {
@@ -147,14 +185,19 @@ func toolActionHandler(service ToolService, action domain.ToolAction) http.Handl
 			return
 		}
 		request, err := decodeRequiredJSON[struct {
-			Version string                    `json:"version"`
-			Channel domain.ToolInstallChannel `json:"channel"`
+			Version               string                    `json:"version"`
+			Channel               domain.ToolInstallChannel `json:"channel"`
+			ForceOfficialRegistry bool                      `json:"forceOfficialRegistry"`
 		}](r)
 		if err != nil {
 			writeAPIError(w, http.StatusBadRequest, "invalid_request", "invalid action request", err.Error())
 			return
 		}
-		op, err := service.StartAction(r.Context(), id, action, aitool.ActionRequest{Version: request.Version, Channel: request.Channel}, key)
+		op, err := service.StartAction(r.Context(), id, action, aitool.ActionRequest{
+			Version:               request.Version,
+			Channel:               request.Channel,
+			ForceOfficialRegistry: request.ForceOfficialRegistry,
+		}, key)
 		switch {
 		case errors.Is(err, aitool.ErrActionNotSupported):
 			writeAPIError(w, http.StatusBadRequest, "action_not_supported", "tool action is not supported", "")

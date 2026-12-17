@@ -56,6 +56,7 @@ type ToolPlan struct {
 	RequestedVersion  string             `json:"requestedVersion"`
 	ResolvedVersion   string             `json:"resolvedVersion"`
 	Channel           ToolInstallChannel `json:"channel"`
+	Registry          string             `json:"registry,omitempty"`
 	Scope             ToolInstallScope   `json:"scope"`
 	BeforeSnapshot    ToolSnapshot       `json:"beforeSnapshot"`
 	Commands          []ToolCommandSpec  `json:"commands"`

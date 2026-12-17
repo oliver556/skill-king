@@ -44,6 +44,11 @@ CREATE TABLE IF NOT EXISTS tool_idempotency_keys (
   tool_id TEXT NOT NULL,
   action TEXT NOT NULL,
   operation_id TEXT NOT NULL REFERENCES tool_operations(id)
+);
+CREATE TABLE IF NOT EXISTS tool_settings (
+  id TEXT PRIMARY KEY,
+  payload TEXT NOT NULL,
+  updated_at TEXT NOT NULL
 );`)
 	if err != nil {
 		return nil, fmt.Errorf("initialize tool store: %w", err)
@@ -168,4 +173,37 @@ func (s *ToolStore) InterruptActive(ctx context.Context, now time.Time) error {
 		}
 	}
 	return nil
+}
+
+func (s *ToolStore) LoadSettings(ctx context.Context) (domain.ToolSettings, bool, error) {
+	var payload []byte
+	err := s.db.QueryRowContext(ctx, `SELECT payload FROM tool_settings WHERE id='default'`).Scan(&payload)
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.DefaultToolSettings(), false, nil
+	}
+	if err != nil {
+		return domain.ToolSettings{}, false, err
+	}
+	var settings domain.ToolSettings
+	if err := json.Unmarshal(payload, &settings); err != nil {
+		return domain.ToolSettings{}, false, err
+	}
+	normalized, err := settings.Normalized()
+	if err != nil {
+		return domain.DefaultToolSettings(), true, nil
+	}
+	return normalized, true, nil
+}
+
+func (s *ToolStore) SaveSettings(ctx context.Context, settings domain.ToolSettings, now time.Time) error {
+	normalized, err := settings.Normalized()
+	if err != nil {
+		return err
+	}
+	payload, err := json.Marshal(normalized)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.ExecContext(ctx, `INSERT INTO tool_settings(id,payload,updated_at) VALUES('default',?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload, updated_at=excluded.updated_at`, payload, now.UTC().Format(time.RFC3339Nano))
+	return err
 }
