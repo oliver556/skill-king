@@ -342,6 +342,8 @@ EOF
     "/api/rules"
     "/api/tools"
     "/api/logs/application"
+    "/api/doctor"
+    "/api/settings"
   )
   local ep
   for ep in "${endpoints[@]}"; do
@@ -370,6 +372,22 @@ EOF
             record_step "HTTP: GET $ep -> 200" "PASS" "fixture detected"
           else
             record_step "HTTP: GET $ep -> 200" "FAIL" "missing smoke-fixture-cmd"
+            return 1
+          fi
+          ;;
+        "/api/doctor")
+          if json_query "assert data.get('summary', {}).get('overallStatus') in ('healthy', 'warning', 'error') and isinstance(data.get('harnesses'), list)" "$body" >/dev/null 2>&1; then
+            record_step "HTTP: GET $ep -> 200" "PASS" "report valid"
+          else
+            record_step "HTTP: GET $ep -> 200" "FAIL" "invalid doctor report body=$body"
+            return 1
+          fi
+          ;;
+        "/api/settings")
+          if json_query "assert isinstance(data.get('general'), dict) and isinstance(data.get('backup'), dict) and '$sandbox_data_dir' in str(data.get('storage', {}).get('dataDir', ''))" "$body" >/dev/null 2>&1; then
+            record_step "HTTP: GET $ep -> 200" "PASS" "sandbox dataDir verified"
+          else
+            record_step "HTTP: GET $ep -> 200" "FAIL" "unexpected settings body=$body"
             return 1
           fi
           ;;
@@ -445,7 +463,23 @@ EOF
   fi
   record_step "HTTP CRUD: rules POST -> GET -> DELETE" "PASS" "id=$rule_id"
 
-  # 4f. Security regression: malformed JSON to POST /api/hooks/clean -> 400
+  # 4f. Settings update closed loop (PUT -> GET verify persisted in sandbox)
+  code="$(http_call PUT "$base_url/api/settings" auth '{"general":{"locale":"en","theme":"dark"},"backup":{"retentionDays":45,"maxBackups":80}}')"
+  body="$(cat "$SANDBOX_ROOT/resp.body")"
+  if [[ "$code" != "200" ]]; then
+    record_step "HTTP: PUT /api/settings -> GET verify" "FAIL" "PUT got HTTP $code body=$body"
+    return 1
+  fi
+
+  code="$(http_call GET "$base_url/api/settings" auth)"
+  body="$(cat "$SANDBOX_ROOT/resp.body")"
+  if [[ "$code" != "200" ]] || ! json_query "assert data.get('general', {}).get('locale') == 'en' and data.get('general', {}).get('theme') == 'dark' and data.get('backup', {}).get('retentionDays') == 45 and data.get('backup', {}).get('maxBackups') == 80" "$body" >/dev/null 2>&1; then
+    record_step "HTTP: PUT /api/settings -> GET verify" "FAIL" "persisted settings mismatch body=$body"
+    return 1
+  fi
+  record_step "HTTP: PUT /api/settings -> GET verify" "PASS"
+
+  # 4g. Security regression: malformed JSON to POST /api/hooks/clean -> 400
   code="$(http_call POST "$base_url/api/hooks/clean" auth '{"ids":')"
   body="$(cat "$SANDBOX_ROOT/resp.body")"
   if [[ "$code" == "400" ]]; then
