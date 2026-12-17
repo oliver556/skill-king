@@ -15,11 +15,60 @@ public struct OverviewCount: Decodable, Sendable {
     public let needsReview: Int
 }
 
+public struct OverviewServiceStatus: Decodable, Sendable {
+    public let running: Bool
+    public let version: String
+    public let address: String?
+    public let port: Int?
+    public let recentScanAt: String?
+    public let inventoryHealthy: Bool
+    public let degradedModules: [String]?
+
+    public init(
+        running: Bool,
+        version: String,
+        address: String? = nil,
+        port: Int? = nil,
+        recentScanAt: String? = nil,
+        inventoryHealthy: Bool,
+        degradedModules: [String]? = nil
+    ) {
+        self.running = running
+        self.version = version
+        self.address = address
+        self.port = port
+        self.recentScanAt = recentScanAt
+        self.inventoryHealthy = inventoryHealthy
+        self.degradedModules = degradedModules
+    }
+}
+
 public struct OverviewSummary: Decodable, Sendable {
     public let skills: OverviewCount
     public let slashCommands: OverviewCount
     public let mcpServers: OverviewCount
     public let harnessRoots: Int
+    public let plugins: OverviewCount?
+    public let rules: OverviewCount?
+    public let hooks: OverviewCount?
+
+    public init(
+        skills: OverviewCount,
+        slashCommands: OverviewCount,
+        mcpServers: OverviewCount,
+        harnessRoots: Int,
+        plugins: OverviewCount? = nil,
+        rules: OverviewCount? = nil,
+        hooks: OverviewCount? = nil
+    ) {
+        self.skills = skills
+        self.slashCommands = slashCommands
+        self.mcpServers = mcpServers
+        self.harnessRoots = harnessRoots
+        self.plugins = plugins
+        self.rules = rules
+        self.hooks = hooks
+    }
 }
 
 public struct OverviewQueue: Decodable, Identifiable, Sendable {
@@ -42,6 +91,19 @@ public struct OverviewResponse: Decodable, Sendable {
     public let summary: OverviewSummary
     public let queues: [OverviewQueue]
     public let harnesses: [OverviewHarness]
+    public let serviceStatus: OverviewServiceStatus?
+
+    public init(
+        summary: OverviewSummary,
+        queues: [OverviewQueue],
+        harnesses: [OverviewHarness],
+        serviceStatus: OverviewServiceStatus? = nil
+    ) {
+        self.summary = summary
+        self.queues = queues
+        self.harnesses = harnesses
+        self.serviceStatus = serviceStatus
+    }
 }
 
 // MARK: - Clients

@@ -255,7 +255,59 @@ final class SkillKingAPIClientTests: XCTestCase {
         XCTAssertEqual(overview.queues.first?.id, "review_skills")
         XCTAssertEqual(overview.harnesses.count, 2)
         XCTAssertTrue(overview.harnesses[0].detected)
+        XCTAssertNil(overview.summary.plugins)
+        XCTAssertNil(overview.serviceStatus)
         XCTAssertEqual(recorder.all.map(\.path), ["/api/health", "/api/overview"])
+    }
+
+    func testDecodeEnrichedOverviewWithOptionalFields() async throws {
+        MockURLProtocol.register(host: testHost) { request in
+            Self.jsonResponse(
+                for: request,
+                json: """
+                {
+                  "summary": {
+                    "skills": {"total": 12, "inUse": 9, "needsReview": 3},
+                    "slashCommands": {"total": 4, "inUse": 3, "needsReview": 1},
+                    "mcpServers": {"total": 5, "inUse": 4, "needsReview": 1},
+                    "harnessRoots": 3,
+                    "plugins": {"total": 3, "inUse": 2, "needsReview": 1},
+                    "rules": {"total": 6, "inUse": 5, "needsReview": 2},
+                    "hooks": {"total": 4, "inUse": 3, "needsReview": 1}
+                  },
+                  "queues": [
+                    {"kind": "skill", "label": "Skills", "count": 3, "route": "/assets?kind=skills&state=review", "description": "Pending"},
+                    {"kind": "mcp", "label": "MCP", "count": 1, "route": "/assets?kind=mcp", "description": "Issues"},
+                    {"kind": "hook", "label": "Hooks", "count": 1, "route": "/hooks", "description": "Zombie"}
+                  ],
+                  "harnesses": [
+                    {"id": "codex", "label": "Codex", "enabled": true, "detected": true}
+                  ],
+                  "serviceStatus": {
+                    "running": true,
+                    "version": "0.5.0",
+                    "address": "http://127.0.0.1:16888",
+                    "port": 16888,
+                    "recentScanAt": "2026-07-17T14:32:00Z",
+                    "inventoryHealthy": false,
+                    "degradedModules": ["rules"]
+                  }
+                }
+                """
+            )
+        }
+
+        let client = makeClient()
+        let overview = try await client.getOverview()
+        XCTAssertEqual(overview.summary.plugins?.total, 3)
+        XCTAssertEqual(overview.summary.rules?.needsReview, 2)
+        XCTAssertEqual(overview.summary.hooks?.needsReview, 1)
+        XCTAssertEqual(overview.serviceStatus?.running, true)
+        XCTAssertEqual(overview.serviceStatus?.version, "0.5.0")
+        XCTAssertEqual(overview.serviceStatus?.address, "http://127.0.0.1:16888")
+        XCTAssertEqual(overview.serviceStatus?.port, 16888)
+        XCTAssertEqual(overview.serviceStatus?.inventoryHealthy, false)
+        XCTAssertEqual(overview.serviceStatus?.degradedModules, ["rules"])
     }
 
     func testDecodeSkillsEncodingAndPlanWorkflow() async throws {

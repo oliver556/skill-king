@@ -10,9 +10,11 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
+	apprules "github.com/oliver556/skill-king/internal/app/rules"
 	appskills "github.com/oliver556/skill-king/internal/app/skills"
 	"github.com/oliver556/skill-king/internal/applog"
 	"github.com/oliver556/skill-king/internal/domain"
@@ -43,7 +45,20 @@ func ListenAndServe(ctx context.Context, cfg Config) error {
 	if err != nil {
 		return err
 	}
-	handler := newRouterWithAllServicesAndGovernance(cfg.FrontendDist, cfg.SkillService, cfg.ToolService, cfg.ClientService, cfg.ApplicationLogs, cfg.MarketplaceService, cfg.PluginService, cfg.RulesService, cfg.MCPService, cfg.HooksService, cfg.CommandsService)
+	handler := newRouterWithAllServicesAndGovernanceAndAddr(
+		cfg.FrontendDist,
+		cfg.SkillService,
+		cfg.ToolService,
+		cfg.ClientService,
+		cfg.ApplicationLogs,
+		cfg.MarketplaceService,
+		cfg.PluginService,
+		cfg.RulesService,
+		cfg.MCPService,
+		cfg.HooksService,
+		cfg.CommandsService,
+		ln.Addr().String(),
+	)
 	if cfg.AuthToken != "" {
 		handler = requireBearerToken(cfg.AuthToken, handler)
 	}
@@ -119,9 +134,22 @@ func newRouterWithAllServices(frontendDist string, service *appskills.Service, t
 }
 
 func newRouterWithAllServicesAndGovernance(frontendDist string, service *appskills.Service, tools ToolService, clients ClientService, logs *applog.Store, marketplace MarketplaceService, plugins PluginService, rules RulesService, mcp MCPService, hooks HooksService, commands CommandsService) http.Handler {
+	return newRouterWithAllServicesAndGovernanceAndAddr(frontendDist, service, tools, clients, logs, marketplace, plugins, rules, mcp, hooks, commands, "")
+}
+
+func newRouterWithAllServicesAndGovernanceAndAddr(frontendDist string, service *appskills.Service, tools ToolService, clients ClientService, logs *applog.Store, marketplace MarketplaceService, plugins PluginService, rules RulesService, mcp MCPService, hooks HooksService, commands CommandsService, listenAddr string) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", healthHandler)
-	mux.HandleFunc("GET /api/overview", overviewHandler(service, tools))
+	mux.HandleFunc("GET /api/overview", overviewHandler(overviewDeps{
+		skills:     service,
+		tools:      tools,
+		plugins:    plugins,
+		rules:      rules,
+		mcp:        mcp,
+		hooks:      hooks,
+		commands:   commands,
+		listenAddr: listenAddr,
+	}))
 	registerSkillRoutes(mux, service, plugins)
 	registerPluginRoutes(mux, plugins)
 	registerToolRoutes(mux, tools)
@@ -174,74 +202,278 @@ func healthHandler(w http.ResponseWriter, _ *http.Request) {
 	})
 }
 
-func overviewHandler(service *appskills.Service, toolService ToolService) http.HandlerFunc {
+type overviewDeps struct {
+	skills     *appskills.Service
+	tools      ToolService
+	plugins    PluginService
+	rules      RulesService
+	mcp        MCPService
+	hooks      HooksService
+	commands   CommandsService
+	listenAddr string
+}
+
+type overviewAssetSummary struct {
+	Total       int `json:"total"`
+	InUse       int `json:"inUse"`
+	NeedsReview int `json:"needsReview"`
+}
+
+func overviewHandler(deps overviewDeps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		inUse := 0
-		needsReview := 0
-		if service != nil {
-			managed, err := service.List(appskills.ListViewManaged)
-			if err != nil {
-				writeAPIError(
-					w,
-					http.StatusInternalServerError,
-					"scan_failed",
-					"skill inventory could not be loaded",
-					err.Error(),
-				)
-				return
+		ctx := r.Context()
+		degradedModules := []string{}
+		var recentScanAt time.Time
+		recordScanTime := func(ts time.Time) {
+			if !ts.IsZero() && ts.After(recentScanAt) {
+				recentScanAt = ts
 			}
-			review, err := service.List(appskills.ListViewReview)
-			if err != nil {
-				writeAPIError(
-					w,
-					http.StatusInternalServerError,
-					"scan_failed",
-					"skill inventory could not be loaded",
-					err.Error(),
-				)
-				return
+		}
+
+		skillsSummary := overviewAssetSummary{}
+		if deps.skills != nil {
+			managed, managedErr := deps.skills.List(appskills.ListViewManaged)
+			review, reviewErr := deps.skills.List(appskills.ListViewReview)
+			if managedErr != nil || reviewErr != nil {
+				degradedModules = append(degradedModules, "skills")
+			} else {
+				inUse := snapshotSkillCount(managed)
+				needsReview := snapshotSkillCount(review)
+				skillsSummary = overviewAssetSummary{
+					Total:       inUse + needsReview,
+					InUse:       inUse,
+					NeedsReview: needsReview,
+				}
+				recordScanTime(managed.ScannedAt)
+				recordScanTime(review.ScannedAt)
 			}
-			inUse = snapshotSkillCount(managed)
-			needsReview = snapshotSkillCount(review)
 		}
 
 		harnessRoots := 3
+		updatableTools := 0
 		harnesses := []map[string]any{
 			{"id": "codex", "label": "Codex", "enabled": true, "detected": true},
 			{"id": "claude_code", "label": "Claude Code", "enabled": true, "detected": false},
 			{"id": "cursor", "label": "Cursor", "enabled": true, "detected": false},
 		}
-		if toolService != nil {
-			tools, err := toolService.List(r.Context())
+		if deps.tools != nil {
+			toolsList, err := deps.tools.List(ctx)
 			if err != nil {
-				writeAPIError(w, http.StatusInternalServerError, "tool_scan_failed", "tool inventory could not be loaded", err.Error())
-				return
+				degradedModules = append(degradedModules, "tools")
+			} else {
+				harnessRoots = toolsList.Summary.Detected
+				updatableTools = toolsList.Summary.UpdatesAvailable
+				countedUpdates := 0
+				harnesses = make([]map[string]any, 0, len(toolsList.Tools))
+				for _, tool := range toolsList.Tools {
+					harnesses = append(harnesses, map[string]any{
+						"id": string(tool.Definition.ID), "label": tool.Definition.Name, "enabled": true,
+						"detected": tool.InstallState == domain.ToolInstallInstalled,
+					})
+					if tool.UpdateState == domain.ToolUpdateAvailable {
+						countedUpdates++
+					}
+					recordScanTime(tool.DetectedAt)
+				}
+				if updatableTools == 0 && countedUpdates > 0 {
+					updatableTools = countedUpdates
+				}
 			}
-			harnessRoots = tools.Summary.Detected
-			harnesses = make([]map[string]any, 0, len(tools.Tools))
-			for _, tool := range tools.Tools {
-				harnesses = append(harnesses, map[string]any{
-					"id": string(tool.Definition.ID), "label": tool.Definition.Name, "enabled": true,
-					"detected": tool.InstallState == domain.ToolInstallInstalled,
-				})
+		}
+
+		commandsSummary := overviewAssetSummary{}
+		if deps.commands != nil {
+			res, err := deps.commands.List(ctx)
+			if err != nil {
+				degradedModules = append(degradedModules, "slash_commands")
+			} else {
+				total := res.Summary.Total
+				inUse := res.Summary.Synced
+				needsReview := res.Summary.Drifted
+				if total == 0 && len(res.Items) > 0 {
+					total = len(res.Items)
+					for _, item := range res.Items {
+						if item.InSync {
+							inUse++
+						} else {
+							needsReview++
+						}
+					}
+				}
+				commandsSummary = overviewAssetSummary{Total: total, InUse: inUse, NeedsReview: needsReview}
 			}
+		}
+
+		mcpSummary := overviewAssetSummary{}
+		if deps.mcp != nil {
+			res, err := deps.mcp.List(ctx)
+			if err != nil {
+				degradedModules = append(degradedModules, "mcp")
+			} else {
+				total := res.Summary.Total
+				inUse := res.Summary.Healthy
+				needsReview := res.Summary.Issues
+				if total == 0 && len(res.Servers) > 0 {
+					total = len(res.Servers)
+					for _, srv := range res.Servers {
+						if len(srv.Issues) > 0 || (srv.Health != "" && srv.Health != "healthy") {
+							needsReview++
+						} else {
+							inUse++
+						}
+					}
+				}
+				mcpSummary = overviewAssetSummary{Total: total, InUse: inUse, NeedsReview: needsReview}
+			}
+		}
+
+		pluginsSummary := overviewAssetSummary{}
+		if deps.plugins != nil {
+			snap, err := deps.plugins.List(ctx)
+			if err != nil {
+				degradedModules = append(degradedModules, "plugins")
+			} else {
+				recordScanTime(snap.ScannedAt)
+				if len(snap.Plugins) > 0 {
+					pluginsSummary.Total = len(snap.Plugins)
+					for _, plugin := range snap.Plugins {
+						if plugin.EnabledState == domain.PluginEnabled || (plugin.EnabledState == "" && plugin.InstallationState == domain.PluginInstallationInstalled) {
+							pluginsSummary.InUse++
+						}
+						if plugin.UpdateState == domain.PluginUpdateAvailable || (plugin.HealthState != "" && plugin.HealthState != domain.PluginHealthHealthy) {
+							pluginsSummary.NeedsReview++
+						}
+					}
+				} else {
+					pluginsSummary = overviewAssetSummary{
+						Total:       snap.Summary.Installed,
+						InUse:       snap.Summary.Enabled,
+						NeedsReview: snap.Summary.NeedsAttention,
+					}
+				}
+			}
+		}
+
+		hooksSummary := overviewAssetSummary{}
+		if deps.hooks != nil {
+			res, err := deps.hooks.List(ctx)
+			if err != nil {
+				degradedModules = append(degradedModules, "hooks")
+			} else {
+				total := res.Summary.Total
+				inUse := res.Summary.Healthy
+				needsReview := res.Summary.Zombie
+				if total == 0 && len(res.Items) > 0 {
+					total = len(res.Items)
+					for _, item := range res.Items {
+						switch item.Status {
+						case "healthy":
+							inUse++
+						case "zombie":
+							needsReview++
+						}
+					}
+				}
+				hooksSummary = overviewAssetSummary{Total: total, InUse: inUse, NeedsReview: needsReview}
+			}
+		}
+
+		rulesSummary := overviewAssetSummary{}
+		if deps.rules != nil {
+			snap, err := deps.rules.Snapshot(ctx)
+			if err != nil {
+				degradedModules = append(degradedModules, "rules")
+			} else {
+				total := len(snap.Rules)
+				inUse := 0
+				for _, rule := range snap.Rules {
+					if ruleHasActiveTarget(rule) {
+						inUse++
+					}
+				}
+				needsReview := 0
+				for _, target := range snap.Targets {
+					if target.NeedsSync || target.Status == "drift" || target.Status == "unmanaged" {
+						needsReview++
+					}
+				}
+				rulesSummary = overviewAssetSummary{Total: total, InUse: inUse, NeedsReview: needsReview}
+			}
+		}
+
+		if recentScanAt.IsZero() {
+			recentScanAt = time.Now().UTC()
+		}
+		serviceAddress, servicePort := resolveServiceEndpoint(deps.listenAddr, r.Host)
+		serviceStatus := map[string]any{
+			"running":          true,
+			"version":          version.Version,
+			"recentScanAt":     recentScanAt.UTC().Format(time.RFC3339),
+			"inventoryHealthy": len(degradedModules) == 0,
+			"degradedModules":  degradedModules,
+		}
+		if serviceAddress != "" {
+			serviceStatus["address"] = serviceAddress
+		}
+		if servicePort > 0 {
+			serviceStatus["port"] = servicePort
 		}
 
 		writeJSON(w, http.StatusOK, map[string]any{
 			"summary": map[string]any{
-				"skills":        map[string]int{"total": inUse + needsReview, "inUse": inUse, "needsReview": needsReview},
-				"slashCommands": map[string]int{"total": 0, "inUse": 0, "needsReview": 0},
-				"mcpServers":    map[string]int{"total": 0, "inUse": 0, "needsReview": 0},
+				"skills":        skillsSummary,
+				"slashCommands": commandsSummary,
+				"mcpServers":    mcpSummary,
 				"harnessRoots":  harnessRoots,
+				"plugins":       pluginsSummary,
+				"rules":         rulesSummary,
+				"hooks":         hooksSummary,
 			},
 			"queues": []map[string]any{
-				{"kind": "skill", "label": "Skills need review", "count": needsReview, "route": "/assets?kind=skills&state=review", "description": "Skills waiting for review."},
-				{"kind": "slash_command", "label": "Slash commands need review", "count": 0, "route": "/assets?kind=slash-commands&state=review", "description": "Prompt command review starts after Skill."},
-				{"kind": "mcp", "label": "MCP servers need review", "count": 0, "route": "/assets?kind=mcp&state=review", "description": "MCP support starts after Slash command."},
+				{"kind": "skill", "label": "Skills need review", "count": skillsSummary.NeedsReview, "route": "/assets?kind=skills&state=review", "description": "Locally discovered Skills waiting for review and adoption."},
+				{"kind": "slash_command", "label": "Slash commands drifted", "count": commandsSummary.NeedsReview, "route": "/assets?kind=slash-commands", "description": "Slash commands out of sync across AI tools."},
+				{"kind": "mcp", "label": "MCP server issues", "count": mcpSummary.NeedsReview, "route": "/assets?kind=mcp", "description": "MCP servers with broken paths, drift, or configuration issues."},
+				{"kind": "hook", "label": "Hooks need cleanup", "count": hooksSummary.NeedsReview, "route": "/hooks", "description": "Zombie or broken hooks detected in local AI tool configs."},
+				{"kind": "rule", "label": "Rules need sync", "count": rulesSummary.NeedsReview, "route": "/rules", "description": "AI tool rule targets drifted or containing unmanaged blocks."},
+				{"kind": "plugin", "label": "Plugins need attention", "count": pluginsSummary.NeedsReview, "route": "/plugins", "description": "Installed plugins with available updates or health issues."},
+				{"kind": "tool", "label": "AI tools updatable", "count": updatableTools, "route": "/tools", "description": "Local AI tools with newer versions available."},
 			},
-			"harnesses": harnesses,
+			"harnesses":     harnesses,
+			"serviceStatus": serviceStatus,
 		})
 	}
+}
+
+func ruleHasActiveTarget(rule apprules.RuleItem) bool {
+	if rule.Targets == nil {
+		return true
+	}
+	for _, enabled := range rule.Targets {
+		if enabled {
+			return true
+		}
+	}
+	return false
+}
+
+func resolveServiceEndpoint(listenAddr, reqHost string) (string, int) {
+	raw := strings.TrimSpace(listenAddr)
+	if raw == "" {
+		raw = strings.TrimSpace(reqHost)
+	}
+	if raw == "" {
+		return "", 0
+	}
+	port := 0
+	if _, portStr, err := net.SplitHostPort(raw); err == nil {
+		if parsed, convErr := strconv.Atoi(portStr); convErr == nil && parsed > 0 {
+			port = parsed
+		}
+	}
+	if strings.HasPrefix(raw, "http://") || strings.HasPrefix(raw, "https://") {
+		return raw, port
+	}
+	return "http://" + raw, port
 }
 
 func snapshotSkillCount(snapshot appskills.ScanSnapshot) int {

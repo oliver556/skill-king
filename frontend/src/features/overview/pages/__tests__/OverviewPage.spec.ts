@@ -1,5 +1,5 @@
 import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
-import { screen, within } from "@testing-library/vue";
+import { fireEvent, screen, waitFor, within } from "@testing-library/vue";
 import { defineComponent, shallowRef } from "vue";
 import { createMemoryHistory, createRouter } from "vue-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -14,6 +14,9 @@ import OverviewPage from "../OverviewPage.vue";
 
 const mocks = vi.hoisted(() => ({
   getOverview: vi.fn<() => Promise<OverviewResponse>>(),
+  scanSkills: vi.fn<() => Promise<unknown>>(),
+  scanTools: vi.fn<() => Promise<unknown>>(),
+  scanPlugins: vi.fn<() => Promise<unknown>>(),
   pluginsData: undefined as ReturnType<typeof shallowRef<{ plugins: Array<{ id: string; updateState?: string }> } | undefined>> | undefined,
   toolsData: undefined as ReturnType<typeof shallowRef<ToolListResponse | undefined>> | undefined,
   skillsData: undefined as ReturnType<typeof shallowRef<SkillScanModel | undefined>> | undefined,
@@ -28,14 +31,17 @@ vi.mock("../../api", () => ({
 
 vi.mock("@/features/plugins/queries", () => ({
   usePluginsQuery: () => ({ data: mocks.pluginsData! }),
+  useScanPluginsMutation: () => ({ mutateAsync: mocks.scanPlugins, isPending: shallowRef(false) }),
 }));
 
 vi.mock("@/features/tools/queries", () => ({
   useToolsQuery: () => ({ data: mocks.toolsData! }),
+  useScanToolsMutation: () => ({ mutateAsync: mocks.scanTools, isPending: shallowRef(false) }),
 }));
 
 vi.mock("@/features/assets/skills/queries", () => ({
   useSkillsQuery: () => ({ data: mocks.skillsData! }),
+  useScanSkillsMutation: () => ({ mutateAsync: mocks.scanSkills, isPending: shallowRef(false) }),
 }));
 
 vi.mock("@/features/logs/queries", () => ({
@@ -85,15 +91,41 @@ async function renderPage() {
 describe("OverviewPage", () => {
   beforeEach(() => {
     window.localStorage.removeItem(LOCALE_STORAGE_KEY);
+    mocks.scanSkills.mockReset().mockResolvedValue({});
+    mocks.scanTools.mockReset().mockResolvedValue({});
+    mocks.scanPlugins.mockReset().mockResolvedValue({});
     mocks.getOverview.mockReset().mockResolvedValue({
       summary: {
         skills: { total: 8, inUse: 6, needsReview: 2 },
-        slashCommands: { total: 3, inUse: 3, needsReview: 0 },
-        mcpServers: { total: 4, inUse: 4, needsReview: 0 },
-        harnessRoots: 3,
+        slashCommands: { total: 5, inUse: 3, needsReview: 2 },
+        mcpServers: { total: 4, inUse: 3, needsReview: 1 },
+        harnessRoots: 2,
+        plugins: { total: 3, inUse: 2, needsReview: 1 },
+        rules: { total: 6, inUse: 5, needsReview: 2 },
+        hooks: { total: 7, inUse: 6, needsReview: 1 },
       },
-      queues: [],
-      harnesses: [],
+      queues: [
+        { kind: "skill", label: "Skills need review", count: 2, route: "/assets?kind=skills&state=review", description: "Skills" },
+        { kind: "slash_command", label: "Slash commands drifted", count: 2, route: "/assets?kind=slash-commands", description: "Commands" },
+        { kind: "mcp", label: "MCP server issues", count: 1, route: "/assets?kind=mcp", description: "MCP" },
+        { kind: "hook", label: "Hooks need cleanup", count: 1, route: "/hooks", description: "Hooks" },
+        { kind: "rule", label: "Rules need sync", count: 2, route: "/rules", description: "Rules" },
+        { kind: "plugin", label: "Plugins need attention", count: 1, route: "/plugins", description: "Plugins" },
+        { kind: "tool", label: "AI tools updatable", count: 1, route: "/tools", description: "Tools" },
+      ],
+      harnesses: [
+        { id: "codex", label: "Codex CLI", enabled: true, detected: true },
+        { id: "claude_code", label: "Claude Code", enabled: true, detected: true },
+      ],
+      serviceStatus: {
+        running: true,
+        version: "0.5.0",
+        address: "http://127.0.0.1:16888",
+        port: 16888,
+        recentScanAt: "2026-07-17T14:32:00Z",
+        inventoryHealthy: true,
+        degradedModules: [],
+      },
     });
     mocks.pluginsData = shallowRef({
       plugins: [
@@ -185,27 +217,54 @@ describe("OverviewPage", () => {
     });
   });
 
-  it("renders metric cards, pending items, recent operations, and local AI tools", async () => {
+  it("renders real aggregated metrics, all pending queues, quick actions, local service status, recent ops, and tools", async () => {
     await renderPage();
 
     expect(await screen.findByRole("link", { name: "Review pending (2)" })).toBeInTheDocument();
 
-    // 4 Metric cards
+    // Real aggregated metric cards
     const summaryRegion = screen.getByRole("region", { name: "Catalog summary" });
     expect(within(summaryRegion).getByText("In use · 8 total")).toBeInTheDocument();
     expect(within(summaryRegion).getByText("2 pending")).toBeInTheDocument();
-    expect(within(summaryRegion).getByText("Installed · 1 updatable")).toBeInTheDocument();
+    expect(within(summaryRegion).getByText("Active · 3 total · 1 attention")).toBeInTheDocument();
+    expect(within(summaryRegion).getByText("Healthy · 4 total")).toBeInTheDocument();
+    expect(within(summaryRegion).getByText("1 issues")).toBeInTheDocument();
+    expect(within(summaryRegion).getByText("Synced · 5 total")).toBeInTheDocument();
+    expect(within(summaryRegion).getByText("2 drifted")).toBeInTheDocument();
+    expect(within(summaryRegion).getByText("Active · 6 total")).toBeInTheDocument();
+    expect(within(summaryRegion).getByText("2 targets to sync")).toBeInTheDocument();
+    expect(within(summaryRegion).getByText("Healthy · 7 total")).toBeInTheDocument();
+    expect(within(summaryRegion).getByText("1 anomalies")).toBeInTheDocument();
     expect(within(summaryRegion).getByText("Detected · 3 total")).toBeInTheDocument();
-    // Total operations = 2 skillOps + 1 toolOp + 1 pluginOp = 4
     expect(within(summaryRegion).getByText("4")).toBeInTheDocument();
 
-    // Pending items
-    expect(screen.getByText("3 to review")).toBeInTheDocument();
+    // Pending items from all aggregated queues
+    expect(screen.getByText("7 to review")).toBeInTheDocument();
     expect(screen.getByText("Pending Skills")).toBeInTheDocument();
-    expect(screen.getByText("2 locally discovered Skills waiting to be adopted")).toBeInTheDocument();
+    expect(screen.getByText("MCP server issues")).toBeInTheDocument();
+    expect(screen.getByText("Slash Commands drifted")).toBeInTheDocument();
+    expect(screen.getByText("Hooks need cleanup")).toBeInTheDocument();
+    expect(screen.getByText("Rules targets need sync")).toBeInTheDocument();
     expect(screen.getByText("AI tools updatable")).toBeInTheDocument();
-    expect(screen.getByText("1 local AI tools have newer versions available")).toBeInTheDocument();
-    expect(screen.getByText("Plugins updatable")).toBeInTheDocument();
+    expect(screen.getByText("Plugins need attention")).toBeInTheDocument();
+
+    // Quick Actions section with real routes
+    const quickRegion = screen.getByRole("region", { name: "Quick actions" });
+    expect(within(quickRegion).getByRole("button", { name: /Scan local/ })).toBeInTheDocument();
+    expect(within(quickRegion).getByRole("link", { name: /Manage AI tools/ })).toHaveAttribute("href", "/tools");
+    expect(within(quickRegion).getByRole("link", { name: /Explore Marketplace/ })).toHaveAttribute("href", "/marketplace?kind=skills");
+    expect(within(quickRegion).getByRole("link", { name: /View MCP/ })).toHaveAttribute("href", "/assets?kind=mcp");
+    expect(within(quickRegion).getByRole("link", { name: /Slash Commands/ })).toHaveAttribute("href", "/assets?kind=slash-commands");
+    expect(within(quickRegion).getByRole("link", { name: /View Rules/ })).toHaveAttribute("href", "/rules");
+    expect(within(quickRegion).getByRole("link", { name: /View Hooks/ })).toHaveAttribute("href", "/hooks");
+
+    // Local Service Status card (no forbidden CPU/GPU/VRAM/Latency items)
+    const serviceRegion = screen.getByRole("region", { name: "Local service status" });
+    expect(within(serviceRegion).getAllByText("Running").length).toBeGreaterThanOrEqual(1);
+    expect(within(serviceRegion).getByText("0.5.0")).toBeInTheDocument();
+    expect(within(serviceRegion).getByText("http://127.0.0.1:16888")).toBeInTheDocument();
+    expect(within(serviceRegion).getByText("Healthy")).toBeInTheDocument();
+    expect(serviceRegion.textContent).not.toMatch(/CPU|GPU|VRAM|Latency|Ping/i);
 
     // Recent operations (ordered newest-first, including plugin operations)
     const recentHeading = screen.getByRole("heading", { name: "Recent operations" });
@@ -230,6 +289,52 @@ describe("OverviewPage", () => {
     expect(screen.getByText("Not installed")).toBeInTheDocument();
   });
 
+  it("triggers local scans and refreshes overview when Scan local is clicked", async () => {
+    await renderPage();
+    await screen.findByRole("region", { name: "Quick actions" });
+
+    const quickRegion = screen.getByRole("region", { name: "Quick actions" });
+    const scanButton = within(quickRegion).getByRole("button", { name: /Scan local/ });
+    await fireEvent.click(scanButton);
+
+    await waitFor(() => {
+      expect(mocks.scanSkills).toHaveBeenCalledTimes(1);
+      expect(mocks.scanTools).toHaveBeenCalledTimes(1);
+      expect(mocks.scanPlugins).toHaveBeenCalledTimes(1);
+      expect(mocks.getOverview.mock.calls.length).toBeGreaterThanOrEqual(2);
+    });
+  });
+
+  it("shows degraded inventory state when a backend module fails gracefully", async () => {
+    mocks.getOverview.mockResolvedValueOnce({
+      summary: {
+        skills: { total: 2, inUse: 2, needsReview: 0 },
+        slashCommands: { total: 1, inUse: 1, needsReview: 0 },
+        mcpServers: { total: 0, inUse: 0, needsReview: 0 },
+        harnessRoots: 1,
+        plugins: { total: 1, inUse: 1, needsReview: 0 },
+        rules: { total: 2, inUse: 2, needsReview: 0 },
+        hooks: { total: 1, inUse: 1, needsReview: 0 },
+      },
+      queues: [],
+      harnesses: [],
+      serviceStatus: {
+        running: true,
+        version: "0.5.0",
+        address: "http://127.0.0.1:16888",
+        port: 16888,
+        recentScanAt: "2026-07-17T14:32:00Z",
+        inventoryHealthy: false,
+        degradedModules: ["mcp", "rules"],
+      },
+    });
+
+    await renderPage();
+
+    const serviceRegion = await screen.findByRole("region", { name: "Local service status" });
+    expect(await within(serviceRegion).findByText("Degraded (mcp, rules)")).toBeInTheDocument();
+  });
+
   it("renders all-clear and empty states when no pending items or operations exist", async () => {
     mocks.getOverview.mockResolvedValueOnce({
       summary: {
@@ -237,9 +342,18 @@ describe("OverviewPage", () => {
         slashCommands: { total: 0, inUse: 0, needsReview: 0 },
         mcpServers: { total: 0, inUse: 0, needsReview: 0 },
         harnessRoots: 0,
+        plugins: { total: 0, inUse: 0, needsReview: 0 },
+        rules: { total: 0, inUse: 0, needsReview: 0 },
+        hooks: { total: 0, inUse: 0, needsReview: 0 },
       },
       queues: [],
       harnesses: [],
+      serviceStatus: {
+        running: true,
+        version: "0.5.0",
+        inventoryHealthy: true,
+        degradedModules: [],
+      },
     });
     mocks.pluginsData!.value = { plugins: [] };
     mocks.toolsData!.value = { tools: [], summary: { detected: 0, updatesAvailable: 0, notInstalled: 0 } };
@@ -252,6 +366,7 @@ describe("OverviewPage", () => {
     expect(await screen.findByText("All clear")).toBeInTheDocument();
     expect(screen.getByText("No pending local differences. All capabilities are in sync.")).toBeInTheDocument();
     expect(screen.getByText("No operation records yet")).toBeInTheDocument();
+    expect(screen.getByText("No AI tools detected")).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /Review pending/ })).not.toBeInTheDocument();
   });
 
@@ -294,9 +409,11 @@ describe("OverviewPage", () => {
     window.localStorage.setItem(LOCALE_STORAGE_KEY, "zh-CN");
     await renderPage();
 
-    expect(await screen.findByRole("heading", { level: 1, name: "总览" })).toBeInTheDocument();
-    expect(screen.getByText("待处理事项")).toBeInTheDocument();
-    expect(screen.getByText("最近操作日志")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "首页" })).toBeInTheDocument();
+    expect(screen.getByText("待处理中心")).toBeInTheDocument();
+    expect(screen.getByText("快捷操作")).toBeInTheDocument();
+    expect(screen.getByText("最近操作")).toBeInTheDocument();
     expect(screen.getByText("本机 AI 工具")).toBeInTheDocument();
+    expect(screen.getByText("本地服务状态")).toBeInTheDocument();
   });
 });

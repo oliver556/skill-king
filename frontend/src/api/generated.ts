@@ -785,9 +785,23 @@ export interface components {
                 slashCommands: components["schemas"]["AssetSummary"];
                 mcpServers: components["schemas"]["AssetSummary"];
                 harnessRoots: number;
+                plugins?: components["schemas"]["AssetSummary"];
+                rules?: components["schemas"]["AssetSummary"];
+                hooks?: components["schemas"]["AssetSummary"];
             };
             queues: components["schemas"]["QueueSummary"][];
             harnesses: components["schemas"]["HarnessStatus"][];
+            serviceStatus?: components["schemas"]["OverviewServiceStatus"];
+        };
+        OverviewServiceStatus: {
+            running: boolean;
+            version: string;
+            address?: string;
+            port?: number;
+            /** Format: date-time */
+            recentScanAt?: string;
+            inventoryHealthy: boolean;
+            degradedModules?: string[];
         };
         AssetSummary: {
             total: number;
@@ -796,7 +810,7 @@ export interface components {
         };
         QueueSummary: {
             /** @enum {string} */
-            kind: "skill" | "slash_command" | "mcp";
+            kind: "skill" | "slash_command" | "mcp" | "hook" | "rule" | "plugin" | "tool";
             label: string;
             count: number;
             route: string;

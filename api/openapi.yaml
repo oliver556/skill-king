@@ -1280,6 +1280,12 @@ components:
               $ref: "#/components/schemas/AssetSummary"
             harnessRoots:
               type: integer
+            plugins:
+              $ref: "#/components/schemas/AssetSummary"
+            rules:
+              $ref: "#/components/schemas/AssetSummary"
+            hooks:
+              $ref: "#/components/schemas/AssetSummary"
         queues:
           type: array
           items:
@@ -1288,6 +1294,29 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/HarnessStatus"
+        serviceStatus:
+          $ref: "#/components/schemas/OverviewServiceStatus"
+    OverviewServiceStatus:
+      type: object
+      required: [running, version, inventoryHealthy]
+      properties:
+        running:
+          type: boolean
+        version:
+          type: string
+        address:
+          type: string
+        port:
+          type: integer
+        recentScanAt:
+          type: string
+          format: date-time
+        inventoryHealthy:
+          type: boolean
+        degradedModules:
+          type: array
+          items:
+            type: string
     AssetSummary:
       type: object
       required: [total, inUse, needsReview]
@@ -1304,7 +1333,7 @@ components:
       properties:
         kind:
           type: string
-          enum: [skill, slash_command, mcp]
+          enum: [skill, slash_command, mcp, hook, rule, plugin, tool]
         label:
           type: string
         count:
