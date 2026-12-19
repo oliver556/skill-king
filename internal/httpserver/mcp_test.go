@@ -31,6 +31,14 @@ type fakeMCPService struct {
 	planErr    error
 	applyResp  appmcp.ApplyResult
 	applyErr   error
+	probeResp  appmcp.MCPProbeResult
+	probeErr   error
+	secList    appmcp.MCPSecretListResponse
+	secListErr error
+	secPut     appmcp.MCPSecretMeta
+	secPutErr  error
+	secDel     appmcp.DeleteMCPSecretResponse
+	secDelErr  error
 	upsertResp appmcp.MCPListResponse
 	upsertErr  error
 	fixResp    appmcp.MCPListResponse
@@ -123,6 +131,22 @@ func (f *fakeMCPService) ApplyPlan(context.Context, string) (appmcp.ApplyResult,
 	return f.applyResp, f.applyErr
 }
 
+func (f *fakeMCPService) ProbeServer(context.Context, string, appmcp.MCPProbeRequest) (appmcp.MCPProbeResult, error) {
+	return f.probeResp, f.probeErr
+}
+
+func (f *fakeMCPService) ListSecrets(context.Context) (appmcp.MCPSecretListResponse, error) {
+	return f.secList, f.secListErr
+}
+
+func (f *fakeMCPService) PutSecret(context.Context, string, appmcp.PutMCPSecretRequest) (appmcp.MCPSecretMeta, error) {
+	return f.secPut, f.secPutErr
+}
+
+func (f *fakeMCPService) DeleteSecret(context.Context, string) (appmcp.DeleteMCPSecretResponse, error) {
+	return f.secDel, f.secDelErr
+}
+
 func (f *fakeMCPService) UpsertServer(_ context.Context, req appmcp.UpsertServerRequest) (appmcp.MCPListResponse, error) {
 	f.upsertCalls++
 	f.lastUpsert = req
@@ -180,6 +204,10 @@ func TestMCPRoutesServiceUnavailable(t *testing.T) {
 		{name: "sync-plan", method: http.MethodPost, target: "/api/mcp/servers/demo/plans/sync", body: `{"direction":"push_canonical"}`},
 		{name: "fix-plan", method: http.MethodPost, target: "/api/mcp/servers/demo/plans/fix", body: `{}`},
 		{name: "delete-plan", method: http.MethodPost, target: "/api/mcp/servers/demo/plans/delete", body: `{}`},
+		{name: "probe", method: http.MethodPost, target: "/api/mcp/servers/demo/probe", body: `{}`},
+		{name: "secrets-list", method: http.MethodGet, target: "/api/mcp/secrets"},
+		{name: "secrets-put", method: http.MethodPut, target: "/api/mcp/secrets/MY_KEY", body: `{"value":"abc"}`},
+		{name: "secrets-delete", method: http.MethodDelete, target: "/api/mcp/secrets/MY_KEY"},
 		{name: "fix", method: http.MethodPost, target: "/api/mcp/servers/demo/fix", body: `{"harness":"codex"}`},
 		{name: "delete", method: http.MethodDelete, target: "/api/mcp/servers/demo"},
 	}
@@ -499,4 +527,55 @@ type applyExecutorFunc func(context.Context, string) (appskills.PlanApplyResult,
 
 func (f applyExecutorFunc) Apply(ctx context.Context, planID string) (appskills.PlanApplyResult, error) {
 	return f(ctx, planID)
+}
+
+func TestMCPPhase2ProbeAndSecretsHTTPStatusMapping(t *testing.T) {
+	svc := &fakeMCPService{
+		probeResp: appmcp.MCPProbeResult{ServerID: "rea", OK: true, Reachable: true, Status: appmcp.ProbeStatusOK, ToolCount: 2, Tools: []appmcp.MCPToolSummary{{Name: "t1"}}},
+		secList:   appmcp.MCPSecretListResponse{VaultPath: "/tmp/mcp_secrets.json", PermissionsOK: true, Secrets: []appmcp.MCPSecretMeta{{Name: "API_KEY", ReferencedBy: []string{"rea"}}}},
+		secPut:    appmcp.MCPSecretMeta{Name: "API_KEY", ReferencedBy: []string{}},
+		secDel:    appmcp.DeleteMCPSecretResponse{Deleted: true, Name: "API_KEY"},
+	}
+	router := newMCPRouter(svc)
+
+	// POST /api/mcp/servers/rea/probe -> 200
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/mcp/servers/rea/probe", strings.NewReader(`{"timeoutMs":3000}`)))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"ok":true`) {
+		t.Fatalf("probe status=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	// GET /api/mcp/secrets -> 200
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/mcp/secrets", nil))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"API_KEY"`) {
+		t.Fatalf("list secrets status=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	// PUT /api/mcp/secrets/API_KEY -> 200
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/api/mcp/secrets/API_KEY", strings.NewReader(`{"value":"secret_val","description":"desc"}`)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("put secret status=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	// DELETE /api/mcp/secrets/API_KEY when in use -> 409 secret_in_use
+	svc.secDelErr = &appmcp.SecretInUseError{Name: "API_KEY", ReferencedBy: []string{"rea"}}
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodDelete, "/api/mcp/secrets/API_KEY", nil))
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("delete in-use secret status=%d want 409 body=%s", rec.Code, rec.Body.String())
+	}
+	code, _ := decodeErrorCode(t, rec.Body.Bytes())
+	if code != "secret_in_use" {
+		t.Fatalf("error code=%q want secret_in_use", code)
+	}
+
+	// DELETE /api/mcp/secrets/MISSING -> 404
+	svc.secDelErr = appmcp.ErrSecretNotFound
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodDelete, "/api/mcp/secrets/MISSING", nil))
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("delete missing secret status=%d want 404 body=%s", rec.Code, rec.Body.String())
+	}
 }

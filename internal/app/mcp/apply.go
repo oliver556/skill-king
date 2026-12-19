@@ -81,6 +81,7 @@ func (s *Service) ApplyPlan(ctx context.Context, planID string) (ApplyResult, er
 			_ = s.planStore.Update(plan, domain.PlanStatusDraft)
 			currentPlanStatus = domain.PlanStatusFailed
 		}
+		vaultForScrub, _, _ := LoadSecretVault(s.secretVaultPath())
 		completedAt := s.now().UTC()
 		operation.Status = domain.OperationStatusFailed
 		operation.CompletedAt = &completedAt
@@ -88,7 +89,7 @@ func (s *Service) ApplyPlan(ctx context.Context, planID string) (ApplyResult, er
 			Error: domain.OperationError{
 				Code:    mcpApplyFailureCode(cause),
 				Message: "MCP Plan execution failed",
-				Detail:  cause.Error(),
+				Detail:  scrubSecretValues(cause.Error(), vaultForScrub),
 			},
 		}
 		if s.auditStore != nil {
@@ -314,8 +315,12 @@ func (s *Service) materializeWritesLocked(plan domain.Plan) (materializedMCPWrit
 			UpdatedAt:     now,
 		}, now)
 		res.nextRegistry = &nextReg
+		projDef, err := s.resolveForProjectionLocked(sourceDef)
+		if err != nil {
+			return res, err
+		}
 		for _, h := range ctx.AffectedHarnesses {
-			m := renderHarnessMutation(s.homeDir, h, serverID, &sourceDef)
+			m := renderHarnessMutation(s.homeDir, h, serverID, &projDef)
 			if m.Conflict != nil {
 				return res, fmt.Errorf("%w: %s", ErrPlanCannotApply, m.Conflict.Message)
 			}
@@ -356,10 +361,14 @@ func (s *Service) materializeWritesLocked(plan domain.Plan) (materializedMCPWrit
 			UpdatedAt:   now,
 		}, now)
 		res.nextRegistry = &nextReg
+		projDef, err := s.resolveForProjectionLocked(staged.Def)
+		if err != nil {
+			return res, err
+		}
 		for _, h := range ctx.AffectedHarnesses {
 			var defPtr *ServerDefinition
 			if staged.Targets[h] {
-				defCopy := staged.Def
+				defCopy := projDef
 				defPtr = &defCopy
 				res.expectPresent[h] = true
 			} else {
@@ -385,7 +394,10 @@ func (s *Service) materializeWritesLocked(plan domain.Plan) (materializedMCPWrit
 		}
 		upsertCanonicalInRegistry(&nextReg, nextCanonical, now)
 		res.nextRegistry = &nextReg
-		def := canonical.Definition()
+		def, err := s.resolveForProjectionLocked(canonical.Definition())
+		if err != nil {
+			return res, err
+		}
 		for _, h := range ctx.AffectedHarnesses {
 			m := renderHarnessMutation(s.homeDir, h, serverID, &def)
 			if m.Conflict != nil {
@@ -421,7 +433,10 @@ func (s *Service) materializeWritesLocked(plan domain.Plan) (materializedMCPWrit
 			return res, fmt.Errorf("%w: %s", ErrNotManaged, serverID)
 		}
 		if ctx.Direction == "push_canonical" {
-			def := canonical.Definition()
+			def, err := s.resolveForProjectionLocked(canonical.Definition())
+			if err != nil {
+				return res, err
+			}
 			for _, h := range ctx.AffectedHarnesses {
 				m := renderHarnessMutation(s.homeDir, h, serverID, &def)
 				if m.Conflict != nil {
@@ -453,8 +468,12 @@ func (s *Service) materializeWritesLocked(plan domain.Plan) (materializedMCPWrit
 			nextCanonical.ContentHash = ComputeCanonicalFingerprint(newDef)
 			upsertCanonicalInRegistry(&nextReg, nextCanonical, now)
 			res.nextRegistry = &nextReg
+			projDef, err := s.resolveForProjectionLocked(newDef)
+			if err != nil {
+				return res, err
+			}
 			for _, h := range ctx.AffectedHarnesses {
-				m := renderHarnessMutation(s.homeDir, h, serverID, &newDef)
+				m := renderHarnessMutation(s.homeDir, h, serverID, &projDef)
 				if m.Conflict != nil {
 					return res, fmt.Errorf("%w: %s", ErrPlanCannotApply, m.Conflict.Message)
 				}
@@ -525,6 +544,21 @@ func (s *Service) materializeWritesLocked(plan domain.Plan) (materializedMCPWrit
 	}
 
 	return res, nil
+}
+
+func (s *Service) resolveForProjectionLocked(def ServerDefinition) (ServerDefinition, error) {
+	if len(ExtractSecretRefs(def)) == 0 {
+		return def, nil
+	}
+	vault, _, err := LoadSecretVault(s.secretVaultPath())
+	if err != nil {
+		return ServerDefinition{}, fmt.Errorf("%w: %v", ErrPlanCannotApply, err)
+	}
+	resolved, missing := ResolveServerDefinitionSecrets(def, vault)
+	if len(missing) > 0 {
+		return ServerDefinition{}, fmt.Errorf("%w: missing referenced secret(s): %s", ErrPlanCannotApply, strings.Join(missing, ", "))
+	}
+	return resolved, nil
 }
 
 func (s *Service) verifyWrittenFilesLocked(wp materializedMCPWrites, serverID string) error {

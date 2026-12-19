@@ -4,6 +4,7 @@ package mcp
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -27,6 +28,7 @@ type ServiceOptions struct {
 	LookPath        func(string) (string, error)
 	Now             func() time.Time
 	PluginOwnership func(serverName string) string
+	ProbeHTTPClient *http.Client
 }
 
 type Service struct {
@@ -40,6 +42,10 @@ type Service struct {
 	look            func(string) (string, error)
 	now             func() time.Time
 	pluginOwnership func(string) string
+	probeHTTPClient *http.Client
+	probeLocksMu    sync.Mutex
+	probeLocks      map[string]*sync.Mutex
+	lastProbes      map[string]MCPProbeResult
 }
 
 func NewService(homeDir, dataDir string) *Service {
@@ -90,6 +96,9 @@ func NewServiceWithOptions(opts ServiceOptions) *Service {
 		look:            look,
 		now:             nowFn,
 		pluginOwnership: opts.PluginOwnership,
+		probeHTTPClient: opts.ProbeHTTPClient,
+		probeLocks:      map[string]*sync.Mutex{},
+		lastProbes:      map[string]MCPProbeResult{},
 	}
 }
 
@@ -118,6 +127,8 @@ func (a *aggregatedServer) activeHarnesses() []string {
 type collectedState struct {
 	registry     RegistryFile
 	registryHash string
+	vault        SecretVaultFile
+	vaultOK      bool
 	byName       map[string]*aggregatedServer
 	order        []string
 }
@@ -127,6 +138,7 @@ func (s *Service) collectStateLocked() (collectedState, error) {
 	if err != nil {
 		return collectedState{}, err
 	}
+	vault, vaultOK, _ := LoadSecretVault(s.secretVaultPath())
 	entries, _ := scanAllHarnesses(s.homeDir)
 
 	byName := map[string]*aggregatedServer{}
@@ -174,6 +186,8 @@ func (s *Service) collectStateLocked() (collectedState, error) {
 	return collectedState{
 		registry:     reg,
 		registryHash: regHash,
+		vault:        vault,
+		vaultOK:      vaultOK,
 		byName:       byName,
 		order:        order,
 	}, nil
@@ -217,7 +231,7 @@ func (s *Service) listLocked() (MCPListResponse, error) {
 
 	for _, name := range state.order {
 		agg := state.byName[name]
-		item := s.buildServerItemLocked(agg)
+		item := s.buildServerItemLocked(agg, state.vault, state.vaultOK)
 		summary.Total++
 		switch item.Health {
 		case HealthHealthy:
@@ -244,7 +258,7 @@ func (s *Service) listLocked() (MCPListResponse, error) {
 	}, nil
 }
 
-func (s *Service) buildServerItemLocked(agg *aggregatedServer) MCPServerItem {
+func (s *Service) buildServerItemLocked(agg *aggregatedServer, vault SecretVaultFile, vaultOK bool) MCPServerItem {
 	// Determine primary definition for top-level display (canonical if managed, otherwise first active harness).
 	var primaryDef ServerDefinition
 	var primaryRawForSource rawEntry
@@ -322,8 +336,15 @@ func (s *Service) buildServerItemLocked(agg *aggregatedServer) MCPServerItem {
 	}
 
 	canonicalFP := ""
+	resolvedCanonicalFP := ""
 	if agg.canonical != nil {
-		canonicalFP = ComputeCanonicalFingerprint(agg.canonical.Definition())
+		cDef := agg.canonical.Definition()
+		canonicalFP = ComputeCanonicalFingerprint(cDef)
+		if vaultOK && len(ExtractSecretRefs(cDef)) > 0 {
+			if resolvedDef, missing := ResolveServerDefinitionSecrets(cDef, vault); len(missing) == 0 {
+				resolvedCanonicalFP = ComputeCanonicalFingerprint(resolvedDef)
+			}
+		}
 	}
 
 	configPaths := map[string]string{}
@@ -391,7 +412,7 @@ func (s *Service) buildServerItemLocked(agg *aggregatedServer) MCPServerItem {
 		case !isActive:
 			bState = BindingDisabled
 		case agg.canonical != nil:
-			if vFP == canonicalFP {
+			if vFP == canonicalFP || (resolvedCanonicalFP != "" && vFP == resolvedCanonicalFP) {
 				bState = BindingSynced
 			} else {
 				bState = BindingDrifted
@@ -496,6 +517,7 @@ func (s *Service) buildServerItemLocked(agg *aggregatedServer) MCPServerItem {
 		ConfigPaths:      configPaths,
 		MaskedEnv:        maskedEnv,
 		MaskedHeaders:    maskedHeaders,
+		SecretRefs:       ExtractSecretRefs(primaryDef),
 		RedactionSummary: redactionSummary,
 		Bindings:         bindings,
 		HarnessStates:    harnessStates,
@@ -503,6 +525,10 @@ func (s *Service) buildServerItemLocked(agg *aggregatedServer) MCPServerItem {
 		Health:           health,
 		HealthNote:       healthNote,
 		Issues:           issues,
+	}
+	if lp, ok := s.lastProbes[agg.name]; ok {
+		lpCopy := lp
+		item.LastProbe = &lpCopy
 	}
 	if agg.canonical != nil {
 		item.OriginHarness = agg.canonical.OriginHarness

@@ -55,9 +55,10 @@ const (
 )
 
 const (
-	HealthHealthy    = "healthy"
-	HealthBrokenPath = "broken_path"
-	HealthDrift      = "drift"
+	HealthHealthy     = "healthy"
+	HealthBrokenPath  = "broken_path"
+	HealthDrift       = "drift"
+	HealthProbeFailed = "probe_failed"
 )
 
 var (
@@ -127,13 +128,15 @@ type MCPServerItem struct {
 	ConfigPaths      map[string]string             `json:"configPaths,omitempty"`
 	MaskedEnv        map[string]string             `json:"maskedEnv,omitempty"`
 	MaskedHeaders    map[string]string             `json:"maskedHeaders,omitempty"`
+	SecretRefs       []string                      `json:"secretRefs,omitempty"`
 	RedactionSummary *MCPRedactionSummary          `json:"redactionSummary,omitempty"`
 	Bindings         map[string]bool               `json:"bindings"`
 	HarnessStates    map[string]string             `json:"harnessStates"`
 	Variants         map[string]MCPVariantSnapshot `json:"variants,omitempty"`
-	Health           string                        `json:"health"` // "healthy" | "broken_path" | "drift"
+	Health           string                        `json:"health"` // "healthy" | "broken_path" | "drift" | "probe_failed"
 	HealthNote       string                        `json:"healthNote"`
 	Issues           []MCPIssue                    `json:"issues"`
+	LastProbe        *MCPProbeResult               `json:"lastProbe,omitempty"`
 }
 
 type MCPSummary struct {

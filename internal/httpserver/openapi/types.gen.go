@@ -288,9 +288,10 @@ func (e MCPHarnessKind) Valid() bool {
 
 // Defines values for MCPHealthStatus.
 const (
-	MCPHealthStatusBrokenPath MCPHealthStatus = "broken_path"
-	MCPHealthStatusDrift      MCPHealthStatus = "drift"
-	MCPHealthStatusHealthy    MCPHealthStatus = "healthy"
+	MCPHealthStatusBrokenPath  MCPHealthStatus = "broken_path"
+	MCPHealthStatusDrift       MCPHealthStatus = "drift"
+	MCPHealthStatusHealthy     MCPHealthStatus = "healthy"
+	MCPHealthStatusProbeFailed MCPHealthStatus = "probe_failed"
 )
 
 // Valid indicates whether the value is a known member of the MCPHealthStatus enum.
@@ -301,6 +302,8 @@ func (e MCPHealthStatus) Valid() bool {
 	case MCPHealthStatusDrift:
 		return true
 	case MCPHealthStatusHealthy:
+		return true
+	case MCPHealthStatusProbeFailed:
 		return true
 	default:
 		return false
@@ -352,6 +355,39 @@ func (e MCPOwnershipClass) Valid() bool {
 	case MCPOwnershipPluginComponent:
 		return true
 	case MCPOwnershipPortable:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MCPProbeStatus.
+const (
+	MCPProbeStatusAuthError     MCPProbeStatus = "auth_error"
+	MCPProbeStatusConfigError   MCPProbeStatus = "config_error"
+	MCPProbeStatusOK            MCPProbeStatus = "ok"
+	MCPProbeStatusProtocolError MCPProbeStatus = "protocol_error"
+	MCPProbeStatusSpawnError    MCPProbeStatus = "spawn_error"
+	MCPProbeStatusTimeout       MCPProbeStatus = "timeout"
+	MCPProbeStatusUnsupported   MCPProbeStatus = "unsupported"
+)
+
+// Valid indicates whether the value is a known member of the MCPProbeStatus enum.
+func (e MCPProbeStatus) Valid() bool {
+	switch e {
+	case MCPProbeStatusAuthError:
+		return true
+	case MCPProbeStatusConfigError:
+		return true
+	case MCPProbeStatusOK:
+		return true
+	case MCPProbeStatusProtocolError:
+		return true
+	case MCPProbeStatusSpawnError:
+		return true
+	case MCPProbeStatusTimeout:
+		return true
+	case MCPProbeStatusUnsupported:
 		return true
 	default:
 		return false
@@ -1925,6 +1961,12 @@ type CommandsSummary struct {
 	Total   int `json:"total"`
 }
 
+// DeleteMCPSecretResponse defines model for DeleteMCPSecretResponse.
+type DeleteMCPSecretResponse struct {
+	Deleted bool   `json:"deleted"`
+	Name    string `json:"name"`
+}
+
 // DiscoveredRuleBlock defines model for DiscoveredRuleBlock.
 type DiscoveredRuleBlock struct {
 	BaseText      *string                   `json:"baseText,omitempty"`
@@ -2189,12 +2231,55 @@ type MCPPlanContext struct {
 	SourceHarness       *string       `json:"sourceHarness,omitempty"`
 }
 
+// MCPProbeRequest defines model for MCPProbeRequest.
+type MCPProbeRequest struct {
+	Harness   *MCPHarnessKind `json:"harness,omitempty"`
+	TimeoutMs *int            `json:"timeoutMs,omitempty"`
+}
+
+// MCPProbeResult defines model for MCPProbeResult.
+type MCPProbeResult struct {
+	ErrorMessage    *string          `json:"errorMessage,omitempty"`
+	Harness         *string          `json:"harness,omitempty"`
+	LatencyMs       int              `json:"latencyMs"`
+	Ok              bool             `json:"ok"`
+	ProbedAt        time.Time        `json:"probedAt"`
+	ProtocolVersion *string          `json:"protocolVersion,omitempty"`
+	Reachable       bool             `json:"reachable"`
+	ServerId        string           `json:"serverId"`
+	ServerName      *string          `json:"serverName,omitempty"`
+	ServerVersion   *string          `json:"serverVersion,omitempty"`
+	Status          MCPProbeStatus   `json:"status"`
+	StderrSnippet   *string          `json:"stderrSnippet,omitempty"`
+	ToolCount       int              `json:"toolCount"`
+	Tools           []MCPToolSummary `json:"tools"`
+	ToolsTruncated  *bool            `json:"toolsTruncated,omitempty"`
+}
+
+// MCPProbeStatus defines model for MCPProbeStatus.
+type MCPProbeStatus string
+
 // MCPRedactionSummary defines model for MCPRedactionSummary.
 type MCPRedactionSummary struct {
 	ArgCount    int  `json:"argCount"`
 	EnvCount    int  `json:"envCount"`
 	HeaderCount int  `json:"headerCount"`
 	UrlRedacted bool `json:"urlRedacted"`
+}
+
+// MCPSecretListResponse defines model for MCPSecretListResponse.
+type MCPSecretListResponse struct {
+	PermissionsOk bool            `json:"permissionsOk"`
+	Secrets       []MCPSecretMeta `json:"secrets"`
+	VaultPath     string          `json:"vaultPath"`
+}
+
+// MCPSecretMeta defines model for MCPSecretMeta.
+type MCPSecretMeta struct {
+	Description  *string   `json:"description,omitempty"`
+	Name         string    `json:"name"`
+	ReferencedBy []string  `json:"referencedBy"`
+	UpdatedAt    time.Time `json:"updatedAt"`
 }
 
 // MCPServerItem defines model for MCPServerItem.
@@ -2210,6 +2295,7 @@ type MCPServerItem struct {
 	HealthNote       string                            `json:"healthNote"`
 	Id               string                            `json:"id"`
 	Issues           []MCPIssue                        `json:"issues"`
+	LastProbe        *MCPProbeResult                   `json:"lastProbe,omitempty"`
 	ManagementState  MCPManagementState                `json:"managementState"`
 	MaskedEnv        *map[string]string                `json:"maskedEnv,omitempty"`
 	MaskedHeaders    *map[string]string                `json:"maskedHeaders,omitempty"`
@@ -2219,6 +2305,7 @@ type MCPServerItem struct {
 	OwnershipClass   MCPOwnershipClass                 `json:"ownershipClass"`
 	ReadonlyReason   *string                           `json:"readonlyReason,omitempty"`
 	RedactionSummary *MCPRedactionSummary              `json:"redactionSummary,omitempty"`
+	SecretRefs       *[]string                         `json:"secretRefs,omitempty"`
 	SourceDetail     *string                           `json:"sourceDetail,omitempty"`
 	SourceLabel      string                            `json:"sourceLabel"`
 	SourceType       string                            `json:"sourceType"`
@@ -2248,6 +2335,12 @@ type MCPSyncPlanRequest struct {
 
 // MCPSyncPlanRequestDirection defines model for MCPSyncPlanRequest.Direction.
 type MCPSyncPlanRequestDirection string
+
+// MCPToolSummary defines model for MCPToolSummary.
+type MCPToolSummary struct {
+	Description *string `json:"description,omitempty"`
+	Name        string  `json:"name"`
+}
 
 // MCPTransport defines model for MCPTransport.
 type MCPTransport string
@@ -2589,6 +2682,12 @@ type ProjectContext struct {
 
 	// RepoRoot Absolute filesystem path resolved and returned by the backend.
 	RepoRoot AbsolutePath `json:"repoRoot"`
+}
+
+// PutMCPSecretRequest defines model for PutMCPSecretRequest.
+type PutMCPSecretRequest struct {
+	Description *string `json:"description,omitempty"`
+	Value       string  `json:"value"`
 }
 
 // QueueSummary defines model for QueueSummary.
@@ -3418,6 +3517,9 @@ type CreateMarketplaceSkillInstallPlanJSONRequestBody = MarketplaceInstallPlanRe
 // CreateMCPUpsertPlanJSONRequestBody defines body for CreateMCPUpsertPlan for application/json ContentType.
 type CreateMCPUpsertPlanJSONRequestBody = UpsertMCPServerRequest
 
+// PutMCPSecretJSONRequestBody defines body for PutMCPSecret for application/json ContentType.
+type PutMCPSecretJSONRequestBody = PutMCPSecretRequest
+
 // UpsertMCPServerJSONRequestBody defines body for UpsertMCPServer for application/json ContentType.
 type UpsertMCPServerJSONRequestBody = UpsertMCPServerRequest
 
@@ -3441,6 +3543,9 @@ type CreateMCPSyncPlanJSONRequestBody = MCPSyncPlanRequest
 
 // CreateMCPUnbindPlanJSONRequestBody defines body for CreateMCPUnbindPlan for application/json ContentType.
 type CreateMCPUnbindPlanJSONRequestBody = MCPUnbindPlanRequest
+
+// ProbeMCPServerJSONRequestBody defines body for ProbeMCPServer for application/json ContentType.
+type ProbeMCPServerJSONRequestBody = MCPProbeRequest
 
 // CreatePluginPlanJSONRequestBody defines body for CreatePluginPlan for application/json ContentType.
 type CreatePluginPlanJSONRequestBody = PluginPlanRequest

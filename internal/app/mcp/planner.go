@@ -152,6 +152,7 @@ func (s *Service) CreateAdoptPlan(ctx context.Context, serverID string, req Adop
 		BeforeRegHash:       state.registryHash,
 		AfterReg:            &nextReg,
 		Mutations:           mutations,
+		ExtraConflicts:      s.validateSecretRefsLocked(sourceDef),
 		ExtraRisks:          s.codexLiveRisks(affected),
 	})
 }
@@ -257,6 +258,7 @@ func (s *Service) CreateUpsertPlan(ctx context.Context, req UpsertServerRequest)
 		BeforeRegHash:     state.registryHash,
 		AfterReg:          &nextReg,
 		Mutations:         mutations,
+		ExtraConflicts:    s.validateSecretRefsLocked(def),
 		ExtraRisks:        s.codexLiveRisks(affected),
 	})
 	if err != nil {
@@ -329,6 +331,7 @@ func (s *Service) CreateBindPlan(ctx context.Context, serverID string, req BindP
 		BeforeRegHash:     state.registryHash,
 		AfterReg:          &nextReg,
 		Mutations:         mutations,
+		ExtraConflicts:    s.validateSecretRefsLocked(def),
 		ExtraRisks:        s.codexLiveRisks(harnesses),
 	})
 }
@@ -454,6 +457,7 @@ func (s *Service) CreateSyncPlan(ctx context.Context, serverID string, req SyncP
 			BeforeRegHash:     state.registryHash,
 			AfterReg:          nil,
 			Mutations:         mutations,
+			ExtraConflicts:    s.validateSecretRefsLocked(def),
 			ExtraRisks:        s.codexLiveRisks(targetHarnesses),
 		})
 	}
@@ -502,6 +506,7 @@ func (s *Service) CreateSyncPlan(ctx context.Context, serverID string, req SyncP
 		BeforeRegHash:     state.registryHash,
 		AfterReg:          &nextReg,
 		Mutations:         mutations,
+		ExtraConflicts:    s.validateSecretRefsLocked(newDef),
 		ExtraRisks:        s.codexLiveRisks(affected),
 	})
 }
@@ -686,6 +691,7 @@ type planBuildSpec struct {
 	BeforeRegHash       string
 	AfterReg            *RegistryFile
 	Mutations           []fileMutation
+	ExtraConflicts      []domain.PlanConflict
 	ExtraRisks          []string
 }
 
@@ -699,7 +705,8 @@ func (s *Service) buildAndSavePlanLocked(spec planBuildSpec) (domain.Plan, error
 	fileDiffs := make([]domain.MCPFileDiff, 0, len(spec.Mutations)+1)
 	expectedHashes := map[string]string{}
 	actions := make([]domain.PlanAction, 0, len(spec.Mutations)+1)
-	conflicts := make([]domain.PlanConflict, 0)
+	conflicts := make([]domain.PlanConflict, 0, len(spec.ExtraConflicts))
+	conflicts = append(conflicts, spec.ExtraConflicts...)
 	fileChanges := make([]domain.SkillFileChange, 0, len(spec.Mutations)+1)
 
 	order := 0
@@ -833,6 +840,35 @@ func (s *Service) buildAndSavePlanLocked(spec planBuildSpec) (domain.Plan, error
 		return domain.Plan{}, err
 	}
 	return plan, nil
+}
+
+func (s *Service) validateSecretRefsLocked(def ServerDefinition) []domain.PlanConflict {
+	refs := ExtractSecretRefs(def)
+	if len(refs) == 0 {
+		return nil
+	}
+	vaultPath := s.secretVaultPath()
+	vault, _, err := LoadSecretVault(vaultPath)
+	if err != nil {
+		return []domain.PlanConflict{{
+			Code:    "secret_vault_insecure_permissions",
+			Message: err.Error(),
+			Path:    vaultPath,
+		}}
+	}
+	_, missing := ResolveServerDefinitionSecrets(def, vault)
+	if len(missing) == 0 {
+		return nil
+	}
+	conflicts := make([]domain.PlanConflict, 0, len(missing))
+	for _, key := range missing {
+		conflicts = append(conflicts, domain.PlanConflict{
+			Code:    "missing_secret_ref",
+			Message: fmt.Sprintf("引用的 Secret ${secret:%s} 不存在于本机保险库中，请先在 Secret 保险库创建", key),
+			Path:    vaultPath,
+		})
+	}
+	return conflicts
 }
 
 func (s *Service) codexLiveRisks(harnesses []string) []string {

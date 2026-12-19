@@ -259,6 +259,9 @@ func TestOpenAPIDeclaresGovernanceModules(t *testing.T) {
 		"/mcp/servers/{id}/plans/sync":    {"post"},
 		"/mcp/servers/{id}/plans/fix":     {"post"},
 		"/mcp/servers/{id}/plans/delete":  {"post"},
+		"/mcp/servers/{id}/probe":         {"post"},
+		"/mcp/secrets":                    {"get"},
+		"/mcp/secrets/{name}":             {"put", "delete"},
 		"/commands":                       {"get", "post"},
 		"/commands/{name}":                {"delete"},
 	}

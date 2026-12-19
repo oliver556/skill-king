@@ -2022,6 +2022,160 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /mcp/servers/{id}/probe:
+    post:
+      operationId: probeMCPServer
+      summary: Execute real MCP JSON-RPC 2.0 initialize and tools/list protocol probe over stdio or http (REQ-012).
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MCPProbeRequest"
+      responses:
+        "200":
+          description: Structured MCP protocol probe result with latency and tool summaries.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MCPProbeResult"
+        "400":
+          description: Invalid probe request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: MCP server not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Probe execution failed unexpectedly.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: MCP service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /mcp/secrets:
+    get:
+      operationId: listMCPSecrets
+      summary: List metadata and server references for secrets stored in the 0600 local vault without returning plaintext values (REQ-012).
+      responses:
+        "200":
+          description: Secret metadata list (zero plaintext values).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MCPSecretListResponse"
+        "500":
+          description: Secret vault could not be read or has insecure permissions.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: MCP service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /mcp/secrets/{name}:
+    put:
+      operationId: putMCPSecret
+      summary: Create or update a secret in the 0600 local MCP secret vault (REQ-012).
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PutMCPSecretRequest"
+      responses:
+        "200":
+          description: Saved secret metadata (value omitted).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MCPSecretMeta"
+        "400":
+          description: Invalid secret name or empty value.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Secret vault write failed or permissions insecure.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: MCP service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      operationId: deleteMCPSecret
+      summary: Delete an unreferenced secret from the 0600 local MCP secret vault (REQ-012; returns 409 secret_in_use if referenced).
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Secret deleted from vault.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeleteMCPSecretResponse"
+        "400":
+          description: Invalid secret name.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Secret not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Secret is still referenced by one or more managed MCP servers (secret_in_use).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Secret vault write failed or permissions insecure.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: MCP service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /commands:
     get:
       operationId: listCommands
@@ -3812,7 +3966,7 @@ components:
       enum: [stdio, http]
     MCPHealthStatus:
       type: string
-      enum: [healthy, broken_path, drift]
+      enum: [healthy, broken_path, drift, probe_failed]
     MCPIssue:
       type: object
       required: [harness, configPath, reason]
@@ -3883,6 +4037,9 @@ components:
         maskedHeaders:
           type: object
           additionalProperties: { type: string }
+        secretRefs:
+          type: array
+          items: { type: string }
         redactionSummary: { $ref: "#/components/schemas/MCPRedactionSummary" }
         bindings:
           type: object
@@ -3900,6 +4057,7 @@ components:
         issues:
           type: array
           items: { $ref: "#/components/schemas/MCPIssue" }
+        lastProbe: { $ref: "#/components/schemas/MCPProbeResult" }
     MCPSummary:
       type: object
       required: [total, healthy, issues, managed, observed, drifted, readonly]
@@ -4017,6 +4175,73 @@ components:
       type: object
       properties:
         harness: { type: string }
+    MCPProbeRequest:
+      type: object
+      properties:
+        harness: { $ref: "#/components/schemas/MCPHarnessKind" }
+        timeoutMs: { type: integer, minimum: 1000, maximum: 15000 }
+    MCPProbeStatus:
+      type: string
+      enum: [ok, timeout, auth_error, spawn_error, protocol_error, config_error, unsupported]
+      x-enum-varnames: [MCPProbeStatusOK, MCPProbeStatusTimeout, MCPProbeStatusAuthError, MCPProbeStatusSpawnError, MCPProbeStatusProtocolError, MCPProbeStatusConfigError, MCPProbeStatusUnsupported]
+    MCPToolSummary:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string }
+        description: { type: string }
+    MCPProbeResult:
+      type: object
+      required: [serverId, ok, reachable, status, latencyMs, toolCount, tools, probedAt]
+      properties:
+        serverId: { type: string }
+        harness: { type: string }
+        ok: { type: boolean }
+        reachable: { type: boolean }
+        status: { $ref: "#/components/schemas/MCPProbeStatus" }
+        latencyMs: { type: integer }
+        protocolVersion: { type: string }
+        serverName: { type: string }
+        serverVersion: { type: string }
+        toolCount: { type: integer }
+        tools:
+          type: array
+          items: { $ref: "#/components/schemas/MCPToolSummary" }
+        toolsTruncated: { type: boolean }
+        errorMessage: { type: string }
+        stderrSnippet: { type: string }
+        probedAt: { type: string, format: date-time }
+    MCPSecretMeta:
+      type: object
+      required: [name, referencedBy, updatedAt]
+      properties:
+        name: { type: string }
+        description: { type: string }
+        referencedBy:
+          type: array
+          items: { type: string }
+        updatedAt: { type: string, format: date-time }
+    MCPSecretListResponse:
+      type: object
+      required: [vaultPath, permissionsOk, secrets]
+      properties:
+        vaultPath: { type: string }
+        permissionsOk: { type: boolean }
+        secrets:
+          type: array
+          items: { $ref: "#/components/schemas/MCPSecretMeta" }
+    PutMCPSecretRequest:
+      type: object
+      required: [value]
+      properties:
+        value: { type: string, minLength: 1 }
+        description: { type: string }
+    DeleteMCPSecretResponse:
+      type: object
+      required: [deleted, name]
+      properties:
+        deleted: { type: boolean }
+        name: { type: string }
     CommandItem:
       type: object
       required: [name, slash, description, body, targets, paths, inSync]

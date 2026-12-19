@@ -25,6 +25,10 @@ type MCPService interface {
 	CreateDeletePlan(context.Context, string, appmcp.DeletePlanRequest) (domain.Plan, error)
 	GetPlan(string) (domain.Plan, error)
 	ApplyPlan(context.Context, string) (appmcp.ApplyResult, error)
+	ProbeServer(context.Context, string, appmcp.MCPProbeRequest) (appmcp.MCPProbeResult, error)
+	ListSecrets(context.Context) (appmcp.MCPSecretListResponse, error)
+	PutSecret(context.Context, string, appmcp.PutMCPSecretRequest) (appmcp.MCPSecretMeta, error)
+	DeleteSecret(context.Context, string) (appmcp.DeleteMCPSecretResponse, error)
 	FixIssue(context.Context, string, string) (appmcp.MCPListResponse, error)
 	UpsertServer(context.Context, appmcp.UpsertServerRequest) (appmcp.MCPListResponse, error)
 	DeleteServer(context.Context, string, bool) (appmcp.MCPListResponse, error)
@@ -196,6 +200,69 @@ func registerMCPRoutes(mux *http.ServeMux, service MCPService) {
 		writeJSON(w, http.StatusCreated, skillPlan(plan))
 	})
 
+	// Phase 2: Protocol-level probe and 0600 local Secret Vault
+	mux.HandleFunc("POST /api/mcp/servers/{id}/probe", func(w http.ResponseWriter, r *http.Request) {
+		if service == nil {
+			writeAPIError(w, http.StatusServiceUnavailable, "service_unavailable", "MCP service unavailable", "")
+			return
+		}
+		var body appmcp.MCPProbeRequest
+		if err := decodeStrictJSON(r, &body, false); err != nil {
+			writeAPIError(w, http.StatusBadRequest, "invalid_json", err.Error(), "")
+			return
+		}
+		res, err := service.ProbeServer(r.Context(), r.PathValue("id"), body)
+		if err != nil {
+			writeMCPPlanError(w, err, "mcp_probe_failed")
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+	})
+
+	mux.HandleFunc("GET /api/mcp/secrets", func(w http.ResponseWriter, r *http.Request) {
+		if service == nil {
+			writeAPIError(w, http.StatusServiceUnavailable, "service_unavailable", "MCP service unavailable", "")
+			return
+		}
+		res, err := service.ListSecrets(r.Context())
+		if err != nil {
+			writeMCPSecretError(w, err, "mcp_secrets_list_failed")
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+	})
+
+	mux.HandleFunc("PUT /api/mcp/secrets/{name}", func(w http.ResponseWriter, r *http.Request) {
+		if service == nil {
+			writeAPIError(w, http.StatusServiceUnavailable, "service_unavailable", "MCP service unavailable", "")
+			return
+		}
+		var body appmcp.PutMCPSecretRequest
+		if err := decodeStrictJSON(r, &body, true); err != nil {
+			writeAPIError(w, http.StatusBadRequest, "invalid_json", err.Error(), "")
+			return
+		}
+		res, err := service.PutSecret(r.Context(), r.PathValue("name"), body)
+		if err != nil {
+			writeMCPSecretError(w, err, "mcp_secret_put_failed")
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+	})
+
+	mux.HandleFunc("DELETE /api/mcp/secrets/{name}", func(w http.ResponseWriter, r *http.Request) {
+		if service == nil {
+			writeAPIError(w, http.StatusServiceUnavailable, "service_unavailable", "MCP service unavailable", "")
+			return
+		}
+		res, err := service.DeleteSecret(r.Context(), r.PathValue("name"))
+		if err != nil {
+			writeMCPSecretError(w, err, "mcp_secret_delete_failed")
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+	})
+
 	// Legacy direct routes (backed by mandatory BackupStore + Plan/Apply + readonly guard)
 	mux.HandleFunc("POST /api/mcp/servers", func(w http.ResponseWriter, r *http.Request) {
 		if service == nil {
@@ -290,6 +357,21 @@ func writeMCPPlanError(w http.ResponseWriter, err error, fallbackCode string) {
 		writeAPIError(w, http.StatusConflict, "opencode_jsonc_migration_required", "OpenCode uses commented opencode.jsonc; migrate to opencode.json before syncing", err.Error())
 	case errors.Is(err, appmcp.ErrBackupRequired):
 		writeAPIError(w, http.StatusBadRequest, "backup_required", "Backup is mandatory and cannot be skipped", err.Error())
+	case errors.Is(err, appmcp.ErrInvalidRequest):
+		writeAPIError(w, http.StatusBadRequest, "invalid_request", err.Error(), "")
+	default:
+		writeAPIError(w, http.StatusInternalServerError, fallbackCode, err.Error(), "")
+	}
+}
+
+func writeMCPSecretError(w http.ResponseWriter, err error, fallbackCode string) {
+	switch {
+	case errors.Is(err, appmcp.ErrSecretNotFound):
+		writeAPIError(w, http.StatusNotFound, "not_found", "MCP secret was not found", err.Error())
+	case errors.Is(err, appmcp.ErrSecretInUse):
+		writeAPIError(w, http.StatusConflict, "secret_in_use", "Secret is still referenced by managed MCP servers and cannot be deleted", err.Error())
+	case errors.Is(err, appmcp.ErrSecretVaultInsecure):
+		writeAPIError(w, http.StatusInternalServerError, "secret_vault_insecure_permissions", "MCP secret vault file permissions are insecure (must be 0600)", err.Error())
 	case errors.Is(err, appmcp.ErrInvalidRequest):
 		writeAPIError(w, http.StatusBadRequest, "invalid_request", err.Error(), "")
 	default:

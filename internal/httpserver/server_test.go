@@ -452,6 +452,18 @@ func (s *overviewStubMCPService) GetPlan(string) (domain.Plan, error) {
 func (s *overviewStubMCPService) ApplyPlan(context.Context, string) (appmcp.ApplyResult, error) {
 	return appmcp.ApplyResult{}, appmcp.ErrPlanUnavailable
 }
+func (s *overviewStubMCPService) ProbeServer(context.Context, string, appmcp.MCPProbeRequest) (appmcp.MCPProbeResult, error) {
+	return appmcp.MCPProbeResult{}, appmcp.ErrServerNotFound
+}
+func (s *overviewStubMCPService) ListSecrets(context.Context) (appmcp.MCPSecretListResponse, error) {
+	return appmcp.MCPSecretListResponse{}, nil
+}
+func (s *overviewStubMCPService) PutSecret(context.Context, string, appmcp.PutMCPSecretRequest) (appmcp.MCPSecretMeta, error) {
+	return appmcp.MCPSecretMeta{}, nil
+}
+func (s *overviewStubMCPService) DeleteSecret(context.Context, string) (appmcp.DeleteMCPSecretResponse, error) {
+	return appmcp.DeleteMCPSecretResponse{}, nil
+}
 func (s *overviewStubMCPService) FixIssue(context.Context, string, string) (appmcp.MCPListResponse, error) {
 	return s.list, s.listErr
 }

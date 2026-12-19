@@ -1072,6 +1072,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/mcp/servers/{id}/probe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Execute real MCP JSON-RPC 2.0 initialize and tools/list protocol probe over stdio or http (REQ-012). */
+        post: operations["probeMCPServer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/mcp/secrets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List metadata and server references for secrets stored in the 0600 local vault without returning plaintext values (REQ-012). */
+        get: operations["listMCPSecrets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/mcp/secrets/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Create or update a secret in the 0600 local MCP secret vault (REQ-012). */
+        put: operations["putMCPSecret"];
+        post?: never;
+        /** Delete an unreferenced secret from the 0600 local MCP secret vault (REQ-012; returns 409 secret_in_use if referenced). */
+        delete: operations["deleteMCPSecret"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/commands": {
         parameters: {
             query?: never;
@@ -2092,7 +2144,7 @@ export interface components {
         /** @enum {string} */
         MCPTransport: "stdio" | "http";
         /** @enum {string} */
-        MCPHealthStatus: "healthy" | "broken_path" | "drift";
+        MCPHealthStatus: "healthy" | "broken_path" | "drift" | "probe_failed";
         MCPIssue: {
             harness: string;
             configPath: string;
@@ -2150,6 +2202,7 @@ export interface components {
             maskedHeaders?: {
                 [key: string]: string;
             };
+            secretRefs?: string[];
             redactionSummary?: components["schemas"]["MCPRedactionSummary"];
             bindings: {
                 [key: string]: boolean;
@@ -2163,6 +2216,7 @@ export interface components {
             health: components["schemas"]["MCPHealthStatus"];
             healthNote: string;
             issues: components["schemas"]["MCPIssue"][];
+            lastProbe?: components["schemas"]["MCPProbeResult"];
         };
         MCPSummary: {
             total: number;
@@ -2236,6 +2290,54 @@ export interface components {
         };
         FixMCPServerRequest: {
             harness?: string;
+        };
+        MCPProbeRequest: {
+            harness?: components["schemas"]["MCPHarnessKind"];
+            timeoutMs?: number;
+        };
+        /** @enum {string} */
+        MCPProbeStatus: "ok" | "timeout" | "auth_error" | "spawn_error" | "protocol_error" | "config_error" | "unsupported";
+        MCPToolSummary: {
+            name: string;
+            description?: string;
+        };
+        MCPProbeResult: {
+            serverId: string;
+            harness?: string;
+            ok: boolean;
+            reachable: boolean;
+            status: components["schemas"]["MCPProbeStatus"];
+            latencyMs: number;
+            protocolVersion?: string;
+            serverName?: string;
+            serverVersion?: string;
+            toolCount: number;
+            tools: components["schemas"]["MCPToolSummary"][];
+            toolsTruncated?: boolean;
+            errorMessage?: string;
+            stderrSnippet?: string;
+            /** Format: date-time */
+            probedAt: string;
+        };
+        MCPSecretMeta: {
+            name: string;
+            description?: string;
+            referencedBy: string[];
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        MCPSecretListResponse: {
+            vaultPath: string;
+            permissionsOk: boolean;
+            secrets: components["schemas"]["MCPSecretMeta"][];
+        };
+        PutMCPSecretRequest: {
+            value: string;
+            description?: string;
+        };
+        DeleteMCPSecretResponse: {
+            deleted: boolean;
+            name: string;
         };
         CommandItem: {
             name: string;
@@ -5112,6 +5214,226 @@ export interface operations {
             };
             /** @description Target MCP server is external readonly. */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description MCP service unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    probeMCPServer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["MCPProbeRequest"];
+            };
+        };
+        responses: {
+            /** @description Structured MCP protocol probe result with latency and tool summaries. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MCPProbeResult"];
+                };
+            };
+            /** @description Invalid probe request. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description MCP server not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Probe execution failed unexpectedly. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description MCP service unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listMCPSecrets: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Secret metadata list (zero plaintext values). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MCPSecretListResponse"];
+                };
+            };
+            /** @description Secret vault could not be read or has insecure permissions. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description MCP service unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    putMCPSecret: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PutMCPSecretRequest"];
+            };
+        };
+        responses: {
+            /** @description Saved secret metadata (value omitted). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MCPSecretMeta"];
+                };
+            };
+            /** @description Invalid secret name or empty value. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Secret vault write failed or permissions insecure. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description MCP service unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteMCPSecret: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Secret deleted from vault. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeleteMCPSecretResponse"];
+                };
+            };
+            /** @description Invalid secret name. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Secret not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Secret is still referenced by one or more managed MCP servers (secret_in_use). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Secret vault write failed or permissions insecure. */
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };
