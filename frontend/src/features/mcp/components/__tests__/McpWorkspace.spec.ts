@@ -2,15 +2,30 @@ import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
 import { fireEvent, screen, waitFor, within } from "@testing-library/vue";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { ApiError } from "@/api/client";
+import { createLocalePlugin, LOCALE_STORAGE_KEY } from "@/i18n";
 import { render } from "@/test/render";
-import type { MCPListResponse, MCPServerItem } from "../../api";
+
+import type {
+  MCPListResponse,
+  MCPServerItem,
+  SkillPlan,
+  SkillPlanApplyResponse,
+} from "../../api";
 import McpWorkspace from "../McpWorkspace.vue";
 
 const apiMocks = vi.hoisted(() => ({
   listMCPServers: vi.fn<() => Promise<MCPListResponse>>(),
-  upsertMCPServer: vi.fn(),
-  fixMCPServer: vi.fn(),
-  deleteMCPServer: vi.fn(),
+  scanMCPServers: vi.fn<() => Promise<MCPListResponse>>(),
+  getMCPServer: vi.fn<(id: string) => Promise<MCPServerItem>>(),
+  createMCPUpsertPlan: vi.fn(),
+  createMCPAdoptPlan: vi.fn(),
+  createMCPBindPlan: vi.fn(),
+  createMCPUnbindPlan: vi.fn(),
+  createMCPSyncPlan: vi.fn(),
+  createMCPFixPlan: vi.fn(),
+  createMCPDeletePlan: vi.fn(),
+  applyMCPPlan: vi.fn<(planId: string) => Promise<SkillPlanApplyResponse>>(),
 }));
 
 vi.mock("../../api", async (importOriginal) => {
@@ -18,13 +33,20 @@ vi.mock("../../api", async (importOriginal) => {
   return {
     ...actual,
     listMCPServers: apiMocks.listMCPServers,
-    upsertMCPServer: apiMocks.upsertMCPServer,
-    fixMCPServer: apiMocks.fixMCPServer,
-    deleteMCPServer: apiMocks.deleteMCPServer,
+    scanMCPServers: apiMocks.scanMCPServers,
+    getMCPServer: apiMocks.getMCPServer,
+    createMCPUpsertPlan: apiMocks.createMCPUpsertPlan,
+    createMCPAdoptPlan: apiMocks.createMCPAdoptPlan,
+    createMCPBindPlan: apiMocks.createMCPBindPlan,
+    createMCPUnbindPlan: apiMocks.createMCPUnbindPlan,
+    createMCPSyncPlan: apiMocks.createMCPSyncPlan,
+    createMCPFixPlan: apiMocks.createMCPFixPlan,
+    createMCPDeletePlan: apiMocks.createMCPDeletePlan,
+    applyMCPPlan: apiMocks.applyMCPPlan,
   };
 });
 
-const healthyServer: MCPServerItem = {
+const managedServer: MCPServerItem = {
   id: "codegraph",
   name: "codegraph",
   transport: "stdio",
@@ -33,11 +55,106 @@ const healthyServer: MCPServerItem = {
   sourceType: "local_tool",
   sourceLabel: "本地工具",
   sourceDetail: "已安装在 /usr/local/bin",
-  configPaths: { codex: "/Users/test/.codex/config.toml" },
-  maskedEnv: { API_TOKEN: "sk-***" },
-  bindings: { codex: true, claude: true, cursor: false, antigravity: false, opencode: false },
+  managementState: "managed",
+  ownershipClass: "portable",
+  configPaths: {
+    codex: "/Users/test/.codex/config.toml",
+    claude: "/Users/test/.claude.json",
+  },
+  maskedEnv: { API_TOKEN: "••••••••" },
+  redactionSummary: { envCount: 1, argCount: 0, headerCount: 0, urlRedacted: false },
+  bindings: { codex: true, antigravity: false, claude: true, cursor: false, opencode: false, gemini: false },
+  harnessStates: {
+    codex: "synced",
+    antigravity: "disabled",
+    claude: "synced",
+    cursor: "disabled",
+    opencode: "disabled",
+    gemini: "disabled",
+  },
   health: "healthy",
   healthNote: "ok",
+  issues: [],
+};
+
+const observedServer: MCPServerItem = {
+  id: "rea",
+  name: "rea",
+  transport: "stdio",
+  command: "npx",
+  args: ["-y", "reverse-engineer-anything-mcp"],
+  sourceType: "npx_cache",
+  sourceLabel: "npx",
+  managementState: "observed",
+  ownershipClass: "portable",
+  configPaths: { antigravity: "/Users/test/.gemini/config/mcp_config.json" },
+  bindings: { codex: false, antigravity: true, claude: false, cursor: false, opencode: false, gemini: false },
+  harnessStates: {
+    codex: "disabled",
+    antigravity: "unmanaged",
+    claude: "disabled",
+    cursor: "disabled",
+    opencode: "disabled",
+    gemini: "disabled",
+  },
+  variants: {
+    antigravity: {
+      harness: "antigravity",
+      configPath: "/Users/test/.gemini/config/mcp_config.json",
+      transport: "stdio",
+      command: "npx",
+      args: ["-y", "reverse-engineer-anything-mcp"],
+      bindingState: "unmanaged",
+      fingerprint: "sha256:rea111",
+    },
+  },
+  health: "healthy",
+  healthNote: "ok",
+  issues: [],
+};
+
+const driftedServer: MCPServerItem = {
+  id: "context7",
+  name: "context7",
+  transport: "stdio",
+  command: "npx",
+  args: ["-y", "@upstash/context7-mcp@1.0"],
+  sourceType: "local_tool",
+  sourceLabel: "本地工具",
+  managementState: "drifted",
+  ownershipClass: "portable",
+  bindings: { codex: true, antigravity: false, claude: true, cursor: false, opencode: false, gemini: false },
+  harnessStates: {
+    codex: "synced",
+    antigravity: "disabled",
+    claude: "drifted",
+    cursor: "disabled",
+    opencode: "disabled",
+    gemini: "disabled",
+  },
+  variants: {
+    codex: {
+      harness: "codex",
+      configPath: "/Users/test/.codex/config.toml",
+      transport: "stdio",
+      command: "npx",
+      args: ["-y", "@upstash/context7-mcp@1.0"],
+      bindingState: "synced",
+      fingerprint: "sha256:c7a",
+    },
+    claude: {
+      harness: "claude",
+      configPath: "/Users/test/.claude.json",
+      transport: "stdio",
+      command: "npx",
+      args: ["-y", "@upstash/context7-mcp@2.0"],
+      bindingState: "drifted",
+      fingerprint: "sha256:c7b",
+      diffSummary: "args differ",
+    },
+  },
+  health: "drift",
+  healthNote: "Multi-harness drift",
   issues: [],
 };
 
@@ -49,8 +166,18 @@ const brokenServer: MCPServerItem = {
   args: [],
   sourceType: "npx_cache",
   sourceLabel: "npx 缓存",
+  managementState: "managed",
+  ownershipClass: "portable",
   configPaths: { claude: "/Users/test/.claude.json" },
-  bindings: { codex: false, claude: true, cursor: false, antigravity: false, opencode: false },
+  bindings: { codex: false, antigravity: false, claude: true, cursor: false, opencode: false, gemini: false },
+  harnessStates: {
+    codex: "disabled",
+    antigravity: "disabled",
+    claude: "broken_path",
+    cursor: "disabled",
+    opencode: "disabled",
+    gemini: "disabled",
+  },
   health: "broken_path",
   healthNote: "Executable not found",
   issues: [
@@ -64,184 +191,358 @@ const brokenServer: MCPServerItem = {
   ],
 };
 
-const listFixture: MCPListResponse = {
-  servers: [healthyServer, brokenServer],
-  summary: { total: 2, healthy: 1, issues: 1 },
+const readonlyServer: MCPServerItem = {
+  id: "Dimo-superagent-mcp",
+  name: "Dimo-superagent-mcp",
+  transport: "stdio",
+  command: "/Applications/Dimo.app/Contents/MacOS/dimo-mcp",
+  args: ["--parent-pid", "12345", "--server-token", "••••••••"],
+  sourceType: "external_app",
+  sourceLabel: "Dimo.app",
+  managementState: "external_readonly",
+  ownershipClass: "external_ephemeral",
+  readonlyReason: "包含动态父进程参数 (--parent-pid)，生命周期由外部宿主进程接管，禁止跨端同步",
+  redactionSummary: { envCount: 0, argCount: 1, headerCount: 0, urlRedacted: false },
+  bindings: { codex: true, antigravity: false, claude: false, cursor: false, opencode: false, gemini: false },
+  harnessStates: {
+    codex: "readonly_external",
+    antigravity: "readonly_external",
+    claude: "readonly_external",
+    cursor: "readonly_external",
+    opencode: "readonly_external",
+    gemini: "readonly_external",
+  },
+  health: "healthy",
+  healthNote: "ok",
+  issues: [],
 };
 
-function renderWorkspace() {
+const listFixture: MCPListResponse = {
+  servers: [managedServer, observedServer, driftedServer, brokenServer, readonlyServer],
+  summary: { total: 5, healthy: 3, issues: 2, managed: 2, observed: 1, drifted: 1, readonly: 1 },
+};
+
+function makePlan(kind: SkillPlan["kind"], serverId: string, overrides: Partial<SkillPlan> = {}): SkillPlan {
+  return {
+    id: `plan-${kind}-${serverId}`,
+    mcpServerId: serverId,
+    kind,
+    status: "draft",
+    snapshotId: "snap-1",
+    planHash: "sha256:plan",
+    sourcePath: "/data/shared/mcp/mcp_registry.json",
+    targetPath: "/Users/test/.codex/config.toml",
+    expectedContentHash: "sha256:before",
+    risks: [],
+    conflicts: [],
+    actions: [],
+    canApply: true,
+    createdAt: "2026-12-19T08:00:00Z",
+    expiresAt: "2099-12-19T08:15:00Z",
+    mcp: {
+      serverId,
+      affectedHarnesses: ["codex"],
+      fileDiffs: [
+        {
+          harness: "codex",
+          path: "/Users/test/.codex/config.toml",
+          kind: "modified",
+          unifiedDiff: `@@ -1,1 +1,2 @@\n+[mcp_servers.${serverId}]`,
+        },
+      ],
+    },
+    ...overrides,
+  };
+}
+
+function makeApplyResponse(planId: string): SkillPlanApplyResponse {
+  return {
+    operationId: "op-mcp-99",
+    planId,
+    applied: true,
+    rolledBack: false,
+    completedAt: "2026-12-19T08:02:00Z",
+    mcpSnapshot: listFixture,
+  };
+}
+
+function renderWorkspace(locale: "zh-CN" | "en" = "zh-CN") {
+  window.localStorage.setItem(LOCALE_STORAGE_KEY, locale);
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   return render(McpWorkspace, {
-    global: { plugins: [[VueQueryPlugin, { queryClient }]] },
+    global: { plugins: [[VueQueryPlugin, { queryClient }], createLocalePlugin()] },
   });
 }
 
 describe("McpWorkspace", () => {
   beforeEach(() => {
     apiMocks.listMCPServers.mockReset().mockResolvedValue(listFixture);
-    apiMocks.upsertMCPServer.mockReset().mockResolvedValue(listFixture);
-    apiMocks.fixMCPServer.mockReset().mockResolvedValue(listFixture);
-    apiMocks.deleteMCPServer.mockReset().mockResolvedValue(listFixture);
+    apiMocks.scanMCPServers.mockReset().mockResolvedValue(listFixture);
+    apiMocks.getMCPServer.mockReset().mockImplementation(async (id) => {
+      const found = listFixture.servers.find((s) => s.id === id);
+      if (!found) throw new Error("not found");
+      return found;
+    });
+    apiMocks.createMCPUpsertPlan.mockReset().mockResolvedValue(makePlan("mcp_upsert", "my-mcp"));
+    apiMocks.createMCPAdoptPlan.mockReset().mockResolvedValue(makePlan("mcp_adopt", "rea"));
+    apiMocks.createMCPBindPlan.mockReset().mockResolvedValue(makePlan("mcp_bind", "codegraph"));
+    apiMocks.createMCPUnbindPlan.mockReset().mockResolvedValue(makePlan("mcp_unbind", "codegraph"));
+    apiMocks.createMCPSyncPlan.mockReset().mockResolvedValue(makePlan("mcp_sync", "context7"));
+    apiMocks.createMCPFixPlan.mockReset().mockResolvedValue(makePlan("mcp_fix", "legacy-mcp"));
+    apiMocks.createMCPDeletePlan.mockReset().mockResolvedValue(makePlan("mcp_delete", "codegraph"));
+    apiMocks.applyMCPPlan.mockReset().mockImplementation(async (planId) => makeApplyResponse(planId));
   });
 
-  it("shows loading state then renders servers, badges, and filters by health", async () => {
+  it("renders loading state, 6 harnesses including Gemini CLI, filters by 5 states, and rescans", async () => {
     let resolveList!: (value: MCPListResponse) => void;
     apiMocks.listMCPServers.mockImplementationOnce(
       () => new Promise<MCPListResponse>((resolve) => { resolveList = resolve; }),
     );
 
-    renderWorkspace();
-    expect(screen.getByText("正在扫描各客户端 MCP 配置…")).toBeInTheDocument();
+    renderWorkspace("zh-CN");
+    expect(screen.getByText("正在扫描 6 端客户端 MCP 配置…")).toBeInTheDocument();
 
     resolveList(listFixture);
     expect(await screen.findByText("codegraph")).toBeInTheDocument();
+    expect(screen.getByText("rea")).toBeInTheDocument();
+    expect(screen.getByText("context7")).toBeInTheDocument();
     expect(screen.getByText("legacy-mcp")).toBeInTheDocument();
-    expect(screen.getByText("1 个健康")).toBeInTheDocument();
-    expect(screen.getByText("⚠ 1 个需修复")).toBeInTheDocument();
-    expect(screen.getByText("ENV 已脱敏")).toBeInTheDocument();
+    expect(screen.getByText("Dimo-superagent-mcp")).toBeInTheDocument();
+    expect(screen.getAllByText("Gemini CLI").length).toBeGreaterThanOrEqual(5);
+    expect(screen.getByText(/--server-token ••••••••/)).toBeInTheDocument();
+    expect(screen.getByText("已脱敏（参数 1）")).toBeInTheDocument();
 
-    await fireEvent.click(screen.getByRole("button", { name: "健康" }));
-    expect(screen.getByText("codegraph")).toBeInTheDocument();
+    // Filter: observed
+    await fireEvent.click(screen.getByRole("button", { name: "待采纳 (1)" }));
+    expect(screen.getByText("rea")).toBeInTheDocument();
+    expect(screen.queryByText("codegraph")).not.toBeInTheDocument();
+
+    // Filter: drifted
+    await fireEvent.click(screen.getByRole("button", { name: "漂移冲突 (1)" }));
+    expect(screen.getByText("context7")).toBeInTheDocument();
+    expect(screen.queryByText("rea")).not.toBeInTheDocument();
+
+    // Filter: issues
+    await fireEvent.click(screen.getByRole("button", { name: "需修复 (1)" }));
+    expect(screen.getByText("legacy-mcp")).toBeInTheDocument();
+    expect(screen.queryByText("context7")).not.toBeInTheDocument();
+
+    // Filter: external_readonly
+    await fireEvent.click(screen.getByRole("button", { name: "外部只读 (1)" }));
+    expect(screen.getByText("Dimo-superagent-mcp")).toBeInTheDocument();
     expect(screen.queryByText("legacy-mcp")).not.toBeInTheDocument();
 
-    await fireEvent.click(screen.getByRole("button", { name: "需修复" }));
-    expect(screen.queryByText("codegraph")).not.toBeInTheDocument();
-    expect(screen.getByText("legacy-mcp")).toBeInTheDocument();
-
-    await fireEvent.click(screen.getByRole("button", { name: "全部 (2)" }));
-    expect(screen.getByText("codegraph")).toBeInTheDocument();
-    expect(screen.getByText("legacy-mcp")).toBeInTheDocument();
+    // Back to all + manual rescan
+    await fireEvent.click(screen.getByRole("button", { name: "全部 (5)" }));
+    await fireEvent.click(screen.getByRole("button", { name: "重新扫描 6 端" }));
+    await waitFor(() => {
+      expect(apiMocks.scanMCPServers).toHaveBeenCalledTimes(1);
+    });
+    expect(await screen.findByText("已完成 6 端重新扫描（共发现 5 个 MCP 服务器）。")).toBeInTheDocument();
   });
 
-  it("renders empty state when no MCP servers exist", async () => {
-    apiMocks.listMCPServers.mockResolvedValueOnce({
-      servers: [],
-      summary: { total: 0, healthy: 0, issues: 0 },
+  it("triggers bind and unbind Plan Diff previews when clicking harness capsules and applies", async () => {
+    renderWorkspace("zh-CN");
+    const row = (await screen.findByText("codegraph")).closest("article")!;
+
+    // Click synced Codex capsule -> unbind Plan
+    await fireEvent.click(within(row).getByRole("button", { name: /Codex：已启用/ }));
+    await waitFor(() => {
+      expect(apiMocks.createMCPUnbindPlan).toHaveBeenCalledWith("codegraph", { harnesses: ["codex"] });
     });
 
-    renderWorkspace();
-    expect(await screen.findByText("暂无匹配的 MCP 服务器")).toBeInTheDocument();
-  });
-
-  it("opens fix diff modal for broken server and applies fix", async () => {
-    renderWorkspace();
-    await screen.findByText("legacy-mcp");
-
-    await fireEvent.click(screen.getByRole("button", { name: "一键修复 Diff…" }));
-
-    const dialog = await screen.findByRole("dialog", { name: "MCP 失效路径修复 Diff · legacy-mcp" });
-    expect(within(dialog).getAllByText("/Users/test/.claude.json").length).toBeGreaterThanOrEqual(1);
-    expect(within(dialog).getByText('- "command": "/old/path/legacy"')).toBeInTheDocument();
-    expect(within(dialog).getByText('+ "command": "/opt/homebrew/bin/legacy"')).toBeInTheDocument();
-
-    await fireEvent.click(within(dialog).getByRole("button", { name: "备份并修复配置" }));
-
+    const unbindDialog = await screen.findByRole("dialog", { name: "停用 MCP 绑定预览 · codegraph" });
+    await fireEvent.click(within(unbindDialog).getByRole("button", { name: "备份并确认执行" }));
     await waitFor(() => {
-      expect(apiMocks.fixMCPServer).toHaveBeenCalledWith("legacy-mcp", "claude");
+      expect(apiMocks.applyMCPPlan).toHaveBeenCalledWith("plan-mcp_unbind-codegraph");
     });
-    expect(await screen.findByText("已备份并修复 legacy-mcp 的失效路径")).toBeInTheDocument();
-    expect(apiMocks.listMCPServers).toHaveBeenCalledTimes(2);
-  });
+    expect(await screen.findByText(/已从所选客户端停用 MCP「codegraph」/)).toBeInTheDocument();
 
-  it("opens config details modal for healthy server without fix button", async () => {
-    renderWorkspace();
-    await screen.findByText("codegraph");
-
-    await fireEvent.click(screen.getByRole("button", { name: "查看配置" }));
-
-    const dialog = await screen.findByRole("dialog", { name: "MCP 配置详情 · codegraph" });
-    expect(within(dialog).getByText("transport: stdio")).toBeInTheDocument();
-    expect(within(dialog).getByText(/\/usr\/local\/bin\/codegraph serve --mcp/)).toBeInTheDocument();
-    expect(within(dialog).getByText("/Users/test/.codex/config.toml")).toBeInTheDocument();
-    expect(within(dialog).queryByRole("button", { name: "备份并修复配置" })).not.toBeInTheDocument();
-  });
-
-  it("deletes an MCP server both with backup and directly without backup", async () => {
-    renderWorkspace();
-    await screen.findByText("codegraph");
-
-    const deleteButtons = screen.getAllByRole("button", { name: "删除" });
-    await fireEvent.click(deleteButtons[0]!);
-    const dialog1 = await screen.findByRole("dialog", { name: "确认删除 MCP「codegraph」？" });
-    await fireEvent.click(within(dialog1).getByRole("button", { name: "备份并删除" }));
-
+    // Click disabled Gemini CLI capsule -> bind Plan
+    await fireEvent.click(within(row).getByRole("button", { name: /Gemini CLI：未启用/ }));
     await waitFor(() => {
-      expect(apiMocks.deleteMCPServer).toHaveBeenCalledWith("codegraph", false);
+      expect(apiMocks.createMCPBindPlan).toHaveBeenCalledWith("codegraph", { harnesses: ["gemini"] });
     });
-    expect(await screen.findByText("已备份并删除 MCP「codegraph」")).toBeInTheDocument();
 
-    await fireEvent.click(screen.getAllByRole("button", { name: "删除" })[1]!);
-    const dialog2 = await screen.findByRole("dialog", { name: "确认删除 MCP「legacy-mcp」？" });
-    await fireEvent.click(within(dialog2).getByRole("button", { name: "直接删除（不备份）" }));
-
+    const bindDialog = await screen.findByRole("dialog", { name: "启用 MCP 绑定预览 · codegraph" });
+    await fireEvent.click(within(bindDialog).getByRole("button", { name: "备份并确认执行" }));
     await waitFor(() => {
-      expect(apiMocks.deleteMCPServer).toHaveBeenCalledWith("legacy-mcp", true);
+      expect(apiMocks.applyMCPPlan).toHaveBeenCalledWith("plan-mcp_bind-codegraph");
     });
-    expect(await screen.findByText("已直接删除 MCP「legacy-mcp」")).toBeInTheDocument();
   });
 
-  it("creates a new MCP server and splits command arguments by whitespace", async () => {
-    renderWorkspace();
-    await screen.findByText("codegraph");
+  it("supports one-click adopt and adopt+bind when clicking disabled capsule on observed MCP", async () => {
+    renderWorkspace("zh-CN");
+    const reaRow = (await screen.findByText("rea")).closest("article")!;
 
-    await fireEvent.click(screen.getByRole("button", { name: "+ 新增 MCP" }));
-    const dialog = await screen.findByRole("dialog", { name: "新增 MCP 服务器" });
-
-    // Empty name should not trigger API call
-    await fireEvent.click(within(dialog).getByRole("button", { name: "写入配置" }));
-    expect(apiMocks.upsertMCPServer).not.toHaveBeenCalled();
-
-    const inputs = within(dialog).getAllByRole("textbox");
-    await fireEvent.update(inputs[0]!, "  my-mcp  ");
-    await fireEvent.update(inputs[1]!, "  npx  ");
-    await fireEvent.update(inputs[2]!, "  -y   @acme/mcp-server  ");
-
-    await fireEvent.click(within(dialog).getByRole("button", { name: "写入配置" }));
-
+    // Click disabled Codex capsule on observed rea -> adopt with bindTargets: ["codex"]
+    await fireEvent.click(within(reaRow).getByRole("button", { name: /Codex：未启用，点击一键采纳并投影到该端/ }));
     await waitFor(() => {
-      expect(apiMocks.upsertMCPServer).toHaveBeenCalledWith({
-        name: "my-mcp",
-        transport: "stdio",
-        command: "npx",
-        args: ["-y", "@acme/mcp-server"],
-        url: "",
-        env: {},
-        targets: { codex: true, antigravity: true, claude: true, cursor: true, opencode: true },
+      expect(apiMocks.createMCPAdoptPlan).toHaveBeenCalledWith("rea", { bindTargets: ["codex"] });
+    });
+
+    const dialog = await screen.findByRole("dialog", { name: "采纳 MCP 变更预览 · rea" });
+    await fireEvent.click(within(dialog).getByRole("button", { name: "备份并确认执行" }));
+    await waitFor(() => {
+      expect(apiMocks.applyMCPPlan).toHaveBeenCalledWith("plan-mcp_adopt-rea");
+    });
+  });
+
+  it("opens drift/source chooser on drifted server and creates sync Plan then applies", async () => {
+    renderWorkspace("zh-CN");
+    const driftRow = (await screen.findByText("context7")).closest("article")!;
+
+    await fireEvent.click(within(driftRow).getByRole("button", { name: "解决漂移" }));
+    const driftDialog = await screen.findByRole("dialog", { name: "解决跨端漂移冲突 · context7" });
+
+    await fireEvent.click(within(driftDialog).getByRole("button", { name: "生成 Diff 预览" }));
+    await waitFor(() => {
+      expect(apiMocks.createMCPSyncPlan).toHaveBeenCalledWith("context7", {
+        direction: "push_canonical",
+        targetHarnesses: ["claude"],
       });
     });
-    expect(await screen.findByText("已写入 MCP 配置并自动备份原文件")).toBeInTheDocument();
+
+    const planDialog = await screen.findByRole("dialog", { name: "MCP 漂移对齐预览 · context7" });
+    await fireEvent.click(within(planDialog).getByRole("button", { name: "备份并确认执行" }));
+    await waitFor(() => {
+      expect(apiMocks.applyMCPPlan).toHaveBeenCalledWith("plan-mcp_sync-context7");
+    });
   });
 
-  it("displays error alerts when create, fix, or delete mutations fail", async () => {
-    renderWorkspace();
+  it("locks external_readonly servers from all write actions and capsules", async () => {
+    renderWorkspace("zh-CN");
+    const readonlyRow = (await screen.findByText("Dimo-superagent-mcp")).closest("article")!;
+
+    // All 6 capsules must be disabled
+    for (const harnessName of ["Codex", "Antigravity", "Claude", "Cursor", "OpenCode", "Gemini CLI"]) {
+      const btn = within(readonlyRow).getByRole("button", { name: new RegExp(`${harnessName}：只读锁定`) });
+      expect(btn).toBeDisabled();
+    }
+
+    // No Edit / Delete / Adopt buttons on row
+    expect(within(readonlyRow).queryByRole("button", { name: "编辑" })).not.toBeInTheDocument();
+    expect(within(readonlyRow).queryByRole("button", { name: "删除" })).not.toBeInTheDocument();
+    expect(within(readonlyRow).queryByRole("button", { name: "一键采纳" })).not.toBeInTheDocument();
+
+    // Detail dialog shows readonly reason and no write actions
+    await fireEvent.click(within(readonlyRow).getByRole("button", { name: "查看详情" }));
+    const detailDialog = await screen.findByRole("dialog", { name: "MCP 配置详情 · Dimo-superagent-mcp" });
+    expect(within(detailDialog).getByText(/包含动态父进程参数/)).toBeInTheDocument();
+    expect(within(detailDialog).queryByRole("button", { name: "删除 MCP" })).not.toBeInTheDocument();
+    expect(within(detailDialog).queryByRole("button", { name: "编辑" })).not.toBeInTheDocument();
+  });
+
+  it("blocks Apply on OpenCode .jsonc conflict and surfaces ApiError alerts", async () => {
+    apiMocks.createMCPBindPlan.mockResolvedValueOnce(
+      makePlan("mcp_bind", "codegraph", {
+        canApply: false,
+        conflicts: [
+          {
+            code: "opencode_jsonc_migration_required",
+            message: "OpenCode uses opencode.jsonc",
+            path: "/Users/test/.config/opencode/opencode.jsonc",
+          },
+        ],
+      }),
+    );
+
+    renderWorkspace("zh-CN");
+    const row = (await screen.findByText("codegraph")).closest("article")!;
+    await fireEvent.click(within(row).getByRole("button", { name: /OpenCode：未启用/ }));
+
+    const planDialog = await screen.findByRole("dialog", { name: "启用 MCP 绑定预览 · codegraph" });
+    const alert = within(planDialog).getByRole("alert");
+    expect(alert).toHaveTextContent("opencode_jsonc_migration_required");
+    expect(alert).toHaveTextContent(/opencode\.json/);
+    expect(within(planDialog).getByRole("button", { name: "备份并确认执行" })).toBeDisabled();
+    expect(apiMocks.applyMCPPlan).not.toHaveBeenCalled();
+
+    // Close and test apply failure alert
+    await fireEvent.click(within(planDialog).getByRole("button", { name: "取消" }));
+
+    apiMocks.createMCPBindPlan.mockResolvedValueOnce(makePlan("mcp_bind", "codegraph"));
+    apiMocks.applyMCPPlan.mockRejectedValueOnce(new ApiError("Host file changed concurrently", 409, "stale_content", ""));
+
+    await fireEvent.click(within(row).getByRole("button", { name: /Gemini CLI：未启用/ }));
+    const retryDialog = await screen.findByRole("dialog", { name: "启用 MCP 绑定预览 · codegraph" });
+    await fireEvent.click(within(retryDialog).getByRole("button", { name: "备份并确认执行" }));
+
+    expect(await within(retryDialog).findByRole("alert")).toHaveTextContent("Host file changed concurrently");
+  });
+
+  it("routes create, fix, and delete flows through Plan Diff preview without skipBackup", async () => {
+    renderWorkspace("zh-CN");
     await screen.findByText("codegraph");
 
-    // 1. Create failure shows alert inside dialog without losing form
-    apiMocks.upsertMCPServer.mockRejectedValueOnce(new Error("写入权限不足"));
+    // 1. Create MCP -> Upsert Plan -> Apply
     await fireEvent.click(screen.getByRole("button", { name: "+ 新增 MCP" }));
     const createDialog = await screen.findByRole("dialog", { name: "新增 MCP 服务器" });
-    await fireEvent.update(within(createDialog).getAllByRole("textbox")[0]!, "broken-mcp");
-    await fireEvent.click(within(createDialog).getByRole("button", { name: "写入配置" }));
+    const textboxes = within(createDialog).getAllByRole("textbox");
+    await fireEvent.update(textboxes[0]!, "my-mcp");
+    await fireEvent.update(textboxes[1]!, "npx");
+    await fireEvent.update(textboxes[2]!, "-y @acme/mcp");
+    await fireEvent.click(within(createDialog).getByRole("button", { name: "预览变更 Diff" }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("写入权限不足");
-    await fireEvent.click(within(createDialog).getByRole("button", { name: "取消" }));
+    await waitFor(() => {
+      expect(apiMocks.createMCPUpsertPlan).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: "my-mcp",
+          transport: "stdio",
+          command: "npx",
+          args: ["-y", "@acme/mcp"],
+          targets: expect.objectContaining({ codex: true, gemini: true }),
+        }),
+      );
+    });
+    const upsertPlanDialog = await screen.findByRole("dialog", { name: "保存 MCP 配置预览 · my-mcp" });
+    await fireEvent.click(within(upsertPlanDialog).getByRole("button", { name: "备份并确认执行" }));
+    await waitFor(() => {
+      expect(apiMocks.applyMCPPlan).toHaveBeenCalledWith("plan-mcp_upsert-my-mcp");
+    });
+    expect(await screen.findByText(/已备份并保存 MCP「my-mcp」/)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
 
-    // 2. Fix failure closes dialog and shows page-level error alert
-    apiMocks.fixMCPServer.mockRejectedValueOnce(new Error("自动修复失败"));
-    await fireEvent.click(screen.getByRole("button", { name: "一键修复 Diff…" }));
-    const fixDialog = await screen.findByRole("dialog", { name: "MCP 失效路径修复 Diff · legacy-mcp" });
-    await fireEvent.click(within(fixDialog).getByRole("button", { name: "备份并修复配置" }));
+    // 2. Fix broken path -> Fix Plan -> Apply
+    const legacyRow = screen.getByText("legacy-mcp").closest("article")!;
+    await fireEvent.click(within(legacyRow).getByRole("button", { name: "修复路径" }));
+    await waitFor(() => {
+      expect(apiMocks.createMCPFixPlan).toHaveBeenCalledWith("legacy-mcp", { harness: "claude" });
+    });
+    const fixDialog = await screen.findByRole("dialog", { name: "MCP 失效路径修复预览 · legacy-mcp" });
+    await fireEvent.click(within(fixDialog).getByRole("button", { name: "备份并确认执行" }));
+    await waitFor(() => {
+      expect(apiMocks.applyMCPPlan).toHaveBeenCalledWith("plan-mcp_fix-legacy-mcp");
+    });
+    expect(await screen.findByText(/已备份并修复 MCP「legacy-mcp」/)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("自动修复失败");
+    // 3. Delete -> Delete Plan (mandatory backup) -> Apply
+    const codegraphRow = screen.getByText("codegraph").closest("article")!;
+    await fireEvent.click(within(codegraphRow).getByRole("button", { name: "删除" }));
+    await waitFor(() => {
+      expect(apiMocks.createMCPDeletePlan).toHaveBeenCalledWith("codegraph", { scope: "all" });
+    });
+    const deleteDialog = await screen.findByRole("dialog", { name: "删除 MCP 变更预览 · codegraph" });
+    expect(within(deleteDialog).queryByText(/不备份/)).not.toBeInTheDocument();
+    await fireEvent.click(within(deleteDialog).getByRole("button", { name: "备份并确认删除" }));
+    await waitFor(() => {
+      expect(apiMocks.applyMCPPlan).toHaveBeenCalledWith("plan-mcp_delete-codegraph");
+    });
+  });
 
-    // 3. Delete failure closes confirm dialog and shows page-level error alert
-    apiMocks.deleteMCPServer.mockRejectedValueOnce(new Error("删除配置文件被锁定"));
-    await fireEvent.click(screen.getAllByRole("button", { name: "删除" })[0]!);
-    const deleteDialog = await screen.findByRole("dialog", { name: "确认删除 MCP「codegraph」？" });
-    await fireEvent.click(within(deleteDialog).getByRole("button", { name: "备份并删除" }));
-
-    expect(await screen.findByRole("alert")).toHaveTextContent("删除配置文件被锁定");
+  it("renders English localization cleanly with no raw i18n keys", async () => {
+    renderWorkspace("en");
+    await screen.findByText("codegraph");
+    expect(screen.getByRole("heading", { name: "MCP Servers" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Rescan 6 harnesses" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "All (5)" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "External readonly (1)" })).toBeInTheDocument();
   });
 });

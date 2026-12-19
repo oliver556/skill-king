@@ -1,210 +1,651 @@
 <script setup lang="ts">
-import { useQuery, useQueryClient } from "@tanstack/vue-query";
-import { computed, reactive, shallowRef } from "vue";
+import { computed, onScopeDispose, shallowRef } from "vue";
+import {
+  AlertTriangle,
+  Check,
+  Circle,
+  Eye,
+  GitCompare,
+  Lock,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Search,
+  Trash2,
+  Wrench,
+} from "lucide-vue-next";
 
-import AppDialog from "@/components/app/AppDialog.vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
-import { deleteMCPServer, fixMCPServer, listMCPServers, upsertMCPServer, type MCPServerItem } from "../api";
+import {
+  MCP_HARNESS_IDS,
+  type MCPAdoptPlanRequest,
+  type MCPHarnessBindingState,
+  type MCPHarnessKind,
+  type MCPServerItem,
+  type MCPSyncPlanRequest,
+  type SkillPlan,
+  type UpsertMCPServerRequest,
+} from "../api";
+import { useMcpCopy } from "../i18n";
+import {
+  useApplyMCPPlanMutation,
+  useCreateMCPAdoptPlanMutation,
+  useCreateMCPBindPlanMutation,
+  useCreateMCPDeletePlanMutation,
+  useCreateMCPFixPlanMutation,
+  useCreateMCPSyncPlanMutation,
+  useCreateMCPUnbindPlanMutation,
+  useCreateMCPUpsertPlanMutation,
+  useMCPServerDetailQuery,
+  useMCPServersQuery,
+  useScanMCPServersMutation,
+} from "../queries";
+import {
+  formatCommandLine,
+  formatMcpError,
+  formatRedactionLabel,
+  harnessLabel,
+  hasVariantConflict,
+  isApiErrorCode,
+  resolveHarnessState,
+} from "../utils";
+import McpDetailDialog from "./McpDetailDialog.vue";
+import McpDriftAdoptDialog from "./McpDriftAdoptDialog.vue";
+import McpPlanPreviewDialog from "./McpPlanPreviewDialog.vue";
+import McpUpsertDialog from "./McpUpsertDialog.vue";
 
-const HARNESS_IDS = ["codex", "antigravity", "claude", "cursor", "opencode"] as const;
+type FilterKind = "all" | "managed" | "observed" | "drifted" | "issues" | "external_readonly";
 
-const queryClient = useQueryClient();
-const query = useQuery({ queryKey: ["mcp", "servers"], queryFn: listMCPServers });
+const copy = useMcpCopy();
 
-const filter = shallowRef<"all" | "healthy" | "issues">("all");
-const busy = shallowRef(false);
+const serversQuery = useMCPServersQuery();
+const scanMutation = useScanMCPServersMutation();
+const createUpsertPlanMutation = useCreateMCPUpsertPlanMutation();
+const createAdoptPlanMutation = useCreateMCPAdoptPlanMutation();
+const createBindPlanMutation = useCreateMCPBindPlanMutation();
+const createUnbindPlanMutation = useCreateMCPUnbindPlanMutation();
+const createSyncPlanMutation = useCreateMCPSyncPlanMutation();
+const createFixPlanMutation = useCreateMCPFixPlanMutation();
+const createDeletePlanMutation = useCreateMCPDeletePlanMutation();
+const applyPlanMutation = useApplyMCPPlanMutation();
+
+const filter = shallowRef<FilterKind>("all");
+const searchQuery = shallowRef("");
 const notice = shallowRef("");
 const errorMessage = shallowRef("");
+let noticeTimer: number | undefined;
 
-function formatError(err: unknown, fallback: string): string {
-  if (err instanceof Error && err.message.trim()) return err.message;
-  if (typeof err === "string" && err.trim()) return err;
-  return fallback;
-}
-
-const servers = computed(() => query.data.value?.servers ?? []);
-const summary = computed(() => query.data.value?.summary ?? { total: 0, healthy: 0, issues: 0 });
-const filtered = computed(() => {
-  if (filter.value === "healthy") return servers.value.filter((s) => s.health === "healthy");
-  if (filter.value === "issues") return servers.value.filter((s) => s.health !== "healthy");
-  return servers.value;
+onScopeDispose(() => {
+  if (noticeTimer !== undefined) {
+    window.clearTimeout(noticeTimer);
+  }
 });
 
 function flash(msg: string) {
   notice.value = msg;
-  window.setTimeout(() => {
+  if (noticeTimer !== undefined) {
+    window.clearTimeout(noticeTimer);
+  }
+  noticeTimer = window.setTimeout(() => {
     if (notice.value === msg) notice.value = "";
-  }, 3000);
+  }, 4000);
+}
+
+const servers = computed(() => serversQuery.data.value?.servers ?? []);
+
+const counts = computed(() => {
+  const list = servers.value;
+  return {
+    all: list.length,
+    managed: list.filter(
+      (s) => s.managementState === "managed" || s.managementState === "disabled",
+    ).length,
+    observed: list.filter((s) => s.managementState === "observed").length,
+    drifted: list.filter((s) => s.managementState === "drifted").length,
+    issues: list.filter((s) => s.health === "broken_path" || s.issues.length > 0).length,
+    external_readonly: list.filter((s) => s.managementState === "external_readonly").length,
+  };
+});
+
+const filteredServers = computed(() => {
+  const needle = searchQuery.value.trim().toLocaleLowerCase();
+  return servers.value.filter((srv) => {
+    if (filter.value === "managed" && srv.managementState !== "managed" && srv.managementState !== "disabled") {
+      return false;
+    }
+    if (filter.value === "observed" && srv.managementState !== "observed") return false;
+    if (filter.value === "drifted" && srv.managementState !== "drifted") return false;
+    if (filter.value === "issues" && srv.health !== "broken_path" && srv.issues.length === 0) {
+      return false;
+    }
+    if (filter.value === "external_readonly" && srv.managementState !== "external_readonly") {
+      return false;
+    }
+    if (!needle) return true;
+    const haystack = [
+      srv.name,
+      srv.id,
+      srv.command ?? "",
+      ...(srv.args ?? []),
+      srv.url ?? "",
+      srv.sourceLabel ?? "",
+      ...Object.keys(srv.bindings ?? {}).filter((k) => srv.bindings[k]),
+    ]
+      .join(" ")
+      .toLocaleLowerCase();
+    return haystack.includes(needle);
+  });
+});
+
+// --- Plan Preview Dialog State ---
+const planDialogOpen = shallowRef(false);
+const activePlan = shallowRef<SkillPlan | null>(null);
+const planServerName = shallowRef("");
+const planLoading = shallowRef(false);
+const planError = shallowRef("");
+const lastPlanFactory = shallowRef<(() => Promise<SkillPlan>) | null>(null);
+
+const isPlanBusy = computed(
+  () =>
+    planLoading.value
+    || applyPlanMutation.isPending.value
+    || createUpsertPlanMutation.isPending.value
+    || createAdoptPlanMutation.isPending.value
+    || createBindPlanMutation.isPending.value
+    || createUnbindPlanMutation.isPending.value
+    || createSyncPlanMutation.isPending.value
+    || createFixPlanMutation.isPending.value
+    || createDeletePlanMutation.isPending.value,
+);
+
+async function openPlanFlow(
+  serverName: string,
+  factory: () => Promise<SkillPlan>,
+  options?: {
+    onAdoptConflict?: () => void;
+    keepDialogClosedOnError?: boolean;
+  },
+): Promise<boolean> {
+  errorMessage.value = "";
+  planError.value = "";
+  planServerName.value = serverName;
+  lastPlanFactory.value = factory;
+  activePlan.value = null;
+  planLoading.value = true;
+  if (!options?.keepDialogClosedOnError) {
+    planDialogOpen.value = true;
+  }
+
+  try {
+    const plan = await factory();
+    activePlan.value = plan;
+    planDialogOpen.value = true;
+    return true;
+  } catch (err) {
+    if (isApiErrorCode(err, "mcp_adopt_conflict") && options?.onAdoptConflict) {
+      planDialogOpen.value = false;
+      options.onAdoptConflict();
+      return false;
+    }
+    const msg = formatMcpError(err, copy.value.planCreateFailed);
+    if (options?.keepDialogClosedOnError) {
+      planDialogOpen.value = false;
+      errorMessage.value = msg;
+    } else {
+      planError.value = msg;
+    }
+    return false;
+  } finally {
+    planLoading.value = false;
+  }
+}
+
+async function handleRetryPlan() {
+  const factory = lastPlanFactory.value;
+  if (!factory) return;
+  planError.value = "";
+  planLoading.value = true;
+  try {
+    await scanMutation.mutateAsync();
+    activePlan.value = await factory();
+  } catch (err) {
+    planError.value = formatMcpError(err, copy.value.planCreateFailed);
+  } finally {
+    planLoading.value = false;
+  }
+}
+
+async function handleConfirmApply(planId: string) {
+  planError.value = "";
+  const appliedKind = activePlan.value?.kind;
+  const appliedName = planServerName.value || activePlan.value?.mcpServerId || "";
+  try {
+    const res = await applyPlanMutation.mutateAsync(planId);
+    planDialogOpen.value = false;
+    activePlan.value = null;
+    detailServerId.value = null;
+    const notices = copy.value.appliedNotices;
+    const formatter =
+      appliedKind && appliedKind in notices
+        ? notices[appliedKind as keyof typeof notices]
+        : notices.default;
+    flash(formatter(appliedName, res.operationId));
+  } catch (err) {
+    planError.value = formatMcpError(err, copy.value.planApplyFailed);
+  }
+}
+
+function handlePlanDialogOpen(open: boolean) {
+  planDialogOpen.value = open;
+  if (!open) {
+    planError.value = "";
+    activePlan.value = null;
+  }
+}
+
+// --- Drift & Adopt Dialog State ---
+const driftAdoptOpen = shallowRef(false);
+const driftAdoptMode = shallowRef<"adopt" | "sync">("adopt");
+const driftAdoptServer = shallowRef<MCPServerItem | null>(null);
+const driftAdoptSource = shallowRef<MCPHarnessKind | null>(null);
+const driftAdoptBindTargets = shallowRef<MCPHarnessKind[]>([]);
+const driftAdoptError = shallowRef("");
+
+function openDriftAdoptDialog(
+  mode: "adopt" | "sync",
+  server: MCPServerItem,
+  options?: {
+    sourceHarness?: MCPHarnessKind | null;
+    bindTargets?: MCPHarnessKind[];
+  },
+) {
+  errorMessage.value = "";
+  driftAdoptError.value = "";
+  driftAdoptMode.value = mode;
+  driftAdoptServer.value = server;
+  driftAdoptSource.value = options?.sourceHarness ?? null;
+  driftAdoptBindTargets.value = options?.bindTargets ?? [];
+  driftAdoptOpen.value = true;
+}
+
+async function handleSubmitAdopt(payload: MCPAdoptPlanRequest) {
+  const srv = driftAdoptServer.value;
+  if (!srv) return;
+  driftAdoptError.value = "";
+  const ok = await openPlanFlow(
+    srv.name,
+    () => createAdoptPlanMutation.mutateAsync({ id: srv.id, payload }),
+    { keepDialogClosedOnError: true },
+  );
+  if (ok) {
+    driftAdoptOpen.value = false;
+  } else {
+    driftAdoptError.value = errorMessage.value;
+    errorMessage.value = "";
+  }
+}
+
+async function handleSubmitSync(payload: MCPSyncPlanRequest) {
+  const srv = driftAdoptServer.value;
+  if (!srv) return;
+  driftAdoptError.value = "";
+  const ok = await openPlanFlow(
+    srv.name,
+    () => createSyncPlanMutation.mutateAsync({ id: srv.id, payload }),
+    { keepDialogClosedOnError: true },
+  );
+  if (ok) {
+    driftAdoptOpen.value = false;
+  } else {
+    driftAdoptError.value = errorMessage.value;
+    errorMessage.value = "";
+  }
+}
+
+// --- Upsert (Create / Edit) Dialog State ---
+const upsertOpen = shallowRef(false);
+const editingServer = shallowRef<MCPServerItem | null>(null);
+const upsertError = shallowRef("");
+
+function openCreateDialog() {
+  errorMessage.value = "";
+  upsertError.value = "";
+  editingServer.value = null;
+  upsertOpen.value = true;
+}
+
+function openEditDialog(server: MCPServerItem) {
+  if (server.managementState === "external_readonly") return;
+  errorMessage.value = "";
+  upsertError.value = "";
+  detailServerId.value = null;
+  editingServer.value = server;
+  upsertOpen.value = true;
+}
+
+async function handleSubmitUpsert(payload: UpsertMCPServerRequest) {
+  upsertError.value = "";
+  const ok = await openPlanFlow(
+    payload.name,
+    () => createUpsertPlanMutation.mutateAsync(payload),
+    { keepDialogClosedOnError: true },
+  );
+  if (ok) {
+    upsertOpen.value = false;
+  } else {
+    upsertError.value = errorMessage.value;
+    errorMessage.value = "";
+  }
+}
+
+// --- Detail Dialog State ---
+const detailServerId = shallowRef<string | null>(null);
+const detailQuery = useMCPServerDetailQuery(detailServerId);
+const activeDetailServer = computed<MCPServerItem | null>(() => {
+  if (!detailServerId.value) return null;
+  const fetched = detailQuery.data.value;
+  if (fetched && fetched.id === detailServerId.value) return fetched;
+  return servers.value.find((s) => s.id === detailServerId.value) ?? null;
+});
+
+function openDetailDialog(server: MCPServerItem) {
+  errorMessage.value = "";
+  detailServerId.value = server.id;
+}
+
+// --- Workspace Actions ---
+async function handleRescan() {
+  errorMessage.value = "";
+  try {
+    const res = await scanMutation.mutateAsync();
+    flash(copy.value.rescanDone(res.servers.length));
+  } catch (err) {
+    errorMessage.value = formatMcpError(err, copy.value.scanFailed);
+  }
+}
+
+function triggerAdopt(server: MCPServerItem, options?: {
+  sourceHarness?: MCPHarnessKind;
+  bindTargets?: MCPHarnessKind[];
+}) {
+  if (server.managementState === "external_readonly") return;
+  detailServerId.value = null;
+  if (hasVariantConflict(server)) {
+    openDriftAdoptDialog("adopt", server, {
+      sourceHarness: options?.sourceHarness ?? null,
+      bindTargets: options?.bindTargets ?? [],
+    });
+    return;
+  }
+  const payload: MCPAdoptPlanRequest = {};
+  if (options?.sourceHarness) payload.sourceHarness = options.sourceHarness;
+  if (options?.bindTargets && options.bindTargets.length > 0) {
+    payload.bindTargets = options.bindTargets;
+  }
+  void openPlanFlow(
+    server.name,
+    () => createAdoptPlanMutation.mutateAsync({ id: server.id, payload }),
+    {
+      onAdoptConflict: () =>
+        openDriftAdoptDialog("adopt", server, {
+          sourceHarness: options?.sourceHarness ?? null,
+          bindTargets: options?.bindTargets ?? [],
+        }),
+    },
+  );
+}
+
+function triggerFix(server: MCPServerItem, harness?: MCPHarnessKind) {
+  if (server.managementState === "external_readonly") return;
+  detailServerId.value = null;
+  const targetHarness = harness ?? server.issues[0]?.harness;
+  void openPlanFlow(
+    server.name,
+    () =>
+      createFixPlanMutation.mutateAsync({
+        id: server.id,
+        payload: targetHarness ? { harness: targetHarness } : {},
+      }),
+  );
+}
+
+function triggerDelete(server: MCPServerItem, scope: "all" | "bindings_only") {
+  if (server.managementState === "external_readonly") return;
+  detailServerId.value = null;
+  void openPlanFlow(
+    server.name,
+    () => createDeletePlanMutation.mutateAsync({ id: server.id, payload: { scope } }),
+  );
+}
+
+function handleCapsuleClick(server: MCPServerItem, harness: MCPHarnessKind) {
+  const state = resolveHarnessState(server, harness);
+  if (state === "readonly_external" || server.managementState === "external_readonly") {
+    return;
+  }
+  if (state === "synced") {
+    void openPlanFlow(server.name, () =>
+      createUnbindPlanMutation.mutateAsync({ id: server.id, payload: { harnesses: [harness] } }),
+    );
+    return;
+  }
+  if (state === "drifted") {
+    openDriftAdoptDialog("sync", server, { sourceHarness: harness });
+    return;
+  }
+  if (state === "broken_path") {
+    triggerFix(server, harness);
+    return;
+  }
+  if (state === "unmanaged") {
+    triggerAdopt(server, { sourceHarness: harness });
+    return;
+  }
+  // state === "disabled"
+  if (server.managementState === "observed") {
+    triggerAdopt(server, { bindTargets: [harness] });
+    return;
+  }
+  void openPlanFlow(server.name, () =>
+    createBindPlanMutation.mutateAsync({ id: server.id, payload: { harnesses: [harness] } }),
+  );
+}
+
+function capsuleTitle(server: MCPServerItem, harness: MCPHarnessKind): string {
+  const label = harnessLabel(harness, copy.value);
+  const state = resolveHarnessState(server, harness);
+  if (state === "readonly_external") {
+    return copy.value.capsuleAction.readonly_external(label, server.readonlyReason);
+  }
+  if (state === "synced") return copy.value.capsuleAction.synced(label);
+  if (state === "drifted") return copy.value.capsuleAction.drifted(label);
+  if (state === "unmanaged") return copy.value.capsuleAction.unmanaged(label);
+  if (state === "broken_path") return copy.value.capsuleAction.broken_path(label);
+  return server.managementState === "observed"
+    ? copy.value.capsuleAction.disabledObserved(label)
+    : copy.value.capsuleAction.disabledManaged(label);
+}
+
+function capsuleClasses(state: MCPHarnessBindingState): string {
+  switch (state) {
+    case "synced":
+      return "border-[var(--accent-line)] bg-[var(--accent-soft)] text-[var(--accent-2)] hover:border-[var(--accent)]";
+    case "drifted":
+      return "border-[color-mix(in_srgb,var(--warning)_50%,var(--border))] bg-[var(--warning-soft)] text-[var(--warning)] hover:border-[var(--warning)]";
+    case "unmanaged":
+      return "border-dashed border-[var(--border-strong)] bg-[var(--panel-2)] text-[var(--ink)] hover:border-[var(--accent-line)]";
+    case "broken_path":
+      return "border-[var(--destructive-line)] bg-[var(--destructive-soft)] text-[var(--destructive)] hover:border-[var(--destructive)]";
+    case "readonly_external":
+      return "border-[var(--border)] bg-[var(--panel-2)] text-[var(--subtle)] opacity-60 cursor-not-allowed";
+    case "disabled":
+    default:
+      return "border-[var(--border)] bg-[var(--panel-2)] text-[var(--muted)] opacity-75 hover:border-[var(--border-strong)] hover:opacity-100";
+  }
+}
+
+function managementBadgeVariant(state: MCPServerItem["managementState"]): "success" | "warning" | "default" {
+  if (state === "managed") return "success";
+  if (state === "drifted") return "warning";
+  return "default";
 }
 
 function transportTooltip(transport: string): string {
-  const t = transport.toLowerCase();
-  if (t === "stdio") return "本地子进程通信";
-  if (t === "http" || t === "sse" || t === "streamable_http") return "远程网络通信";
-  return transport;
+  return transport === "http"
+    ? copy.value.transportTooltip.http
+    : copy.value.transportTooltip.stdio;
 }
 
-async function refresh() {
-  await queryClient.invalidateQueries({ queryKey: ["mcp", "servers"] });
-}
+const filterTabs = computed<readonly { id: FilterKind; label: string }[]>(() => [
+  { id: "all", label: copy.value.filters.all(counts.value.all) },
+  { id: "managed", label: copy.value.filters.managed(counts.value.managed) },
+  { id: "observed", label: copy.value.filters.observed(counts.value.observed) },
+  { id: "drifted", label: copy.value.filters.drifted(counts.value.drifted) },
+  { id: "issues", label: copy.value.filters.issues(counts.value.issues) },
+  { id: "external_readonly", label: copy.value.filters.external_readonly(counts.value.external_readonly) },
+]);
 
-// --- Fix Diff Modal ---
-const fixOpen = shallowRef(false);
-const activeServer = shallowRef<MCPServerItem | null>(null);
-const pendingDelete = shallowRef<MCPServerItem | null>(null);
-
-async function confirmDeleteMCP(skipBackup: boolean) {
-  const srv = pendingDelete.value;
-  if (!srv) return;
-  busy.value = true;
-  errorMessage.value = "";
-  try {
-    await deleteMCPServer(srv.id, skipBackup);
-    pendingDelete.value = null;
-    fixOpen.value = false;
-    await refresh();
-    flash(skipBackup ? `已直接删除 MCP「${srv.name}」` : `已备份并删除 MCP「${srv.name}」`);
-  } catch (err) {
-    pendingDelete.value = null;
-    errorMessage.value = formatError(err, `删除 MCP「${srv.name}」失败`);
-  } finally {
-    busy.value = false;
-  }
-}
-
-function openFixModal(server: MCPServerItem) {
-  errorMessage.value = "";
-  activeServer.value = server;
-  fixOpen.value = true;
-}
-
-async function applyFix() {
-  const srv = activeServer.value;
-  if (!srv || srv.issues.length === 0) return;
-  busy.value = true;
-  errorMessage.value = "";
-  try {
-    await fixMCPServer(srv.id, srv.issues[0].harness);
-    fixOpen.value = false;
-    await refresh();
-    flash(`已备份并修复 ${srv.name} 的失效路径`);
-  } catch (err) {
-    fixOpen.value = false;
-    errorMessage.value = formatError(err, `修复 MCP「${srv.name}」失败`);
-  } finally {
-    busy.value = false;
-  }
-}
-
-// --- Create MCP Modal ---
-const createOpen = shallowRef(false);
-const createForm = reactive({
-  name: "",
-  transport: "stdio" as "stdio" | "http",
-  command: "",
-  argsText: "",
-  url: "",
-  targets: { codex: true, antigravity: true, claude: true, cursor: true, opencode: true } as Record<string, boolean>,
+const listLoadError = computed(() => {
+  const err = serversQuery.error.value;
+  return err ? formatMcpError(err, copy.value.loadFailed) : "";
 });
-
-function openCreateModal() {
-  errorMessage.value = "";
-  createOpen.value = true;
-}
-
-async function submitCreate() {
-  if (!createForm.name.trim()) return;
-  busy.value = true;
-  errorMessage.value = "";
-  try {
-    await upsertMCPServer({
-      name: createForm.name.trim(),
-      transport: createForm.transport,
-      command: createForm.command.trim(),
-      args: createForm.argsText.trim() ? createForm.argsText.trim().split(/\s+/) : [],
-      url: createForm.url.trim(),
-      env: {},
-      targets: { ...createForm.targets },
-    });
-    createOpen.value = false;
-    createForm.name = "";
-    createForm.command = "";
-    createForm.argsText = "";
-    createForm.url = "";
-    await refresh();
-    flash("已写入 MCP 配置并自动备份原文件");
-  } catch (err) {
-    errorMessage.value = formatError(err, "保存 MCP 配置失败");
-  } finally {
-    busy.value = false;
-  }
-}
 </script>
 
 <template>
   <div class="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-5">
+    <!-- Header -->
     <div class="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-4 max-[680px]:grid-cols-1">
-      <div>
-        <h1 class="text-2xl font-[760] tracking-[-.03em] text-[var(--ink)]">MCP 服务器</h1>
-        <p class="mt-1.5 text-sm text-[var(--muted)]">跨 Codex / Antigravity / Claude / Cursor / OpenCode 统一扫描 MCP 配置，敏感 Env 默认脱敏并检测失效路径。</p>
+      <div class="min-w-0">
+        <h1 class="text-2xl font-[760] tracking-[-.03em] text-[var(--ink)]">{{ copy.title }}</h1>
+        <p class="mt-1.5 text-sm text-[var(--muted)]">{{ copy.subtitle }}</p>
       </div>
-      <div class="flex items-center gap-2">
-        <Button @click="refresh">健康检查</Button>
-        <Button variant="primary" @click="openCreateModal">+ 新增 MCP</Button>
+      <div class="flex flex-wrap items-center gap-2">
+        <Button :loading="scanMutation.isPending.value" @click="handleRescan">
+          <RefreshCw class="size-3.5" aria-hidden="true" />
+          {{ scanMutation.isPending.value ? copy.rescanning : copy.rescan }}
+        </Button>
+        <Button variant="primary" @click="openCreateDialog">
+          <Plus class="size-3.5" aria-hidden="true" />
+          {{ copy.addMcp }}
+        </Button>
       </div>
     </div>
 
-    <div v-if="notice" class="rounded-[var(--radius-md)] border border-[var(--accent-line)] bg-[var(--accent-soft)] px-4 py-2.5 text-sm text-[var(--ink)]">
+    <!-- Status Notice -->
+    <div
+      v-if="notice"
+      role="status"
+      class="rounded-[var(--radius-md)] border border-[var(--accent-line)] bg-[var(--accent-soft)] px-4 py-2.5 text-sm text-[var(--ink)]"
+    >
       {{ notice }}
     </div>
 
+    <!-- Page-Level Error Alert -->
     <div
-      v-if="errorMessage && !createOpen"
+      v-if="errorMessage || listLoadError"
       role="alert"
       class="flex items-center justify-between gap-3 rounded-[var(--radius-md)] border border-[var(--destructive-line)] bg-[var(--destructive-soft)] px-4 py-2.5 text-sm text-[var(--destructive)]"
     >
-      <span>{{ errorMessage }}</span>
-      <button type="button" class="shrink-0 cursor-pointer text-xs underline opacity-80 hover:opacity-100" @click="errorMessage = ''">关闭</button>
+      <span class="min-w-0 break-words">{{ errorMessage || listLoadError }}</span>
+      <Button v-if="errorMessage" size="sm" variant="ghost" @click="errorMessage = ''">
+        {{ copy.dismiss }}
+      </Button>
     </div>
 
-    <div class="flex flex-wrap items-center justify-between gap-3">
+    <!-- Summary Badges & Controls -->
+    <div class="grid min-w-0 gap-3">
       <div class="flex flex-wrap items-center gap-2">
-        <Badge variant="success">{{ summary.healthy }} 个健康</Badge>
-        <Badge v-if="summary.issues > 0" variant="warning">⚠ {{ summary.issues }} 个需修复</Badge>
-        <Badge variant="default">敏感 Env / Token 默认脱敏</Badge>
+        <Badge variant="success">{{ copy.summary.managed(counts.managed) }}</Badge>
+        <Badge v-if="counts.observed > 0" variant="default">{{ copy.summary.observed(counts.observed) }}</Badge>
+        <Badge v-if="counts.drifted > 0" variant="warning">{{ copy.summary.drifted(counts.drifted) }}</Badge>
+        <Badge v-if="counts.issues > 0" variant="warning">{{ copy.summary.issues(counts.issues) }}</Badge>
+        <Badge v-if="counts.external_readonly > 0" variant="default">
+          <Lock class="size-3" aria-hidden="true" />
+          {{ copy.summary.readonly(counts.external_readonly) }}
+        </Badge>
+        <Badge variant="default">{{ copy.summary.redactedProtection }}</Badge>
       </div>
-      <div class="inline-flex items-center rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--panel)] p-1">
-        <Button size="sm" variant="ghost" :class="filter === 'all' ? 'bg-[var(--panel-3)] text-[var(--ink)]' : 'text-[var(--muted)]'" @click="filter = 'all'">全部 ({{ summary.total }})</Button>
-        <Button size="sm" variant="ghost" :class="filter === 'healthy' ? 'bg-[var(--panel-3)] text-[var(--ink)]' : 'text-[var(--muted)]'" @click="filter = 'healthy'">健康</Button>
-        <Button size="sm" variant="ghost" :class="filter === 'issues' ? 'bg-[var(--panel-3)] text-[var(--ink)]' : 'text-[var(--muted)]'" @click="filter = 'issues'">需修复</Button>
+
+      <div class="flex min-w-0 flex-wrap items-center justify-between gap-3">
+        <div
+          class="flex max-w-full flex-wrap items-center gap-1 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--panel)] p-1"
+          role="group"
+        >
+          <Button
+            v-for="tab in filterTabs"
+            :key="tab.id"
+            size="sm"
+            variant="ghost"
+            :aria-pressed="filter === tab.id"
+            :class="filter === tab.id ? 'bg-[var(--panel-3)] text-[var(--ink)]' : 'text-[var(--muted)]'"
+            @click="filter = tab.id"
+          >
+            {{ tab.label }}
+          </Button>
+        </div>
+
+        <label class="relative min-w-[220px] flex-1 max-w-[320px] max-[680px]:max-w-none max-[680px]:min-w-full">
+          <Search class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-[var(--subtle)]" aria-hidden="true" />
+          <Input
+            v-model="searchQuery"
+            class="min-h-9 bg-[var(--panel)] pr-3 pl-9 text-xs"
+            :placeholder="copy.searchPlaceholder"
+            :aria-label="copy.searchPlaceholder"
+          />
+        </label>
       </div>
     </div>
 
+    <!-- Server List -->
     <section class="min-w-0 overflow-hidden rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--panel)]">
-      <div v-if="query.isPending.value" class="p-8 text-center text-sm text-[var(--muted)]">正在扫描各客户端 MCP 配置…</div>
-      <div v-else-if="filtered.length === 0" class="p-8 text-center text-sm text-[var(--muted)]">暂无匹配的 MCP 服务器</div>
-      <div v-else class="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1.5 p-2.5">
+      <div v-if="serversQuery.isPending.value" class="p-8 text-center text-sm text-[var(--muted)]">
+        {{ copy.loading }}
+      </div>
+      <div v-else-if="filteredServers.length === 0" class="p-8 text-center text-sm text-[var(--muted)]">
+        {{ copy.empty }}
+      </div>
+      <div v-else class="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2 p-2.5">
         <article
-          v-for="srv in filtered"
+          v-for="srv in filteredServers"
           :key="srv.id"
-          class="flex min-w-0 items-center gap-3.5 rounded-[var(--radius-sm)] px-3.5 py-3 transition-colors hover:bg-[var(--panel-2)] max-[680px]:flex-wrap"
+          class="flex min-w-0 items-start gap-3.5 rounded-[var(--radius-sm)] border border-transparent px-3.5 py-3 transition-colors hover:border-[var(--border)] hover:bg-[var(--panel-2)] max-[780px]:flex-wrap"
         >
+          <!-- Icon Tile -->
           <div
             class="grid size-9 shrink-0 place-items-center rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--panel-2)] font-[var(--font-mono)] text-[11px] font-bold"
-            :class="srv.health === 'healthy' ? 'text-[var(--accent)]' : 'text-[var(--warning)]'"
+            :class="
+              srv.managementState === 'external_readonly'
+                ? 'text-[var(--subtle)]'
+                : srv.health === 'broken_path' || srv.managementState === 'drifted'
+                  ? 'text-[var(--warning)]'
+                  : 'text-[var(--accent)]'
+            "
           >
-            MCP
+            <Lock v-if="srv.managementState === 'external_readonly'" class="size-4" aria-hidden="true" />
+            <span v-else>MCP</span>
           </div>
+
+          <!-- Content -->
           <div class="min-w-0 flex-1">
-            <div class="flex flex-wrap items-center gap-2">
+            <div class="flex flex-wrap items-center gap-1.5">
               <strong class="text-sm text-[var(--ink)]">{{ srv.name }}</strong>
-              <Badge :variant="srv.health === 'healthy' ? 'success' : 'warning'">{{ srv.health === "healthy" ? "健康" : "⚠ 路径失效" }}</Badge>
+
+              <Badge :variant="managementBadgeVariant(srv.managementState)">
+                <Lock v-if="srv.managementState === 'external_readonly'" class="size-3" aria-hidden="true" />
+                {{ copy.managementState[srv.managementState] }}
+              </Badge>
+
+              <Badge v-if="srv.health === 'broken_path'" variant="warning">
+                <AlertTriangle class="size-3" aria-hidden="true" />
+                {{ copy.health.broken_path }}
+              </Badge>
+
               <span v-if="srv.sourceLabel" class="group/tip relative inline-flex">
                 <Badge
-                  :variant="srv.sourceType === 'npx_cache' ? 'warning' : srv.sourceType === 'external_app' ? 'warning' : 'default'"
+                  :variant="srv.sourceType === 'npx_cache' || srv.sourceType === 'external_app' ? 'warning' : 'default'"
                 >
                   {{ srv.sourceLabel }}
                 </Badge>
@@ -215,6 +656,7 @@ async function submitCreate() {
                   {{ srv.sourceDetail }}
                 </span>
               </span>
+
               <span class="group/tip relative inline-flex">
                 <Badge variant="default">{{ srv.transport }}</Badge>
                 <span
@@ -223,124 +665,186 @@ async function submitCreate() {
                   {{ transportTooltip(srv.transport) }}
                 </span>
               </span>
-              <Badge v-if="srv.maskedEnv" variant="default">ENV 已脱敏</Badge>
+
+              <Badge v-if="formatRedactionLabel(srv, copy)" variant="default">
+                {{ formatRedactionLabel(srv, copy) }}
+              </Badge>
             </div>
-            <div class="mt-1 truncate font-[var(--font-mono)] text-xs text-[var(--muted)]">
-              {{ srv.command ? `${srv.command} ${(srv.args ?? []).join(' ')}` : srv.url || srv.healthNote }}
+
+            <!-- Redacted Command / URL -->
+            <div class="mt-1 truncate font-[var(--font-mono)] text-xs text-[var(--muted)]" :title="formatCommandLine(srv)">
+              {{ formatCommandLine(srv) }}
             </div>
-            <div v-if="srv.issues.length > 0" class="mt-1 text-xs text-[var(--warning)]">{{ srv.issues[0].reason }}</div>
-            <div class="mt-2 flex flex-wrap gap-1.5">
-              <span
-                v-for="hid in HARNESS_IDS"
+
+            <!-- Readonly Reason -->
+            <div
+              v-if="srv.managementState === 'external_readonly'"
+              class="mt-1 flex items-start gap-1.5 text-xs text-[var(--subtle)]"
+            >
+              <Lock class="mt-0.5 size-3 shrink-0 text-[var(--warning)]" aria-hidden="true" />
+              <span>{{ srv.readonlyReason || copy.readonlyBanner.defaultReason }}</span>
+            </div>
+
+            <!-- Broken Path Issue -->
+            <div v-if="srv.issues.length > 0" class="mt-1 text-xs text-[var(--warning)]">
+              {{ srv.issues[0]?.reason }}
+            </div>
+
+            <!-- 6-Harness Interactive Capsules -->
+            <div class="mt-2.5 flex flex-wrap gap-1.5">
+              <Button
+                v-for="hid in MCP_HARNESS_IDS"
                 :key="hid"
-                class="rounded border px-2 py-0.5 font-[var(--font-mono)] text-[11px]"
-                :class="srv.bindings?.[hid] ? 'border-[var(--accent-line)] bg-[var(--accent-soft)] text-[var(--accent)]' : 'border-[var(--border)] bg-[var(--panel-2)] text-[var(--subtle)] opacity-55'"
+                size="sm"
+                variant="outline"
+                class="min-h-7 gap-1 px-2 py-0.5 font-[var(--font-mono)] text-[11px]"
+                :class="capsuleClasses(resolveHarnessState(srv, hid))"
+                :data-harness="hid"
+                :data-binding-state="resolveHarnessState(srv, hid)"
+                :disabled="resolveHarnessState(srv, hid) === 'readonly_external' || isPlanBusy"
+                :aria-label="capsuleTitle(srv, hid)"
+                :title="capsuleTitle(srv, hid)"
+                @click="handleCapsuleClick(srv, hid)"
               >
-                {{ hid }}
-              </span>
+                <Check
+                  v-if="resolveHarnessState(srv, hid) === 'synced'"
+                  class="size-3 shrink-0"
+                  aria-hidden="true"
+                />
+                <AlertTriangle
+                  v-else-if="resolveHarnessState(srv, hid) === 'drifted'"
+                  class="size-3 shrink-0"
+                  aria-hidden="true"
+                />
+                <Eye
+                  v-else-if="resolveHarnessState(srv, hid) === 'unmanaged'"
+                  class="size-3 shrink-0"
+                  aria-hidden="true"
+                />
+                <Wrench
+                  v-else-if="resolveHarnessState(srv, hid) === 'broken_path'"
+                  class="size-3 shrink-0"
+                  aria-hidden="true"
+                />
+                <Lock
+                  v-else-if="resolveHarnessState(srv, hid) === 'readonly_external'"
+                  class="size-3 shrink-0"
+                  aria-hidden="true"
+                />
+                <Circle
+                  v-else
+                  class="size-2.5 shrink-0 opacity-60"
+                  aria-hidden="true"
+                />
+                <span>{{ harnessLabel(hid, copy) }}</span>
+              </Button>
             </div>
           </div>
-          <div class="flex shrink-0 items-center gap-2">
-            <Button v-if="srv.issues.length > 0" size="sm" variant="primary" @click="openFixModal(srv)">一键修复 Diff…</Button>
-            <Button v-else size="sm" @click="openFixModal(srv)">查看配置</Button>
-            <Button size="sm" variant="destructive" @click="pendingDelete = srv">删除</Button>
+
+          <!-- Row Actions -->
+          <div class="flex shrink-0 flex-wrap items-center gap-1.5 max-[780px]:w-full max-[780px]:justify-end">
+            <template v-if="srv.managementState !== 'external_readonly'">
+              <Button
+                v-if="srv.managementState === 'observed'"
+                size="sm"
+                variant="primary"
+                :disabled="isPlanBusy"
+                @click="triggerAdopt(srv)"
+              >
+                {{ copy.actions.adopt }}
+              </Button>
+              <Button
+                v-if="srv.managementState === 'drifted'"
+                size="sm"
+                variant="primary"
+                :disabled="isPlanBusy"
+                @click="openDriftAdoptDialog('sync', srv)"
+              >
+                <GitCompare class="size-3.5" aria-hidden="true" />
+                {{ copy.actions.resolveDrift }}
+              </Button>
+              <Button
+                v-if="srv.issues.length > 0"
+                size="sm"
+                variant="primary"
+                :disabled="isPlanBusy"
+                @click="triggerFix(srv)"
+              >
+                <Wrench class="size-3.5" aria-hidden="true" />
+                {{ copy.actions.fixPath }}
+              </Button>
+            </template>
+
+            <Button size="sm" @click="openDetailDialog(srv)">
+              {{ copy.actions.details }}
+            </Button>
+
+            <template v-if="srv.managementState !== 'external_readonly'">
+              <Button size="sm" variant="outline" :disabled="isPlanBusy" @click="openEditDialog(srv)">
+                <Pencil class="size-3.5" aria-hidden="true" />
+                {{ copy.actions.edit }}
+              </Button>
+              <Button size="sm" variant="destructive" :disabled="isPlanBusy" @click="triggerDelete(srv, 'all')">
+                <Trash2 class="size-3.5" aria-hidden="true" />
+                {{ copy.actions.delete }}
+              </Button>
+            </template>
           </div>
         </article>
       </div>
     </section>
 
-    <!-- MCP Config / Fix Diff Dialog -->
-    <AppDialog
-      :open="fixOpen"
-      :title="`${activeServer?.issues.length ? 'MCP 失效路径修复 Diff' : 'MCP 配置详情'} · ${activeServer?.name ?? ''}`"
-      size="lg"
-      @update:open="fixOpen = $event"
-    >
-      <div v-if="activeServer" class="grid gap-3">
-        <div v-if="activeServer.sourceLabel || activeServer.sourceDetail" class="rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--panel-2)] px-3 py-2 text-xs text-[var(--muted)]">
-          <span class="font-semibold text-[var(--ink)]">来源：{{ activeServer.sourceLabel }}</span>
-          <span v-if="activeServer.sourceDetail"> · {{ activeServer.sourceDetail }}</span>
-        </div>
-        <div v-if="activeServer.issues.length > 0" class="rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg)] font-[var(--font-mono)] text-xs leading-6">
-          <div class="border-b border-[var(--border)] bg-[var(--panel-2)] px-3 py-1.5 text-[11px] text-[var(--muted)]">
-            {{ activeServer.issues[0].configPath }}
-          </div>
-          <div class="bg-red-500/15 px-3 py-1 text-red-200">- "command": "{{ activeServer.issues[0].currentCommand }}"</div>
-          <div class="bg-emerald-500/15 px-3 py-1 text-emerald-200">+ "command": "{{ activeServer.issues[0].suggestedCommand || activeServer.name }}"</div>
-        </div>
-        <div v-else class="rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg)] p-3 font-[var(--font-mono)] text-xs text-[var(--muted)]">
-          <div>transport: {{ activeServer.transport }}</div>
-          <div v-if="activeServer.command">command: {{ activeServer.command }} {{ (activeServer.args ?? []).join(" ") }}</div>
-          <div v-if="activeServer.url">url: {{ activeServer.url }}</div>
-          <div v-if="activeServer.maskedEnv">env: {{ JSON.stringify(activeServer.maskedEnv) }}</div>
-        </div>
-        <div v-if="activeServer.configPaths && Object.keys(activeServer.configPaths).length > 0" class="rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg)] p-3 text-xs">
-          <div class="mb-1.5 font-semibold text-[var(--muted)]">写入配置文件位置</div>
-          <div v-for="(cfgPath, hid) in activeServer.configPaths" :key="hid" class="flex items-baseline gap-2 font-[var(--font-mono)] text-[11px] leading-5 text-[var(--muted)]">
-            <span class="w-24 shrink-0 text-[var(--accent)]">{{ hid }}</span>
-            <span class="truncate">{{ cfgPath }}</span>
-          </div>
-        </div>
-      </div>
-      <template #footer>
-        <div class="flex w-full items-center justify-between gap-2">
-          <Button v-if="activeServer" variant="destructive" @click="pendingDelete = activeServer">删除 MCP</Button>
-          <div class="flex gap-2">
-            <Button @click="fixOpen = false">关闭</Button>
-            <Button v-if="activeServer && activeServer.issues.length > 0 && activeServer.issues[0].suggestedCommand" variant="primary" :loading="busy" @click="applyFix">备份并修复配置</Button>
-          </div>
-        </div>
-      </template>
-    </AppDialog>
+    <!-- Plan Diff Preview & Confirm Dialog -->
+    <McpPlanPreviewDialog
+      :open="planDialogOpen"
+      :plan="activePlan"
+      :server-name="planServerName"
+      :loading="planLoading"
+      :applying="applyPlanMutation.isPending.value"
+      :error="planError"
+      :can-retry="lastPlanFactory !== null"
+      @update:open="handlePlanDialogOpen"
+      @confirm="handleConfirmApply"
+      @retry="handleRetryPlan"
+    />
 
-    <!-- Delete MCP Confirm Dialog -->
-    <AppDialog
-      :open="pendingDelete !== null"
-      :title="`确认删除 MCP「${pendingDelete?.name ?? ''}」？`"
-      size="md"
-      @update:open="pendingDelete = $event ? pendingDelete : null"
-    >
-      <p class="text-sm text-[var(--muted)]">
-        将从所有已配置的客户端文件中移除该 MCP 服务器。如不需要留存副本，可直接删除以节省空间。
-      </p>
-      <template #footer>
-        <div class="flex w-full justify-end gap-2">
-          <Button @click="pendingDelete = null">取消</Button>
-          <Button variant="outline" :disabled="busy" @click="confirmDeleteMCP(false)">备份并删除</Button>
-          <Button variant="destructive" :loading="busy" @click="confirmDeleteMCP(true)">直接删除（不备份）</Button>
-        </div>
-      </template>
-    </AppDialog>
+    <!-- Multi-Harness Drift / Adopt Source Dialog -->
+    <McpDriftAdoptDialog
+      :open="driftAdoptOpen"
+      :mode="driftAdoptMode"
+      :server="driftAdoptServer"
+      :initial-source-harness="driftAdoptSource"
+      :initial-bind-targets="driftAdoptBindTargets"
+      :pending="createAdoptPlanMutation.isPending.value || createSyncPlanMutation.isPending.value"
+      :error="driftAdoptError"
+      @update:open="driftAdoptOpen = $event"
+      @submit-adopt="handleSubmitAdopt"
+      @submit-sync="handleSubmitSync"
+    />
 
-    <!-- Create MCP Dialog -->
-    <AppDialog :open="createOpen" title="新增 MCP 服务器" size="lg" @update:open="createOpen = $event">
-      <div class="grid gap-3">
-        <div
-          v-if="errorMessage"
-          role="alert"
-          class="rounded-[var(--radius-sm)] border border-[var(--destructive-line)] bg-[var(--destructive-soft)] px-3 py-2 text-xs text-[var(--destructive)]"
-        >
-          {{ errorMessage }}
-        </div>
-        <label class="grid gap-1 text-xs text-[var(--muted)]">
-          <span>服务名称</span>
-          <Input v-model="createForm.name" placeholder="例如：codegraph" />
-        </label>
-        <label class="grid gap-1 text-xs text-[var(--muted)]">
-          <span>执行命令 (command)</span>
-          <Input v-model="createForm.command" placeholder="例如：codegraph" />
-        </label>
-        <label class="grid gap-1 text-xs text-[var(--muted)]">
-          <span>参数 (空格分隔)</span>
-          <Input v-model="createForm.argsText" placeholder="例如：serve --mcp" />
-        </label>
-      </div>
-      <template #footer>
-        <div class="flex w-full justify-end gap-2">
-          <Button @click="createOpen = false">取消</Button>
-          <Button variant="primary" :loading="busy" @click="submitCreate">写入配置</Button>
-        </div>
-      </template>
-    </AppDialog>
+    <!-- Create / Edit MCP Dialog -->
+    <McpUpsertDialog
+      :open="upsertOpen"
+      :editing-server="editingServer"
+      :pending="createUpsertPlanMutation.isPending.value"
+      :error="upsertError"
+      @update:open="upsertOpen = $event"
+      @submit="handleSubmitUpsert"
+    />
+
+    <!-- Detail Dialog -->
+    <McpDetailDialog
+      :open="detailServerId !== null"
+      :server="activeDetailServer"
+      :loading="detailQuery.isPending.value"
+      :busy="isPlanBusy"
+      @update:open="detailServerId = $event ? detailServerId : null"
+      @edit="openEditDialog"
+      @adopt="triggerAdopt"
+      @sync="openDriftAdoptDialog('sync', $event)"
+      @fix="triggerFix"
+      @delete-bindings="triggerDelete($event, 'bindings_only')"
+      @delete-all="triggerDelete($event, 'all')"
+    />
   </div>
 </template>

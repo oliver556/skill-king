@@ -61,6 +61,13 @@ const plugins = {
   operations: () => [...plugins.all, "operations"] as const,
 };
 
+const mcp = {
+  all: ["mcp"] as const,
+  list: () => [...mcp.all, "servers"] as const,
+  details: () => [...mcp.all, "detail"] as const,
+  detail: (id: string) => [...mcp.details(), id] as const,
+};
+
 const settings = {
   all: ["settings"] as const,
   detail: () => [...settings.all, "detail"] as const,
@@ -75,4 +82,4 @@ const health = {
   all: ["health"] as const,
 };
 
-export const queryKeys = { skills, overview, plans, operations, tools, toolOperations, clients, logs, marketplace, plugins, settings, doctor, health } as const;
+export const queryKeys = { skills, overview, plans, operations, tools, toolOperations, clients, logs, marketplace, plugins, mcp, settings, doctor, health } as const;

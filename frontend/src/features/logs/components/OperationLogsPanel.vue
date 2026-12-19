@@ -31,7 +31,7 @@ import RollbackPlanDialog from "./RollbackPlanDialog.vue";
 interface UnifiedOperationRow {
   key: string;
   id: string;
-  entityType: "skill" | "plugin" | "tool";
+  entityType: "skill" | "plugin" | "mcp" | "tool";
   actionCategory: "install" | "update" | "repair" | "uninstall" | "rollback" | "skill";
   actionLabel: string;
   symbol: string;
@@ -83,6 +83,7 @@ const typeOptions = computed<readonly SelectOption[]>(() => [
   { value: "all", label: copy.value.allTypes },
   { value: "skill", label: copy.value.type.skill },
   { value: "plugin", label: copy.value.type.plugin },
+  { value: "mcp", label: copy.value.type.mcp },
   { value: "tool", label: copy.value.type.tool },
 ]);
 
@@ -121,8 +122,8 @@ function actionCategoryFor(raw: string): UnifiedOperationRow["actionCategory"] {
   if (raw.includes("rollback")) return "rollback";
   if (raw.includes("install") && !raw.includes("uninstall")) return "install";
   if (raw.includes("uninstall") || raw.includes("delete")) return "uninstall";
-  if (raw.includes("update")) return "update";
-  if (raw.includes("repair")) return "repair";
+  if (raw.includes("update") || raw.includes("sync")) return "update";
+  if (raw.includes("repair") || raw.includes("fix")) return "repair";
   return "skill";
 }
 
@@ -142,6 +143,13 @@ function symbolFor(raw: string): string {
     enable: "ON",
     disable: "OF",
     rollback: "RB",
+    mcp_adopt: "AD",
+    mcp_upsert: "ED",
+    mcp_bind: "ON",
+    mcp_unbind: "OF",
+    mcp_sync: "SY",
+    mcp_fix: "FX",
+    mcp_delete: "RM",
   };
   return map[raw] ?? "OP";
 }
@@ -166,7 +174,7 @@ function normalizeStatus(raw: string): { key: string; label: string; variant: Un
 }
 
 function typeBadgeVariant(type: UnifiedOperationRow["entityType"]) {
-  if (type === "skill") return "default" as const;
+  if (type === "skill" || type === "mcp") return "default" as const;
   if (type === "plugin") return "warning" as const;
   return "success" as const;
 }
@@ -202,16 +210,19 @@ const operations = computed<UnifiedOperationRow[]>(() => {
     seenAuditIds.add(op.id);
     const rawKind = (op.kind ?? "skill").toLowerCase();
     const isPluginOp = Boolean(op.pluginId) || rawKind.startsWith("plugin_");
+    const isMcpOp = Boolean(op.mcpServerId) || rawKind.startsWith("mcp_");
     const st = normalizeStatus(op.status);
-    const normalizedAction = rawKind.replace(/^plugin_/, "");
+    const normalizedAction = isPluginOp ? rawKind.replace(/^plugin_/, "") : rawKind;
     const resolvedName = isPluginOp
       ? (op.pluginId ?? op.id.slice(0, 12))
-      : ((op.skillId && skillNameMap.value.get(op.skillId))
-        || (op.skillId ? `Skill (${op.skillId.slice(0, 8)})` : op.id.slice(0, 12)));
+      : isMcpOp
+        ? (op.mcpServerId ?? op.id.slice(0, 12))
+        : ((op.skillId && skillNameMap.value.get(op.skillId))
+          || (op.skillId ? `Skill (${op.skillId.slice(0, 8)})` : op.id.slice(0, 12)));
     rows.push({
       key: `op-${op.id}`,
       id: op.id,
-      entityType: isPluginOp ? "plugin" : "skill",
+      entityType: isPluginOp ? "plugin" : isMcpOp ? "mcp" : "skill",
       actionCategory: actionCategoryFor(rawKind),
       actionLabel: actionLabelFor(normalizedAction),
       symbol: symbolFor(normalizedAction),

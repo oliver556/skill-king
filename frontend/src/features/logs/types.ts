@@ -44,7 +44,7 @@ export interface OperationDetailEvent {
 
 export interface OperationDetailModel {
   id: string;
-  entityType: "skill" | "plugin" | "tool";
+  entityType: "skill" | "plugin" | "mcp" | "tool";
   targetName: string;
   actionLabel: string;
   status: string;
