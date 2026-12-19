@@ -184,6 +184,108 @@ func (e HookHealthStatus) Valid() bool {
 	}
 }
 
+// Defines values for MCPDeletePlanRequestScope.
+const (
+	All          MCPDeletePlanRequestScope = "all"
+	BindingsOnly MCPDeletePlanRequestScope = "bindings_only"
+)
+
+// Valid indicates whether the value is a known member of the MCPDeletePlanRequestScope enum.
+func (e MCPDeletePlanRequestScope) Valid() bool {
+	switch e {
+	case All:
+		return true
+	case BindingsOnly:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MCPFileDiffKind.
+const (
+	MCPFileDiffKindCreated   MCPFileDiffKind = "created"
+	MCPFileDiffKindDeleted   MCPFileDiffKind = "deleted"
+	MCPFileDiffKindModified  MCPFileDiffKind = "modified"
+	MCPFileDiffKindUnchanged MCPFileDiffKind = "unchanged"
+)
+
+// Valid indicates whether the value is a known member of the MCPFileDiffKind enum.
+func (e MCPFileDiffKind) Valid() bool {
+	switch e {
+	case MCPFileDiffKindCreated:
+		return true
+	case MCPFileDiffKindDeleted:
+		return true
+	case MCPFileDiffKindModified:
+		return true
+	case MCPFileDiffKindUnchanged:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MCPHarnessBindingState.
+const (
+	MCPBindingBrokenPath       MCPHarnessBindingState = "broken_path"
+	MCPBindingDisabled         MCPHarnessBindingState = "disabled"
+	MCPBindingDrifted          MCPHarnessBindingState = "drifted"
+	MCPBindingReadonlyExternal MCPHarnessBindingState = "readonly_external"
+	MCPBindingSynced           MCPHarnessBindingState = "synced"
+	MCPBindingUnmanaged        MCPHarnessBindingState = "unmanaged"
+)
+
+// Valid indicates whether the value is a known member of the MCPHarnessBindingState enum.
+func (e MCPHarnessBindingState) Valid() bool {
+	switch e {
+	case MCPBindingBrokenPath:
+		return true
+	case MCPBindingDisabled:
+		return true
+	case MCPBindingDrifted:
+		return true
+	case MCPBindingReadonlyExternal:
+		return true
+	case MCPBindingSynced:
+		return true
+	case MCPBindingUnmanaged:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MCPHarnessKind.
+const (
+	MCPHarnessAntigravity MCPHarnessKind = "antigravity"
+	MCPHarnessClaude      MCPHarnessKind = "claude"
+	MCPHarnessCodex       MCPHarnessKind = "codex"
+	MCPHarnessCursor      MCPHarnessKind = "cursor"
+	MCPHarnessGemini      MCPHarnessKind = "gemini"
+	MCPHarnessOpenCode    MCPHarnessKind = "opencode"
+)
+
+// Valid indicates whether the value is a known member of the MCPHarnessKind enum.
+func (e MCPHarnessKind) Valid() bool {
+	switch e {
+	case MCPHarnessAntigravity:
+		return true
+	case MCPHarnessClaude:
+		return true
+	case MCPHarnessCodex:
+		return true
+	case MCPHarnessCursor:
+		return true
+	case MCPHarnessGemini:
+		return true
+	case MCPHarnessOpenCode:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for MCPHealthStatus.
 const (
 	MCPHealthStatusBrokenPath MCPHealthStatus = "broken_path"
@@ -199,6 +301,75 @@ func (e MCPHealthStatus) Valid() bool {
 	case MCPHealthStatusDrift:
 		return true
 	case MCPHealthStatusHealthy:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MCPManagementState.
+const (
+	MCPManagementDisabled         MCPManagementState = "disabled"
+	MCPManagementDrifted          MCPManagementState = "drifted"
+	MCPManagementExternalReadonly MCPManagementState = "external_readonly"
+	MCPManagementManaged          MCPManagementState = "managed"
+	MCPManagementObserved         MCPManagementState = "observed"
+)
+
+// Valid indicates whether the value is a known member of the MCPManagementState enum.
+func (e MCPManagementState) Valid() bool {
+	switch e {
+	case MCPManagementDisabled:
+		return true
+	case MCPManagementDrifted:
+		return true
+	case MCPManagementExternalReadonly:
+		return true
+	case MCPManagementManaged:
+		return true
+	case MCPManagementObserved:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MCPOwnershipClass.
+const (
+	MCPOwnershipBuiltinRuntime    MCPOwnershipClass = "builtin_runtime"
+	MCPOwnershipExternalEphemeral MCPOwnershipClass = "external_ephemeral"
+	MCPOwnershipPluginComponent   MCPOwnershipClass = "plugin_component"
+	MCPOwnershipPortable          MCPOwnershipClass = "portable"
+)
+
+// Valid indicates whether the value is a known member of the MCPOwnershipClass enum.
+func (e MCPOwnershipClass) Valid() bool {
+	switch e {
+	case MCPOwnershipBuiltinRuntime:
+		return true
+	case MCPOwnershipExternalEphemeral:
+		return true
+	case MCPOwnershipPluginComponent:
+		return true
+	case MCPOwnershipPortable:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MCPSyncPlanRequestDirection.
+const (
+	PullHarness   MCPSyncPlanRequestDirection = "pull_harness"
+	PushCanonical MCPSyncPlanRequestDirection = "push_canonical"
+)
+
+// Valid indicates whether the value is a known member of the MCPSyncPlanRequestDirection enum.
+func (e MCPSyncPlanRequestDirection) Valid() bool {
+	switch e {
+	case PullHarness:
+		return true
+	case PushCanonical:
 		return true
 	default:
 		return false
@@ -816,22 +987,22 @@ func (e SkillEvidenceKind) Valid() bool {
 
 // Defines values for SkillFileChangeKind.
 const (
-	SkillFileChangeKindAdded    SkillFileChangeKind = "added"
-	SkillFileChangeKindConflict SkillFileChangeKind = "conflict"
-	SkillFileChangeKindDeleted  SkillFileChangeKind = "deleted"
-	SkillFileChangeKindModified SkillFileChangeKind = "modified"
+	Added    SkillFileChangeKind = "added"
+	Conflict SkillFileChangeKind = "conflict"
+	Deleted  SkillFileChangeKind = "deleted"
+	Modified SkillFileChangeKind = "modified"
 )
 
 // Valid indicates whether the value is a known member of the SkillFileChangeKind enum.
 func (e SkillFileChangeKind) Valid() bool {
 	switch e {
-	case SkillFileChangeKindAdded:
+	case Added:
 		return true
-	case SkillFileChangeKindConflict:
+	case Conflict:
 		return true
-	case SkillFileChangeKindDeleted:
+	case Deleted:
 		return true
-	case SkillFileChangeKindModified:
+	case Modified:
 		return true
 	default:
 		return false
@@ -891,6 +1062,13 @@ const (
 	SkillPlanKindDelete             SkillPlanKind = "delete"
 	SkillPlanKindEdit               SkillPlanKind = "edit"
 	SkillPlanKindMarketplaceInstall SkillPlanKind = "marketplace_install"
+	SkillPlanKindMcpAdopt           SkillPlanKind = "mcp_adopt"
+	SkillPlanKindMcpBind            SkillPlanKind = "mcp_bind"
+	SkillPlanKindMcpDelete          SkillPlanKind = "mcp_delete"
+	SkillPlanKindMcpFix             SkillPlanKind = "mcp_fix"
+	SkillPlanKindMcpSync            SkillPlanKind = "mcp_sync"
+	SkillPlanKindMcpUnbind          SkillPlanKind = "mcp_unbind"
+	SkillPlanKindMcpUpsert          SkillPlanKind = "mcp_upsert"
 	SkillPlanKindPluginDisable      SkillPlanKind = "plugin_disable"
 	SkillPlanKindPluginEnable       SkillPlanKind = "plugin_enable"
 	SkillPlanKindPluginUninstall    SkillPlanKind = "plugin_uninstall"
@@ -914,6 +1092,20 @@ func (e SkillPlanKind) Valid() bool {
 	case SkillPlanKindEdit:
 		return true
 	case SkillPlanKindMarketplaceInstall:
+		return true
+	case SkillPlanKindMcpAdopt:
+		return true
+	case SkillPlanKindMcpBind:
+		return true
+	case SkillPlanKindMcpDelete:
+		return true
+	case SkillPlanKindMcpFix:
+		return true
+	case SkillPlanKindMcpSync:
+		return true
+	case SkillPlanKindMcpUnbind:
+		return true
+	case SkillPlanKindMcpUpsert:
 		return true
 	case SkillPlanKindPluginDisable:
 		return true
@@ -1923,6 +2115,44 @@ type HooksSummary struct {
 	Zombie   int `json:"zombie"`
 }
 
+// MCPAdoptPlanRequest defines model for MCPAdoptPlanRequest.
+type MCPAdoptPlanRequest struct {
+	AlignOtherHarnesses *bool             `json:"alignOtherHarnesses,omitempty"`
+	BindTargets         *[]MCPHarnessKind `json:"bindTargets,omitempty"`
+	SourceHarness       *MCPHarnessKind   `json:"sourceHarness,omitempty"`
+}
+
+// MCPBindPlanRequest defines model for MCPBindPlanRequest.
+type MCPBindPlanRequest struct {
+	Harnesses []MCPHarnessKind `json:"harnesses"`
+}
+
+// MCPDeletePlanRequest defines model for MCPDeletePlanRequest.
+type MCPDeletePlanRequest struct {
+	Harnesses *[]MCPHarnessKind          `json:"harnesses,omitempty"`
+	Scope     *MCPDeletePlanRequestScope `json:"scope,omitempty"`
+}
+
+// MCPDeletePlanRequestScope defines model for MCPDeletePlanRequest.Scope.
+type MCPDeletePlanRequestScope string
+
+// MCPFileDiff defines model for MCPFileDiff.
+type MCPFileDiff struct {
+	Harness     *string         `json:"harness,omitempty"`
+	Kind        MCPFileDiffKind `json:"kind"`
+	Path        string          `json:"path"`
+	UnifiedDiff string          `json:"unifiedDiff"`
+}
+
+// MCPFileDiffKind defines model for MCPFileDiff.Kind.
+type MCPFileDiffKind string
+
+// MCPHarnessBindingState defines model for MCPHarnessBindingState.
+type MCPHarnessBindingState string
+
+// MCPHarnessKind defines model for MCPHarnessKind.
+type MCPHarnessKind string
+
 // MCPHealthStatus defines model for MCPHealthStatus.
 type MCPHealthStatus string
 
@@ -1941,34 +2171,106 @@ type MCPListResponse struct {
 	Summary MCPSummary      `json:"summary"`
 }
 
+// MCPManagementState defines model for MCPManagementState.
+type MCPManagementState string
+
+// MCPOwnershipClass defines model for MCPOwnershipClass.
+type MCPOwnershipClass string
+
+// MCPPlanContext defines model for MCPPlanContext.
+type MCPPlanContext struct {
+	AffectedHarnesses   []string      `json:"affectedHarnesses"`
+	AlignOtherHarnesses *bool         `json:"alignOtherHarnesses,omitempty"`
+	BindTargets         *[]string     `json:"bindTargets,omitempty"`
+	Direction           *string       `json:"direction,omitempty"`
+	FileDiffs           []MCPFileDiff `json:"fileDiffs"`
+	Scope               *string       `json:"scope,omitempty"`
+	ServerId            string        `json:"serverId"`
+	SourceHarness       *string       `json:"sourceHarness,omitempty"`
+}
+
+// MCPRedactionSummary defines model for MCPRedactionSummary.
+type MCPRedactionSummary struct {
+	ArgCount    int  `json:"argCount"`
+	EnvCount    int  `json:"envCount"`
+	HeaderCount int  `json:"headerCount"`
+	UrlRedacted bool `json:"urlRedacted"`
+}
+
 // MCPServerItem defines model for MCPServerItem.
 type MCPServerItem struct {
-	Args         *[]string          `json:"args,omitempty"`
-	Bindings     map[string]bool    `json:"bindings"`
-	Command      *string            `json:"command,omitempty"`
-	ConfigPaths  *map[string]string `json:"configPaths,omitempty"`
-	Health       MCPHealthStatus    `json:"health"`
-	HealthNote   string             `json:"healthNote"`
-	Id           string             `json:"id"`
-	Issues       []MCPIssue         `json:"issues"`
-	MaskedEnv    *map[string]string `json:"maskedEnv,omitempty"`
-	Name         string             `json:"name"`
-	SourceDetail *string            `json:"sourceDetail,omitempty"`
-	SourceLabel  string             `json:"sourceLabel"`
-	SourceType   string             `json:"sourceType"`
-	Transport    MCPTransport       `json:"transport"`
-	Url          *string            `json:"url,omitempty"`
+	Args             *[]string                         `json:"args,omitempty"`
+	Bindings         map[string]bool                   `json:"bindings"`
+	Command          *string                           `json:"command,omitempty"`
+	ConfigPaths      *map[string]string                `json:"configPaths,omitempty"`
+	ContentHash      *string                           `json:"contentHash,omitempty"`
+	Cwd              *string                           `json:"cwd,omitempty"`
+	HarnessStates    map[string]MCPHarnessBindingState `json:"harnessStates"`
+	Health           MCPHealthStatus                   `json:"health"`
+	HealthNote       string                            `json:"healthNote"`
+	Id               string                            `json:"id"`
+	Issues           []MCPIssue                        `json:"issues"`
+	ManagementState  MCPManagementState                `json:"managementState"`
+	MaskedEnv        *map[string]string                `json:"maskedEnv,omitempty"`
+	MaskedHeaders    *map[string]string                `json:"maskedHeaders,omitempty"`
+	Name             string                            `json:"name"`
+	OriginHarness    *string                           `json:"originHarness,omitempty"`
+	OriginPluginId   *string                           `json:"originPluginId,omitempty"`
+	OwnershipClass   MCPOwnershipClass                 `json:"ownershipClass"`
+	ReadonlyReason   *string                           `json:"readonlyReason,omitempty"`
+	RedactionSummary *MCPRedactionSummary              `json:"redactionSummary,omitempty"`
+	SourceDetail     *string                           `json:"sourceDetail,omitempty"`
+	SourceLabel      string                            `json:"sourceLabel"`
+	SourceType       string                            `json:"sourceType"`
+	TimeoutMs        *int                              `json:"timeoutMs,omitempty"`
+	Transport        MCPTransport                      `json:"transport"`
+	Url              *string                           `json:"url,omitempty"`
+	Variants         *map[string]MCPVariantSnapshot    `json:"variants,omitempty"`
 }
 
 // MCPSummary defines model for MCPSummary.
 type MCPSummary struct {
-	Healthy int `json:"healthy"`
-	Issues  int `json:"issues"`
-	Total   int `json:"total"`
+	Drifted  int `json:"drifted"`
+	Healthy  int `json:"healthy"`
+	Issues   int `json:"issues"`
+	Managed  int `json:"managed"`
+	Observed int `json:"observed"`
+	Readonly int `json:"readonly"`
+	Total    int `json:"total"`
 }
+
+// MCPSyncPlanRequest defines model for MCPSyncPlanRequest.
+type MCPSyncPlanRequest struct {
+	Direction       MCPSyncPlanRequestDirection `json:"direction"`
+	SourceHarness   *MCPHarnessKind             `json:"sourceHarness,omitempty"`
+	TargetHarnesses *[]MCPHarnessKind           `json:"targetHarnesses,omitempty"`
+}
+
+// MCPSyncPlanRequestDirection defines model for MCPSyncPlanRequest.Direction.
+type MCPSyncPlanRequestDirection string
 
 // MCPTransport defines model for MCPTransport.
 type MCPTransport string
+
+// MCPUnbindPlanRequest defines model for MCPUnbindPlanRequest.
+type MCPUnbindPlanRequest struct {
+	Harnesses []MCPHarnessKind `json:"harnesses"`
+}
+
+// MCPVariantSnapshot defines model for MCPVariantSnapshot.
+type MCPVariantSnapshot struct {
+	Args          *[]string              `json:"args,omitempty"`
+	BindingState  MCPHarnessBindingState `json:"bindingState"`
+	Command       *string                `json:"command,omitempty"`
+	ConfigPath    string                 `json:"configPath"`
+	DiffSummary   *string                `json:"diffSummary,omitempty"`
+	Fingerprint   string                 `json:"fingerprint"`
+	Harness       MCPHarnessKind         `json:"harness"`
+	MaskedEnv     *map[string]string     `json:"maskedEnv,omitempty"`
+	MaskedHeaders *map[string]string     `json:"maskedHeaders,omitempty"`
+	Transport     MCPTransport           `json:"transport"`
+	Url           *string                `json:"url,omitempty"`
+}
 
 // MarketplaceCacheStatus defines model for MarketplaceCacheStatus.
 type MarketplaceCacheStatus string
@@ -2109,7 +2411,10 @@ type Operation struct {
 	Failure     *ErrorResponse   `json:"failure,omitempty"`
 	Id          string           `json:"id"`
 	Kind        SkillPlanKind    `json:"kind"`
-	PlanId      string           `json:"planId"`
+
+	// McpServerId Present for MCP operations; omitted for Skill/Plugin operations.
+	McpServerId *string `json:"mcpServerId,omitempty"`
+	PlanId      string  `json:"planId"`
 
 	// PluginId Present for Plugin operations; omitted for Skill operations.
 	PluginId   *string `json:"pluginId,omitempty"`
@@ -2564,6 +2869,10 @@ type SkillPlan struct {
 	IncomingContentHash *string              `json:"incomingContentHash,omitempty"`
 	Kind                SkillPlanKind        `json:"kind"`
 	Marketplace         *MarketplaceIdentity `json:"marketplace,omitempty"`
+	Mcp                 *MCPPlanContext      `json:"mcp,omitempty"`
+
+	// McpServerId Present for MCP Plans; omitted for Skill/Plugin Plans.
+	McpServerId *string `json:"mcpServerId,omitempty"`
 
 	// PlanHash Stable hash covering Plan preconditions and ordered actions.
 	PlanHash string `json:"planHash"`
@@ -2631,6 +2940,7 @@ type SkillPlanApplyErrorResponse struct {
 type SkillPlanApplyResponse struct {
 	Applied        bool               `json:"applied"`
 	CompletedAt    time.Time          `json:"completedAt"`
+	McpSnapshot    *MCPListResponse   `json:"mcpSnapshot,omitempty"`
 	OperationId    string             `json:"operationId"`
 	PlanId         string             `json:"planId"`
 	PluginSnapshot *PluginSnapshot    `json:"pluginSnapshot,omitempty"`
@@ -2998,9 +3308,12 @@ type ToolUpdateState string
 type UpsertMCPServerRequest struct {
 	Args      *[]string          `json:"args,omitempty"`
 	Command   *string            `json:"command,omitempty"`
+	Cwd       *string            `json:"cwd,omitempty"`
 	Env       *map[string]string `json:"env,omitempty"`
+	Headers   *map[string]string `json:"headers,omitempty"`
 	Name      string             `json:"name"`
 	Targets   *map[string]bool   `json:"targets,omitempty"`
+	TimeoutMs *int               `json:"timeoutMs,omitempty"`
 	Transport MCPTransport       `json:"transport"`
 	Url       *string            `json:"url,omitempty"`
 }
@@ -3102,11 +3415,32 @@ type CleanHooksJSONRequestBody = HooksCleanRequest
 // CreateMarketplaceSkillInstallPlanJSONRequestBody defines body for CreateMarketplaceSkillInstallPlan for application/json ContentType.
 type CreateMarketplaceSkillInstallPlanJSONRequestBody = MarketplaceInstallPlanRequest
 
+// CreateMCPUpsertPlanJSONRequestBody defines body for CreateMCPUpsertPlan for application/json ContentType.
+type CreateMCPUpsertPlanJSONRequestBody = UpsertMCPServerRequest
+
 // UpsertMCPServerJSONRequestBody defines body for UpsertMCPServer for application/json ContentType.
 type UpsertMCPServerJSONRequestBody = UpsertMCPServerRequest
 
 // FixMCPServerIssueJSONRequestBody defines body for FixMCPServerIssue for application/json ContentType.
 type FixMCPServerIssueJSONRequestBody = FixMCPServerRequest
+
+// CreateMCPAdoptPlanJSONRequestBody defines body for CreateMCPAdoptPlan for application/json ContentType.
+type CreateMCPAdoptPlanJSONRequestBody = MCPAdoptPlanRequest
+
+// CreateMCPBindPlanJSONRequestBody defines body for CreateMCPBindPlan for application/json ContentType.
+type CreateMCPBindPlanJSONRequestBody = MCPBindPlanRequest
+
+// CreateMCPDeletePlanJSONRequestBody defines body for CreateMCPDeletePlan for application/json ContentType.
+type CreateMCPDeletePlanJSONRequestBody = MCPDeletePlanRequest
+
+// CreateMCPFixPlanJSONRequestBody defines body for CreateMCPFixPlan for application/json ContentType.
+type CreateMCPFixPlanJSONRequestBody = FixMCPServerRequest
+
+// CreateMCPSyncPlanJSONRequestBody defines body for CreateMCPSyncPlan for application/json ContentType.
+type CreateMCPSyncPlanJSONRequestBody = MCPSyncPlanRequest
+
+// CreateMCPUnbindPlanJSONRequestBody defines body for CreateMCPUnbindPlan for application/json ContentType.
+type CreateMCPUnbindPlanJSONRequestBody = MCPUnbindPlanRequest
 
 // CreatePluginPlanJSONRequestBody defines body for CreatePluginPlan for application/json ContentType.
 type CreatePluginPlanJSONRequestBody = PluginPlanRequest

@@ -1,10 +1,8 @@
-// REQ-012: MCP Server 五端扫描、Secret 脱敏与断链一键修复
+// REQ-012: MCP Server 6 端统一扫描、Canonical 主库存融合、全链路脱敏、外部只读锁与 Plan/Apply 入口
 package mcp
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -14,175 +12,588 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/oliver556/skill-king/internal/platform"
+	"github.com/oliver556/skill-king/internal/store"
 )
 
-type MCPIssue struct {
-	Harness          string `json:"harness"`
-	ConfigPath       string `json:"configPath"`
-	Reason           string `json:"reason"`
-	CurrentCommand   string `json:"currentCommand,omitempty"`
-	SuggestedCommand string `json:"suggestedCommand,omitempty"`
-}
-
-type MCPServerItem struct {
-	ID           string            `json:"id"`
-	Name         string            `json:"name"`
-	Transport    string            `json:"transport"` // "stdio" | "http"
-	Command      string            `json:"command,omitempty"`
-	Args         []string          `json:"args,omitempty"`
-	URL          string            `json:"url,omitempty"`
-	SourceType   string            `json:"sourceType"`   // "builtin" | "external_app" | "local_tool" | "global_cli" | "npx_cache" | "remote" | "user"
-	SourceLabel  string            `json:"sourceLabel"`  // e.g. "外部应用 · Dimo.app", "内置 · ChatGPT"
-	SourceDetail string            `json:"sourceDetail,omitempty"`
-	ConfigPaths  map[string]string `json:"configPaths,omitempty"`
-	MaskedEnv    map[string]string `json:"maskedEnv,omitempty"`
-	Bindings     map[string]bool   `json:"bindings"`
-	Health       string            `json:"health"` // "healthy" | "broken_path" | "drift"
-	HealthNote   string            `json:"healthNote"`
-	Issues       []MCPIssue        `json:"issues"`
-}
-
-type MCPSummary struct {
-	Total   int `json:"total"`
-	Healthy int `json:"healthy"`
-	Issues  int `json:"issues"`
-}
-
-type MCPListResponse struct {
-	Servers []MCPServerItem `json:"servers"`
-	Summary MCPSummary      `json:"summary"`
-}
-
-type UpsertServerRequest struct {
-	Name      string            `json:"name"`
-	Transport string            `json:"transport"`
-	Command   string            `json:"command"`
-	Args      []string          `json:"args"`
-	URL       string            `json:"url"`
-	Env       map[string]string `json:"env"`
-	Targets   map[string]bool   `json:"targets"`
+type ServiceOptions struct {
+	HomeDir         string
+	DataDir         string
+	PlanStore       *store.PlanStore
+	BackupStore     *store.BackupStore
+	AuditStore      *store.AuditStore
+	ApplyLock       *store.ApplyLock
+	LookPath        func(string) (string, error)
+	Now             func() time.Time
+	PluginOwnership func(serverName string) string
 }
 
 type Service struct {
-	mu      sync.Mutex
-	homeDir string
-	dataDir string
-	look    func(string) (string, error)
-	now     func() time.Time
+	mu              sync.Mutex
+	homeDir         string
+	dataDir         string
+	planStore       *store.PlanStore
+	backupStore     *store.BackupStore
+	auditStore      *store.AuditStore
+	applyLock       *store.ApplyLock
+	look            func(string) (string, error)
+	now             func() time.Time
+	pluginOwnership func(string) string
 }
 
 func NewService(homeDir, dataDir string) *Service {
+	return NewServiceWithOptions(ServiceOptions{
+		HomeDir: homeDir,
+		DataDir: dataDir,
+	})
+}
+
+func NewServiceWithOptions(opts ServiceOptions) *Service {
+	homeDir := opts.HomeDir
 	if homeDir == "" {
 		homeDir, _ = os.UserHomeDir()
 	}
+	dataDir := opts.DataDir
+	planStore := opts.PlanStore
+	if planStore == nil && dataDir != "" {
+		planStore = store.NewPlanStore(filepath.Join(dataDir, "manifests", "plans"))
+	}
+	backupStore := opts.BackupStore
+	if backupStore == nil && dataDir != "" {
+		allowedRoots := []string{filepath.Join(dataDir, "shared", "mcp")}
+		backupStore = store.NewBackupStoreWithAllowedFiles(
+			filepath.Join(dataDir, "backups"),
+			allowedRoots,
+			platform.MCPAllowedConfigFiles(homeDir),
+		)
+	}
+	applyLock := opts.ApplyLock
+	if applyLock == nil && dataDir != "" {
+		applyLock = store.NewApplyLock(filepath.Join(dataDir, "runtime", "apply.lock"))
+	}
+	look := opts.LookPath
+	if look == nil {
+		look = exec.LookPath
+	}
+	nowFn := opts.Now
+	if nowFn == nil {
+		nowFn = time.Now
+	}
 	return &Service{
-		homeDir: homeDir,
-		dataDir: dataDir,
-		look:    exec.LookPath,
-		now:     time.Now,
+		homeDir:         homeDir,
+		dataDir:         dataDir,
+		planStore:       planStore,
+		backupStore:     backupStore,
+		auditStore:      opts.AuditStore,
+		applyLock:       applyLock,
+		look:            look,
+		now:             nowFn,
+		pluginOwnership: opts.PluginOwnership,
 	}
 }
 
-type rawEntry struct {
-	Harness    string
-	ConfigPath string
-	Name       string
-	Transport  string
-	Command    string
-	Args       []string
-	URL        string
-	EnvKeys    []string
+func (s *Service) registryFilePath() string {
+	return filepath.Join(s.dataDir, "shared", "mcp", "mcp_registry.json")
+}
+
+type aggregatedServer struct {
+	name           string
+	canonical      *CanonicalServer
+	rawByHarness   map[string]rawEntry
+	verdict        ReadonlyVerdict
+	originPluginID string
+}
+
+func (a *aggregatedServer) activeHarnesses() []string {
+	out := make([]string, 0, len(a.rawByHarness))
+	for _, h := range AllHarnesses {
+		if e, ok := a.rawByHarness[h]; ok && !e.Disabled {
+			out = append(out, h)
+		}
+	}
+	return out
+}
+
+type collectedState struct {
+	registry     RegistryFile
+	registryHash string
+	byName       map[string]*aggregatedServer
+	order        []string
+}
+
+func (s *Service) collectStateLocked() (collectedState, error) {
+	reg, regHash, err := LoadRegistry(s.registryFilePath())
+	if err != nil {
+		return collectedState{}, err
+	}
+	entries, _ := scanAllHarnesses(s.homeDir)
+
+	byName := map[string]*aggregatedServer{}
+	ensureAgg := func(name string) *aggregatedServer {
+		agg, ok := byName[name]
+		if !ok {
+			agg = &aggregatedServer{
+				name:         name,
+				rawByHarness: map[string]rawEntry{},
+			}
+			byName[name] = agg
+		}
+		return agg
+	}
+
+	for i := range reg.Servers {
+		srv := reg.Servers[i]
+		agg := ensureAgg(srv.ID)
+		copySrv := srv
+		agg.canonical = &copySrv
+	}
+	for _, e := range entries {
+		agg := ensureAgg(e.Name)
+		agg.rawByHarness[e.Harness] = e
+	}
+
+	order := make([]string, 0, len(byName))
+	for name, agg := range byName {
+		order = append(order, name)
+		var allEntries []rawEntry
+		for _, h := range AllHarnesses {
+			if e, ok := agg.rawByHarness[h]; ok {
+				allEntries = append(allEntries, e)
+			}
+		}
+		originPlugin := ""
+		if s.pluginOwnership != nil {
+			originPlugin = s.pluginOwnership(name)
+		}
+		agg.originPluginID = originPlugin
+		agg.verdict = EvaluateReadonlyGuard(name, allEntries, originPlugin)
+	}
+	sort.Strings(order)
+
+	return collectedState{
+		registry:     reg,
+		registryHash: regHash,
+		byName:       byName,
+		order:        order,
+	}, nil
 }
 
 func (s *Service) List(_ context.Context) (MCPListResponse, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-
-	entries := []rawEntry{}
-	entries = append(entries, s.scanJSONServers("antigravity", filepath.Join(s.homeDir, ".gemini", "config", "mcp_config.json"), "mcpServers")...)
-	entries = append(entries, s.scanJSONServers("claude", filepath.Join(s.homeDir, ".claude.json"), "mcpServers")...)
-	entries = append(entries, s.scanJSONServers("cursor", filepath.Join(s.homeDir, ".cursor", "mcp.json"), "mcpServers")...)
-	entries = append(entries, s.scanOpenCodeServers()...)
-	entries = append(entries, s.scanCodexTOMLServers(filepath.Join(s.homeDir, ".codex", "config.toml"))...)
-
-	byName := map[string]*MCPServerItem{}
-	order := []string{}
-
-	for _, e := range entries {
-		item, ok := byName[e.Name]
-		if !ok {
-			item = &MCPServerItem{
-				ID:          e.Name,
-				Name:        e.Name,
-				Transport:   e.Transport,
-				Command:     e.Command,
-				Args:        e.Args,
-				URL:         e.URL,
-				ConfigPaths: map[string]string{},
-				MaskedEnv:   map[string]string{},
-				Bindings:    map[string]bool{},
-				Health:      "healthy",
-				Issues:      []MCPIssue{},
-			}
-			byName[e.Name] = item
-			order = append(order, e.Name)
-		}
-		item.Bindings[e.Harness] = true
-		if e.ConfigPath != "" {
-			item.ConfigPaths[e.Harness] = e.ConfigPath
-		}
-		if item.Command == "" && e.Command != "" {
-			item.Command = e.Command
-			item.Args = e.Args
-		}
-		if item.URL == "" && e.URL != "" {
-			item.URL = e.URL
-		}
-		for _, k := range e.EnvKeys {
-			item.MaskedEnv[k] = "••••••••"
-		}
-		if issue := s.checkEntryHealth(e); issue != nil {
-			item.Issues = append(item.Issues, *issue)
-			item.Health = "broken_path"
-		}
-	}
-
-	sort.Strings(order)
-	servers := make([]MCPServerItem, 0, len(order))
-	summary := MCPSummary{}
-	for _, name := range order {
-		it := byName[name]
-		if len(it.MaskedEnv) == 0 {
-			it.MaskedEnv = nil
-		}
-		if len(it.Issues) > 0 {
-			it.HealthNote = it.Issues[0].Reason
-			summary.Issues++
-		} else {
-			it.HealthNote = "可执行路径与配置正常"
-			summary.Healthy++
-		}
-		it.SourceType, it.SourceLabel, it.SourceDetail = inferMCPSource(it)
-		summary.Total++
-		servers = append(servers, *it)
-	}
-	return MCPListResponse{Servers: servers, Summary: summary}, nil
+	return s.listLocked()
 }
 
-var appBundleRe = regexp.MustCompile(`/Applications/([^/]+\.app)`)
-var localShareRe = regexp.MustCompile(`/\.local/share/([^/]+)`)
-var agyPluginRe = regexp.MustCompile(`/\.gemini/config/plugins/([^/]+)`)
+func (s *Service) Scan(_ context.Context) (MCPListResponse, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.listLocked()
+}
 
-func inferMCPSource(it *MCPServerItem) (string, string, string) {
-	combined := it.Command + " " + strings.Join(it.Args, " ")
+func (s *Service) Get(_ context.Context, serverID string) (MCPServerItem, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	res, err := s.listLocked()
+	if err != nil {
+		return MCPServerItem{}, err
+	}
+	for _, srv := range res.Servers {
+		if srv.ID == serverID {
+			return srv, nil
+		}
+	}
+	return MCPServerItem{}, fmt.Errorf("%w: %s", ErrServerNotFound, serverID)
+}
 
-	if it.Transport == "http" || (it.Command == "" && it.URL != "") {
+func (s *Service) listLocked() (MCPListResponse, error) {
+	state, err := s.collectStateLocked()
+	if err != nil {
+		return MCPListResponse{}, err
+	}
+
+	servers := make([]MCPServerItem, 0, len(state.order))
+	summary := MCPSummary{}
+
+	for _, name := range state.order {
+		agg := state.byName[name]
+		item := s.buildServerItemLocked(agg)
+		summary.Total++
+		switch item.Health {
+		case HealthHealthy:
+			summary.Healthy++
+		default:
+			summary.Issues++
+		}
+		switch item.ManagementState {
+		case ManagementManaged, ManagementDisabled:
+			summary.Managed++
+		case ManagementObserved:
+			summary.Observed++
+		case ManagementDrifted:
+			summary.Drifted++
+		case ManagementExternalReadonly:
+			summary.Readonly++
+		}
+		servers = append(servers, item)
+	}
+
+	return MCPListResponse{
+		Servers: servers,
+		Summary: summary,
+	}, nil
+}
+
+func (s *Service) buildServerItemLocked(agg *aggregatedServer) MCPServerItem {
+	// Determine primary definition for top-level display (canonical if managed, otherwise first active harness).
+	var primaryDef ServerDefinition
+	var primaryRawForSource rawEntry
+	hasPrimary := false
+
+	if agg.canonical != nil {
+		primaryDef = agg.canonical.Definition()
+		primaryRawForSource = rawEntry{
+			Name:      agg.name,
+			Transport: primaryDef.Transport,
+			Command:   primaryDef.Command,
+			Args:      primaryDef.Args,
+			URL:       primaryDef.URL,
+		}
+		hasPrimary = true
+	}
+	for _, h := range AllHarnesses {
+		e, ok := agg.rawByHarness[h]
+		if !ok {
+			continue
+		}
+		if !hasPrimary {
+			primaryDef = e.Definition()
+			primaryRawForSource = e
+			hasPrimary = true
+		}
+		break
+	}
+
+	redactedArgs, argRedactCount := RedactArgs(primaryDef.Args)
+	redactedURL, urlRedacted := RedactURL(primaryDef.URL)
+	maskedEnv, envRedactCount := RedactEnv(primaryDef.Env)
+	maskedHeaders, headerRedactCount := RedactHeaders(primaryDef.Headers)
+
+	// Merge env & header keys across observed harnesses so maskedEnv reflects all configured keys.
+	mergedEnv := cloneStringMap(primaryDef.Env)
+	mergedHeaders := cloneStringMap(primaryDef.Headers)
+	for _, h := range AllHarnesses {
+		e, ok := agg.rawByHarness[h]
+		if !ok {
+			continue
+		}
+		for k, v := range e.Env {
+			if mergedEnv == nil {
+				mergedEnv = map[string]string{}
+			}
+			if _, exists := mergedEnv[k]; !exists {
+				mergedEnv[k] = v
+			}
+		}
+		for k, v := range e.Headers {
+			if mergedHeaders == nil {
+				mergedHeaders = map[string]string{}
+			}
+			if _, exists := mergedHeaders[k]; !exists {
+				mergedHeaders[k] = v
+			}
+		}
+	}
+	if len(mergedEnv) > 0 {
+		maskedEnv, envRedactCount = RedactEnv(mergedEnv)
+	}
+	if len(mergedHeaders) > 0 {
+		maskedHeaders, headerRedactCount = RedactHeaders(mergedHeaders)
+	}
+
+	var redactionSummary *MCPRedactionSummary
+	if envRedactCount > 0 || argRedactCount > 0 || headerRedactCount > 0 || urlRedacted {
+		redactionSummary = &MCPRedactionSummary{
+			EnvCount:    envRedactCount,
+			ArgCount:    argRedactCount,
+			HeaderCount: headerRedactCount,
+			URLRedacted: urlRedacted,
+		}
+	}
+
+	canonicalFP := ""
+	if agg.canonical != nil {
+		canonicalFP = ComputeCanonicalFingerprint(agg.canonical.Definition())
+	}
+
+	configPaths := map[string]string{}
+	bindings := map[string]bool{}
+	harnessStates := map[string]string{}
+	variants := map[string]MCPVariantSnapshot{}
+	issues := []MCPIssue{}
+
+	hasBrokenPath := false
+	hasDriftedHarness := false
+	activeCount := 0
+	observedFingerprints := map[string]struct{}{}
+
+	for _, h := range AllHarnesses {
+		e, present := agg.rawByHarness[h]
+		if !present {
+			bindings[h] = false
+			if agg.verdict.Readonly {
+				harnessStates[h] = BindingDisabled
+			} else if agg.canonical != nil && agg.canonical.Bindings[h] {
+				harnessStates[h] = BindingDrifted
+				hasDriftedHarness = true
+			} else {
+				harnessStates[h] = BindingDisabled
+			}
+			continue
+		}
+
+		configPaths[h] = e.ConfigPath
+		isActive := !e.Disabled
+		bindings[h] = isActive
+		if isActive {
+			activeCount++
+		}
+
+		var issue *MCPIssue
+		if isActive {
+			issue = s.checkEntryHealth(e)
+		}
+		if issue != nil {
+			issues = append(issues, *issue)
+			hasBrokenPath = true
+		}
+		if e.FromJSONC {
+			issues = append(issues, MCPIssue{
+				Harness:    HarnessOpenCode,
+				ConfigPath: e.ConfigPath,
+				Reason:     fmt.Sprintf("检测到 OpenCode 使用带注释的 opencode.jsonc，为避免破坏注释请先迁移至 %s 后再进行同步", HarnessConfigPath(s.homeDir, HarnessOpenCode)),
+			})
+		}
+
+		vDef := e.Definition()
+		vFP := ComputeCanonicalFingerprint(vDef)
+		if isActive {
+			observedFingerprints[vFP] = struct{}{}
+		}
+
+		var bState string
+		var diffSummary string
+		switch {
+		case agg.verdict.Readonly:
+			bState = BindingReadonlyExternal
+		case issue != nil:
+			bState = BindingBrokenPath
+		case !isActive:
+			bState = BindingDisabled
+		case agg.canonical != nil:
+			if vFP == canonicalFP {
+				bState = BindingSynced
+			} else {
+				bState = BindingDrifted
+				hasDriftedHarness = true
+				diffSummary = describeDefinitionDiff(agg.canonical.Definition(), vDef)
+			}
+		default:
+			bState = BindingUnmanaged
+		}
+		harnessStates[h] = bState
+
+		vArgs, _ := RedactArgs(vDef.Args)
+		vURL, _ := RedactURL(vDef.URL)
+		vEnv, _ := RedactEnv(vDef.Env)
+		vHdr, _ := RedactHeaders(vDef.Headers)
+		variants[h] = MCPVariantSnapshot{
+			Harness:       h,
+			ConfigPath:    e.ConfigPath,
+			Transport:     vDef.Transport,
+			Command:       vDef.Command,
+			Args:          vArgs,
+			URL:           vURL,
+			MaskedEnv:     vEnv,
+			MaskedHeaders: vHdr,
+			BindingState:  bState,
+			Fingerprint:   vFP,
+			DiffSummary:   diffSummary,
+		}
+	}
+
+	// Determine managementState
+	var managementState string
+	switch {
+	case agg.verdict.Readonly:
+		managementState = ManagementExternalReadonly
+	case agg.canonical != nil:
+		switch {
+		case hasDriftedHarness:
+			managementState = ManagementDrifted
+		case activeCount == 0:
+			managementState = ManagementDisabled
+		default:
+			managementState = ManagementManaged
+		}
+	default:
+		if len(observedFingerprints) > 1 {
+			managementState = ManagementDrifted
+			hasDriftedHarness = true
+			// Populate diffSummary relative to first active variant
+			var refDef ServerDefinition
+			refSet := false
+			for _, h := range AllHarnesses {
+				e, ok := agg.rawByHarness[h]
+				if !ok || e.Disabled {
+					continue
+				}
+				if !refSet {
+					refDef = e.Definition()
+					refSet = true
+					continue
+				}
+				if v, ok := variants[h]; ok {
+					v.DiffSummary = describeDefinitionDiff(refDef, e.Definition())
+					variants[h] = v
+				}
+			}
+		} else {
+			managementState = ManagementObserved
+		}
+	}
+
+	health := HealthHealthy
+	healthNote := "可执行路径与配置正常"
+	switch {
+	case hasBrokenPath:
+		health = HealthBrokenPath
+		healthNote = issues[0].Reason
+	case hasDriftedHarness:
+		health = HealthDrift
+		if agg.canonical != nil {
+			healthNote = "部分客户端配置与主库存存在漂移，可选择推送覆盖或反向拉取"
+		} else {
+			healthNote = "多端同名配置存在差异，采纳时请显式选择主源"
+		}
+	case len(issues) > 0:
+		healthNote = issues[0].Reason
+	}
+
+	item := MCPServerItem{
+		ID:               agg.name,
+		Name:             agg.name,
+		Transport:        primaryDef.Transport,
+		Command:          primaryDef.Command,
+		Args:             redactedArgs,
+		URL:              redactedURL,
+		Cwd:              primaryDef.Cwd,
+		TimeoutMs:        primaryDef.TimeoutMs,
+		ManagementState:  managementState,
+		OwnershipClass:   agg.verdict.OwnershipClass,
+		ReadonlyReason:   agg.verdict.Reason,
+		OriginPluginID:   agg.originPluginID,
+		ConfigPaths:      configPaths,
+		MaskedEnv:        maskedEnv,
+		MaskedHeaders:    maskedHeaders,
+		RedactionSummary: redactionSummary,
+		Bindings:         bindings,
+		HarnessStates:    harnessStates,
+		Variants:         variants,
+		Health:           health,
+		HealthNote:       healthNote,
+		Issues:           issues,
+	}
+	if agg.canonical != nil {
+		item.OriginHarness = agg.canonical.OriginHarness
+		item.ContentHash = agg.canonical.ContentHash
+	} else {
+		item.ContentHash = ComputeCanonicalFingerprint(primaryDef)
+	}
+	if len(item.ConfigPaths) == 0 {
+		item.ConfigPaths = nil
+	}
+	if len(item.Variants) == 0 {
+		item.Variants = nil
+	}
+	item.SourceType, item.SourceLabel, item.SourceDetail = inferMCPSource(&primaryRawForSource, &item)
+	return item
+}
+
+// Legacy direct-write methods (kept backwards-compatible; internally route through Plan/Apply with mandatory backup & readonly guard).
+
+func (s *Service) UpsertServer(ctx context.Context, req UpsertServerRequest) (MCPListResponse, error) {
+	plan, err := s.CreateUpsertPlan(ctx, req)
+	if err != nil {
+		return MCPListResponse{}, err
+	}
+	if !plan.CanApply && len(plan.Conflicts) > 0 {
+		return MCPListResponse{}, fmt.Errorf("%w: %s", ErrPlanCannotApply, plan.Conflicts[0].Message)
+	}
+	res, err := s.ApplyPlan(ctx, plan.ID)
+	if err != nil {
+		return MCPListResponse{}, err
+	}
+	return res.Snapshot, nil
+}
+
+func (s *Service) FixIssue(ctx context.Context, serverID, harness string) (MCPListResponse, error) {
+	plan, err := s.CreateFixPlan(ctx, serverID, FixPlanRequest{Harness: harness})
+	if err != nil {
+		return MCPListResponse{}, err
+	}
+	if !plan.CanApply && len(plan.Conflicts) > 0 {
+		return MCPListResponse{}, fmt.Errorf("%w: %s", ErrPlanCannotApply, plan.Conflicts[0].Message)
+	}
+	res, err := s.ApplyPlan(ctx, plan.ID)
+	if err != nil {
+		return MCPListResponse{}, err
+	}
+	return res.Snapshot, nil
+}
+
+// DeleteServer forbids skipBackup=true per CR-002 decision #1 (mandatory backup invariant).
+func (s *Service) DeleteServer(ctx context.Context, serverID string, skipBackup bool) (MCPListResponse, error) {
+	if skipBackup {
+		return MCPListResponse{}, ErrBackupRequired
+	}
+	plan, err := s.CreateDeletePlan(ctx, serverID, DeletePlanRequest{Scope: "all"})
+	if err != nil {
+		return MCPListResponse{}, err
+	}
+	if !plan.CanApply && len(plan.Conflicts) > 0 {
+		return MCPListResponse{}, fmt.Errorf("%w: %s", ErrPlanCannotApply, plan.Conflicts[0].Message)
+	}
+	res, err := s.ApplyPlan(ctx, plan.ID)
+	if err != nil {
+		return MCPListResponse{}, err
+	}
+	return res.Snapshot, nil
+}
+
+var (
+	appBundleRe  = regexp.MustCompile(`/Applications/([^/]+\.app)`)
+	localShareRe = regexp.MustCompile(`/\.local/share/([^/]+)`)
+	agyPluginRe  = regexp.MustCompile(`/\.gemini/config/plugins/([^/]+)`)
+)
+
+func inferMCPSource(raw *rawEntry, it *MCPServerItem) (string, string, string) {
+	combined := raw.Command + " " + strings.Join(raw.Args, " ")
+
+	if it.OriginPluginID != "" {
+		return "plugin", "插件 · " + it.OriginPluginID, fmt.Sprintf("由插件 %s 托管的 MCP 组件", it.OriginPluginID)
+	}
+
+	if it.Transport == "http" || (raw.Command == "" && raw.URL != "") {
 		host := it.URL
 		if idx := strings.Index(host, "://"); idx >= 0 {
 			host = host[idx+3:]
 		}
 		if slash := strings.Index(host, "/"); slash >= 0 {
 			host = host[:slash]
+		}
+		if at := strings.LastIndex(host, "@"); at >= 0 {
+			host = host[at+1:]
 		}
 		if host == "" {
 			host = "HTTP"
@@ -216,236 +627,20 @@ func inferMCPSource(it *MCPServerItem) (string, string, string) {
 		return "local_tool", "本地工具 · " + m[1], fmt.Sprintf("来自本地安装目录 ~/.local/share/%s", m[1])
 	}
 
-	baseCmd := filepath.Base(strings.TrimSpace(it.Command))
+	baseCmd := filepath.Base(strings.TrimSpace(raw.Command))
 	if baseCmd == "npx" || baseCmd == "uvx" || baseCmd == "bunx" {
 		return "global_cli", "按需运行 · " + baseCmd, fmt.Sprintf("通过 %s 动态拉取并运行", baseCmd)
 	}
 
-	if it.Command != "" && (!strings.Contains(it.Command, "/") || strings.Contains(it.Command, "/.nvm/") || strings.HasPrefix(it.Command, "/opt/homebrew/") || strings.HasPrefix(it.Command, "/usr/local/bin/")) {
+	if raw.Command != "" && (!strings.Contains(raw.Command, "/") || strings.Contains(raw.Command, "/.nvm/") || strings.HasPrefix(raw.Command, "/opt/homebrew/") || strings.HasPrefix(raw.Command, "/usr/local/bin/")) {
 		return "global_cli", "全局 CLI", "来自本机 PATH 全局安装的命令行工具"
 	}
 
 	return "user", "用户自定义", "手动配置的本地 MCP 服务"
 }
 
-func (s *Service) FixIssue(ctx context.Context, serverID, harness string) (MCPListResponse, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	if harness == "" {
-		harness = "antigravity"
-	}
-	cfgPath, rootKey, ok := s.jsonConfigTarget(harness)
-	if !ok {
-		return MCPListResponse{}, fmt.Errorf("automatic fix currently supports JSON clients (got %q)", harness)
-	}
-	raw, err := os.ReadFile(cfgPath)
-	if err != nil {
-		return MCPListResponse{}, err
-	}
-	var doc map[string]any
-	if err := json.Unmarshal(raw, &doc); err != nil {
-		return MCPListResponse{}, err
-	}
-	section, _ := doc[rootKey].(map[string]any)
-	if section == nil {
-		return MCPListResponse{}, errors.New("mcp section not found")
-	}
-	entry, _ := section[serverID].(map[string]any)
-	if entry == nil {
-		return MCPListResponse{}, fmt.Errorf("mcp server %q not found in %s", serverID, harness)
-	}
-
-	// Backup before write
-	_ = s.backupFile(cfgPath, harness)
-
-	if cmdStr, ok := entry["command"].(string); ok && cmdStr != "" {
-		base := filepath.Base(cmdStr)
-		if _, err := s.look(base); err == nil {
-			entry["command"] = base
-		}
-	}
-	section[serverID] = entry
-	doc[rootKey] = section
-
-	out, err := json.MarshalIndent(doc, "", "  ")
-	if err != nil {
-		return MCPListResponse{}, err
-	}
-	if err := os.WriteFile(cfgPath, append(out, '\n'), 0o644); err != nil {
-		return MCPListResponse{}, err
-	}
-	s.mu.Unlock()
-	res, listErr := s.List(ctx)
-	s.mu.Lock()
-	return res, listErr
-}
-
-func (s *Service) UpsertServer(ctx context.Context, req UpsertServerRequest) (MCPListResponse, error) {
-	name := strings.TrimSpace(req.Name)
-	if name == "" {
-		return MCPListResponse{}, errors.New("server name is required")
-	}
-	s.mu.Lock()
-	for harness, enabled := range req.Targets {
-		if !enabled {
-			continue
-		}
-		cfgPath, rootKey, ok := s.jsonConfigTarget(harness)
-		if !ok {
-			continue
-		}
-		doc := map[string]any{}
-		if raw, err := os.ReadFile(cfgPath); err == nil {
-			_ = s.backupFile(cfgPath, harness)
-			_ = json.Unmarshal(raw, &doc)
-		}
-		section, _ := doc[rootKey].(map[string]any)
-		if section == nil {
-			section = map[string]any{}
-		}
-		entry := map[string]any{}
-		if req.Transport == "http" && strings.TrimSpace(req.URL) != "" {
-			entry["url"] = strings.TrimSpace(req.URL)
-		} else {
-			entry["command"] = strings.TrimSpace(req.Command)
-			if len(req.Args) > 0 {
-				entry["args"] = req.Args
-			}
-		}
-		if len(req.Env) > 0 {
-			entry["env"] = req.Env
-		}
-		section[name] = entry
-		doc[rootKey] = section
-		_ = os.MkdirAll(filepath.Dir(cfgPath), 0o755)
-		if out, err := json.MarshalIndent(doc, "", "  "); err == nil {
-			_ = os.WriteFile(cfgPath, append(out, '\n'), 0o644)
-		}
-	}
-	s.mu.Unlock()
-	return s.List(ctx)
-}
-
-func (s *Service) DeleteServer(ctx context.Context, serverID string, skipBackup bool) (MCPListResponse, error) {
-	name := strings.TrimSpace(serverID)
-	if name == "" {
-		return MCPListResponse{}, errors.New("server id is required")
-	}
-	s.mu.Lock()
-	removed := 0
-	for _, harness := range []string{"antigravity", "claude", "cursor", "opencode"} {
-		cfgPath, rootKey, ok := s.jsonConfigTarget(harness)
-		if !ok {
-			continue
-		}
-		raw, err := os.ReadFile(cfgPath)
-		if err != nil {
-			continue
-		}
-		var doc map[string]any
-		if err := json.Unmarshal(raw, &doc); err != nil {
-			continue
-		}
-		section, _ := doc[rootKey].(map[string]any)
-		if section == nil {
-			continue
-		}
-		if _, exists := section[name]; !exists {
-			continue
-		}
-		if !skipBackup {
-			_ = s.backupFile(cfgPath, harness)
-		}
-		delete(section, name)
-		doc[rootKey] = section
-		if out, err := json.MarshalIndent(doc, "", "  "); err == nil {
-			if err := os.WriteFile(cfgPath, append(out, '\n'), 0o644); err == nil {
-				removed++
-			}
-		}
-	}
-
-	// Also remove matching [mcp_servers.<name>] block from Codex config.toml if present.
-	codexPath := filepath.Join(s.homeDir, ".codex", "config.toml")
-	if raw, err := os.ReadFile(codexPath); err == nil {
-		updated, changed := removeTomlMCPServer(string(raw), name)
-		if changed {
-			if !skipBackup {
-				_ = s.backupFile(codexPath, "codex")
-			}
-			if err := os.WriteFile(codexPath, []byte(updated), 0o644); err == nil {
-				removed++
-			}
-		}
-	}
-	s.mu.Unlock()
-
-	if removed == 0 {
-		return MCPListResponse{}, fmt.Errorf("mcp server %q not found in any editable client config", name)
-	}
-	return s.List(ctx)
-}
-
-func removeTomlMCPServer(content, name string) (string, bool) {
-	lines := strings.Split(content, "\n")
-	out := make([]string, 0, len(lines))
-	skipping := false
-	changed := false
-	targetPlain := "mcp_servers." + name
-	targetQuoted := `mcp_servers."` + name + `"`
-
-	for _, line := range lines {
-		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "[") && strings.HasSuffix(trimmed, "]") {
-			header := strings.TrimSpace(trimmed[1 : len(trimmed)-1])
-			if header == targetPlain || header == targetQuoted ||
-				strings.HasPrefix(header, targetPlain+".") || strings.HasPrefix(header, targetQuoted+".") {
-				skipping = true
-				changed = true
-				continue
-			}
-			skipping = false
-		}
-		if !skipping {
-			out = append(out, line)
-		}
-	}
-	if !changed {
-		return content, false
-	}
-	return strings.TrimRight(strings.Join(out, "\n"), "\n") + "\n", true
-}
-
-func (s *Service) jsonConfigTarget(harness string) (path string, rootKey string, ok bool) {
-	switch harness {
-	case "antigravity":
-		return filepath.Join(s.homeDir, ".gemini", "config", "mcp_config.json"), "mcpServers", true
-	case "claude":
-		return filepath.Join(s.homeDir, ".claude.json"), "mcpServers", true
-	case "cursor":
-		return filepath.Join(s.homeDir, ".cursor", "mcp.json"), "mcpServers", true
-	case "opencode":
-		return filepath.Join(s.homeDir, ".config", "opencode", "opencode.json"), "mcp", true
-	default:
-		return "", "", false
-	}
-}
-
-func (s *Service) backupFile(src, harness string) error {
-	raw, err := os.ReadFile(src)
-	if err != nil {
-		return err
-	}
-	dir := filepath.Join(s.dataDir, "backups", "mcp-"+s.now().UTC().Format("20060102-150405"))
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	return os.WriteFile(filepath.Join(dir, harness+"-"+filepath.Base(src)+".bak"), raw, 0o644)
-}
-
 func (s *Service) checkEntryHealth(e rawEntry) *MCPIssue {
-	if e.Transport == "http" || e.Command == "" {
+	if e.Transport == "http" || strings.TrimSpace(e.Command) == "" {
 		return nil
 	}
 	if filepath.IsAbs(e.Command) {
@@ -476,118 +671,47 @@ func (s *Service) checkEntryHealth(e rawEntry) *MCPIssue {
 	return nil
 }
 
-func (s *Service) scanJSONServers(harness, path, rootKey string) []rawEntry {
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return nil
+func describeDefinitionDiff(base, other ServerDefinition) string {
+	var diffs []string
+	if normalizeTransport(base.Transport, base.Command, base.URL) != normalizeTransport(other.Transport, other.Command, other.URL) {
+		diffs = append(diffs, "transport")
 	}
-	var doc map[string]any
-	if err := json.Unmarshal(raw, &doc); err != nil {
-		return nil
+	if strings.TrimSpace(base.Command) != strings.TrimSpace(other.Command) {
+		diffs = append(diffs, "command")
 	}
-	section, _ := doc[rootKey].(map[string]any)
-	if section == nil {
-		return nil
+	if strings.Join(base.Args, "\x00") != strings.Join(other.Args, "\x00") {
+		diffs = append(diffs, "args")
 	}
-	out := make([]rawEntry, 0, len(section))
-	for name, val := range section {
-		m, ok := val.(map[string]any)
-		if !ok {
-			continue
-		}
-		entry := rawEntry{Harness: harness, ConfigPath: path, Name: name, Transport: "stdio"}
-		if u, ok := m["url"].(string); ok && u != "" {
-			entry.Transport = "http"
-			entry.URL = u
-		}
-		if u, ok := m["serverUrl"].(string); ok && u != "" {
-			entry.Transport = "http"
-			entry.URL = u
-		}
-		if cmd, ok := m["command"].(string); ok {
-			entry.Command = cmd
-		} else if arr, ok := m["command"].([]any); ok && len(arr) > 0 {
-			if first, ok := arr[0].(string); ok {
-				entry.Command = first
-			}
-			for _, a := range arr[1:] {
-				if s, ok := a.(string); ok {
-					entry.Args = append(entry.Args, s)
-				}
-			}
-		}
-		if arr, ok := m["args"].([]any); ok {
-			for _, a := range arr {
-				if s, ok := a.(string); ok {
-					entry.Args = append(entry.Args, s)
-				}
-			}
-		}
-		if envMap, ok := m["env"].(map[string]any); ok {
-			for k := range envMap {
-				entry.EnvKeys = append(entry.EnvKeys, k)
-			}
-		}
-		out = append(out, entry)
+	if strings.TrimSpace(base.URL) != strings.TrimSpace(other.URL) {
+		diffs = append(diffs, "url")
 	}
-	return out
+	if mapDigest(base.Env) != mapDigest(other.Env) {
+		diffs = append(diffs, "env")
+	}
+	if mapDigest(base.Headers) != mapDigest(other.Headers) {
+		diffs = append(diffs, "headers")
+	}
+	if len(diffs) == 0 {
+		return ""
+	}
+	return "差异字段：" + strings.Join(diffs, ", ")
 }
 
-func (s *Service) scanOpenCodeServers() []rawEntry {
-	res := s.scanJSONServers("opencode", filepath.Join(s.homeDir, ".config", "opencode", "opencode.json"), "mcp")
-	if len(res) == 0 {
-		res = s.scanJSONServers("opencode", filepath.Join(s.homeDir, ".config", "opencode", "opencode.jsonc"), "mcp")
+func mapDigest(m map[string]string) string {
+	if len(m) == 0 {
+		return ""
 	}
-	return res
-}
-
-var (
-	tomlHeaderRe  = regexp.MustCompile(`^\s*\[mcp_servers\.([^\]]+)\]\s*$`)
-	tomlCommandRe = regexp.MustCompile(`^\s*command\s*=\s*"([^"]+)"`)
-	tomlURLRe     = regexp.MustCompile(`^\s*url\s*=\s*"([^"]+)"`)
-)
-
-func (s *Service) scanCodexTOMLServers(path string) []rawEntry {
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return nil
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
 	}
-	lines := strings.Split(string(raw), "\n")
-	byName := map[string]*rawEntry{}
-	var current *rawEntry
-
-	for _, line := range lines {
-		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "[") {
-			if m := tomlHeaderRe.FindStringSubmatch(trimmed); len(m) == 2 {
-				rawKey := strings.Trim(m[1], `"`)
-				if strings.HasSuffix(rawKey, ".env") {
-					baseName := strings.TrimSuffix(rawKey, ".env")
-					current = byName[baseName]
-					continue
-				}
-				entry := &rawEntry{Harness: "codex", ConfigPath: path, Name: rawKey, Transport: "stdio"}
-				byName[rawKey] = entry
-				current = entry
-			} else {
-				current = nil
-			}
-			continue
-		}
-		if current == nil {
-			continue
-		}
-		if m := tomlCommandRe.FindStringSubmatch(trimmed); len(m) == 2 {
-			current.Command = m[1]
-		} else if m := tomlURLRe.FindStringSubmatch(trimmed); len(m) == 2 {
-			current.Transport = "http"
-			current.URL = m[1]
-		}
+	sort.Strings(keys)
+	var sb strings.Builder
+	for _, k := range keys {
+		sb.WriteString(k)
+		sb.WriteByte('=')
+		sb.WriteString(m[k])
+		sb.WriteByte('\x00')
 	}
-
-	out := make([]rawEntry, 0, len(byName))
-	for _, v := range byName {
-		out = append(out, *v)
-	}
-	return out
+	return sb.String()
 }

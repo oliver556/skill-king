@@ -48,6 +48,7 @@ type BackupInfo struct {
 type BackupStore struct {
 	backupDir    string
 	allowedRoots []string
+	allowedFiles []string
 }
 
 type backupMetadata struct {
@@ -65,9 +66,14 @@ type backupEntry struct {
 }
 
 func NewBackupStore(backupDir string, allowedRoots []string) *BackupStore {
+	return NewBackupStoreWithAllowedFiles(backupDir, allowedRoots, nil)
+}
+
+func NewBackupStoreWithAllowedFiles(backupDir string, allowedRoots []string, allowedFiles []string) *BackupStore {
 	return &BackupStore{
 		backupDir:    backupDir,
 		allowedRoots: append([]string(nil), allowedRoots...),
+		allowedFiles: append([]string(nil), allowedFiles...),
 	}
 }
 
@@ -430,6 +436,18 @@ func (s *BackupStore) validateTargetPath(targetPath string) error {
 	}
 	for _, resolvedRoot := range resolvedRoots {
 		if pathWithin(resolvedRoot, resolvedTarget) {
+			return nil
+		}
+	}
+	for _, allowedFile := range s.allowedFiles {
+		if !filepath.IsAbs(allowedFile) {
+			return fmt.Errorf("allowed backup file must be absolute: %q", allowedFile)
+		}
+		resolvedAllowedFile, err := resolveBackupTargetPath(filepath.Clean(allowedFile))
+		if err != nil {
+			return fmt.Errorf("resolve allowed backup file %q: %w", allowedFile, err)
+		}
+		if resolvedTarget == resolvedAllowedFile {
 			return nil
 		}
 	}

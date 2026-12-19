@@ -169,7 +169,11 @@ func serveCommand(opts *options) *cobra.Command {
 				}
 			}
 			rulesService := apprules.NewService("", paths.DataDir)
-			mcpService := appmcp.NewService("", paths.DataDir)
+			mcpService, closeMCPService, err := newMCPService(paths)
+			if err != nil {
+				return err
+			}
+			defer closeMCPService()
 			hooksService := apphooks.NewService("", paths.DataDir)
 			commandsService := appcommands.NewService("", paths.DataDir)
 			settingsService, err := appsettings.NewService(appsettings.Options{
@@ -240,6 +244,38 @@ func newPluginService(
 	return service, db.Close, nil
 }
 
+func newMCPService(paths platform.Paths) (*appmcp.Service, func() error, error) {
+	if err := os.MkdirAll(filepath.Dir(paths.DatabaseFile), 0o700); err != nil {
+		return nil, nil, fmt.Errorf("create MCP data directory: %w", err)
+	}
+	db, err := store.OpenSQLite(paths.DatabaseFile)
+	if err != nil {
+		return nil, nil, err
+	}
+	auditStore, err := store.NewAuditStore(db)
+	if err != nil {
+		_ = db.Close()
+		return nil, nil, err
+	}
+	allowedRoots := []string{paths.SharedMCPDir}
+	if paths.SharedMCPDir == "" {
+		allowedRoots = []string{filepath.Join(paths.DataDir, "shared", "mcp")}
+	}
+	service := appmcp.NewServiceWithOptions(appmcp.ServiceOptions{
+		HomeDir:   paths.HomeDir,
+		DataDir:   paths.DataDir,
+		PlanStore: store.NewPlanStore(paths.PlanDir),
+		BackupStore: store.NewBackupStoreWithAllowedFiles(
+			paths.BackupDir,
+			allowedRoots,
+			platform.MCPAllowedConfigFiles(paths.HomeDir),
+		),
+		AuditStore: auditStore,
+		ApplyLock:  store.NewApplyLock(filepath.Join(paths.DataDir, "runtime", "apply.lock")),
+	})
+	return service, db.Close, nil
+}
+
 type planExecutorFunc func(context.Context, string) (appskills.PlanApplyResult, error)
 
 func (apply planExecutorFunc) Apply(ctx context.Context, planID string) (appskills.PlanApplyResult, error) {
@@ -277,7 +313,11 @@ func newSkillService(paths platform.Paths, catalogMatchers ...appskills.CatalogM
 			Project:     project,
 			Registry:    registry,
 			PlanStore:   planStore,
-			BackupStore: store.NewBackupStore(paths.BackupDir, applyAllowedRoots(paths, project, registry)),
+			BackupStore: store.NewBackupStoreWithAllowedFiles(
+				paths.BackupDir,
+				applyAllowedRoots(paths, project, registry),
+				platform.MCPAllowedConfigFiles(paths.HomeDir),
+			),
 			AuditStore:  auditStore,
 			Lock:        store.NewApplyLock(filepath.Join(paths.DataDir, "runtime", "apply.lock")),
 			Rescan: func(context.Context) (appskills.ScanSnapshot, error) {
@@ -327,6 +367,13 @@ func applyAllowedRoots(
 		cleaned := filepath.Clean(paths.SkillSnapshotsDir)
 		seen[cleaned] = struct{}{}
 		roots = append(roots, cleaned)
+	}
+	if paths.SharedMCPDir != "" {
+		cleaned := filepath.Clean(paths.SharedMCPDir)
+		if _, exists := seen[cleaned]; !exists {
+			seen[cleaned] = struct{}{}
+			roots = append(roots, cleaned)
+		}
 	}
 	for _, harnessKind := range registry.Harnesses() {
 		declared, capability, ok := registry.SkillRoots(harnessKind, paths, project)

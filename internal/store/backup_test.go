@@ -448,6 +448,23 @@ func writeTestFile(t *testing.T, path string, data []byte, mode os.FileMode) {
 	}
 }
 
+func TestBackupStoreAllowedFilesPermitsExactFileWithoutOpeningHomeDir(t *testing.T) {
+	home := t.TempDir()
+	backupDir := filepath.Join(t.TempDir(), "backups")
+	claudeCfg := filepath.Join(home, ".claude.json")
+	otherHomeFile := filepath.Join(home, ".zshrc")
+	writeTestFile(t, claudeCfg, []byte(`{"projects":{},"mcpServers":{}}`), 0o600)
+	writeTestFile(t, otherHomeFile, []byte("export PATH=$PATH\n"), 0o600)
+
+	bs := NewBackupStoreWithAllowedFiles(backupDir, nil, []string{claudeCfg})
+	if err := bs.Backup("op-claude-ok", []string{claudeCfg}); err != nil {
+		t.Fatalf("Backup(claudeCfg) error = %v", err)
+	}
+	if err := bs.Backup("op-zshrc-deny", []string{otherHomeFile}); err == nil {
+		t.Fatal("Backup(otherHomeFile) succeeded, want rejection outside allowedFiles")
+	}
+}
+
 func assertTestFile(t *testing.T, path, want string) {
 	t.Helper()
 	data, err := os.ReadFile(path)

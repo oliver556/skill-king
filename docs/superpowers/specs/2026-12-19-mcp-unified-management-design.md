@@ -1,6 +1,6 @@
 # Skill King · MCP 统一管理架构设计规范（一期 + 二期）
 
-> 版本：v1.0 ｜ 状态：待评审（Stage 0 设计落盘） ｜ 关联需求：`REQ-012`（原 `F-08`）、`REQ-010`、`REQ-016` ｜ 关联变更单：[CR-002](../../changes/CR-002.md) ｜ 日期：2026-12-19
+> 版本：v1.1 ｜ 状态：已批准（Stage 1 实施中） ｜ 关联需求：`REQ-012`（原 `F-08`）、`REQ-010`、`REQ-016` ｜ 关联变更单：[CR-002](../../changes/CR-002.md) ｜ 日期：2026-12-19
 
 ## 目录
 
@@ -227,7 +227,7 @@ stateDiagram-v2
 
 - **JSON 子树无损保留**：解析原 JSON 时使用 `map[string]json.RawMessage` 仅展开目标根节点（`mcpServers` 或 `mcp`）的直接子映射，文件内所有其他顶层键（例如 `~/.claude.json` 的数百行 `projects` 状态、`~/.gemini/settings.json` 的 `hooks`/`security`/`theme`）保持原样序列化，且按确定性排序输出 2 空格缩进 + 尾换行，确保生成的 Unified Diff 极度干净、只显示受影响服务的增删改行。
 - **非法 JSON 保护**：若目标文件存在但 JSON 语法损坏，扫描阶段记录解析错误诊断，Plan 阶段标 `canApply=false`（错误码 `invalid_host_config`），拒绝覆盖用户损坏文件。
-- **OpenCode `.jsonc` 兼容**：当 `$HOME/.config/opencode/opencode.json` 不存在但存在 `opencode.jsonc` 时，扫描器通过剥离 `//` 与 `/* */` 注释及尾逗号读取 MCP 清单；若尝试写入 `.jsonc`，由于标准 JSON 写回会丢失注释，Plan 默认在 `risks` 中明确提示并优先建议写入同目录 `opencode.json` 或由用户确认剥离注释风险（阶段 1 单测覆盖）。
+- **OpenCode `.jsonc` 保护策略（已拍板）**：当 `$HOME/.config/opencode/opencode.json` 不存在但存在 `opencode.jsonc` 时，扫描器通过剥离 `//` 与 `/* */` 注释及尾逗号只读解析 MCP 清单，并向该条目与健康诊断附加迁移提示（`opencode_jsonc_migration_required`）；任何针对 OpenCode 的写入 Plan（Bind/Unbind/Upsert/Sync/Fix/Delete）**严禁静默覆写或剥离 `.jsonc` 注释**，Plan 直接返回冲突 `opencode_jsonc_migration_required`（`canApply=false`），明确引导用户先将配置迁移为标准 `$HOME/.config/opencode/opencode.json` 后再执行同步。
 
 ### 5.4 冲突与外部修改检测
 

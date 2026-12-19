@@ -167,7 +167,7 @@ func newRouterWithAllServicesAndSystemAndAddr(frontendDist string, service *apps
 		commands:   commands,
 		listenAddr: listenAddr,
 	}))
-	registerSkillRoutes(mux, service, plugins)
+	registerSkillRoutes(mux, service, plugins, mcp)
 	registerRollbackRoutes(mux, service)
 	registerPluginRoutes(mux, plugins)
 	registerToolRoutes(mux, tools)

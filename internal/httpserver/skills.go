@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	appmcp "github.com/oliver556/skill-king/internal/app/mcp"
 	appskills "github.com/oliver556/skill-king/internal/app/skills"
 	"github.com/oliver556/skill-king/internal/domain"
 	"github.com/oliver556/skill-king/internal/httpserver/openapi"
@@ -18,7 +19,7 @@ import (
 	"github.com/oliver556/skill-king/internal/store"
 )
 
-func registerSkillRoutes(mux *http.ServeMux, service *appskills.Service, plugins PluginService) {
+func registerSkillRoutes(mux *http.ServeMux, service *appskills.Service, plugins PluginService, mcp MCPService) {
 	mux.HandleFunc("GET /api/skills", listSkillsHandler(service))
 	mux.HandleFunc("GET /api/skills/{skillId}", getSkillHandler(service))
 	mux.HandleFunc("PATCH /api/skills/{skillId}/source", updateSkillSourceHandler(service))
@@ -30,8 +31,8 @@ func registerSkillRoutes(mux *http.ServeMux, service *appskills.Service, plugins
 	mux.HandleFunc("POST /api/skills/{skillId}/plans/update", createPlanHandler(service, domain.PlanKindUpdate))
 	mux.HandleFunc("POST /api/skills/{skillId}/plans/bind", createPlanHandler(service, domain.PlanKindBind))
 	mux.HandleFunc("POST /api/skills/{skillId}/plans/unbind", createPlanHandler(service, domain.PlanKindUnbind))
-	mux.HandleFunc("GET /api/plans/{planId}", getPlanHandler(service))
-	mux.HandleFunc("POST /api/plans/{planId}/apply", applyPlanHandler(service, plugins))
+	mux.HandleFunc("GET /api/plans/{planId}", getPlanHandler(service, mcp))
+	mux.HandleFunc("POST /api/plans/{planId}/apply", applyPlanHandler(service, plugins, mcp))
 	mux.HandleFunc("GET /api/operations", listOperationsHandler(service))
 	mux.HandleFunc("GET /api/operations/{operationId}", getOperationHandler(service))
 }
@@ -54,6 +55,7 @@ type skillPlanDTO struct {
 	Id                  string                       `json:"id"`
 	SkillId             string                       `json:"skillId,omitempty"`
 	PluginId            string                       `json:"pluginId,omitempty"`
+	McpServerId         string                       `json:"mcpServerId,omitempty"`
 	RollbackOperationId *string                      `json:"rollbackOperationId,omitempty"`
 	Kind                openapi.SkillPlanKind        `json:"kind"`
 	Status              openapi.SkillPlanStatus      `json:"status"`
@@ -62,6 +64,7 @@ type skillPlanDTO struct {
 	Harness             *openapi.HarnessKind         `json:"harness,omitempty"`
 	Scope               *openapi.WritableSkillScope  `json:"scope,omitempty"`
 	Marketplace         *openapi.MarketplaceIdentity `json:"marketplace,omitempty"`
+	Mcp                 *openapi.MCPPlanContext      `json:"mcp,omitempty"`
 	BindingTargets      []openapi.SkillBindingTarget `json:"bindingTargets,omitempty"`
 	SourcePath          openapi.AbsolutePath         `json:"sourcePath"`
 	TargetPath          openapi.AbsolutePath         `json:"targetPath"`
@@ -269,13 +272,21 @@ func updateSkillSourceHandler(service *appskills.Service) http.HandlerFunc {
 	}
 }
 
-func getPlanHandler(service *appskills.Service) http.HandlerFunc {
+func getPlanHandler(service *appskills.Service, mcp MCPService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		planID := r.PathValue("planId")
+		if mcp != nil {
+			plan, err := mcp.GetPlan(planID)
+			if err == nil && plan.Kind.MCP() {
+				writeJSON(w, http.StatusOK, skillPlan(plan))
+				return
+			}
+		}
 		if service == nil {
 			writeAPIError(w, http.StatusServiceUnavailable, "service_unavailable", "skill service is unavailable", "")
 			return
 		}
-		plan, err := service.GetPlan(r.PathValue("planId"))
+		plan, err := service.GetPlan(planID)
 		if errors.Is(err, store.ErrPlanNotFound) {
 			writeAPIError(w, http.StatusNotFound, "not_found", "Plan was not found", "")
 			return
@@ -288,10 +299,11 @@ func getPlanHandler(service *appskills.Service) http.HandlerFunc {
 	}
 }
 
-func applyPlanHandler(service *appskills.Service, plugins PluginService) http.HandlerFunc {
+func applyPlanHandler(service *appskills.Service, plugins PluginService, mcp MCPService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		planID := r.PathValue("planId")
 		if plugins != nil {
-			plan, planErr := plugins.GetPlan(r.PathValue("planId"))
+			plan, planErr := plugins.GetPlan(planID)
 			if planErr == nil && plan.Kind.Plugin() {
 				result, err := plugins.ApplyPlan(r.Context(), plan.ID)
 				if err != nil {
@@ -308,6 +320,28 @@ func applyPlanHandler(service *appskills.Service, plugins PluginService) http.Ha
 				return
 			}
 		}
+		if mcp != nil {
+			plan, planErr := mcp.GetPlan(planID)
+			if planErr == nil && plan.Kind.MCP() {
+				result, err := mcp.ApplyPlan(r.Context(), plan.ID)
+				if err != nil {
+					writeApplyError(w, result.Operation.ID, err)
+					return
+				}
+				payload := map[string]any{
+					"operationId": result.Operation.ID,
+					"planId":      result.Operation.PlanID,
+					"applied":     result.Operation.Status == domain.OperationStatusSucceeded,
+					"rolledBack":  result.Operation.RolledBack,
+					"mcpSnapshot": result.Snapshot,
+				}
+				if result.Operation.CompletedAt != nil {
+					payload["completedAt"] = *result.Operation.CompletedAt
+				}
+				writeJSON(w, http.StatusOK, payload)
+				return
+			}
+		}
 		if service == nil {
 			writeAPIError(w, http.StatusServiceUnavailable, "service_unavailable", "skill service is unavailable", "")
 			return
@@ -321,7 +355,7 @@ func applyPlanHandler(service *appskills.Service, plugins PluginService) http.Ha
 				applyCtx = appskills.WithSkipBackup(applyCtx, true)
 			}
 		}
-		result, err := service.ApplyPlan(applyCtx, r.PathValue("planId"))
+		result, err := service.ApplyPlan(applyCtx, planID)
 		if err != nil {
 			writeApplyError(w, result.Operation.ID, err)
 			return
@@ -393,10 +427,19 @@ func writeApplyError(w http.ResponseWriter, operationID string, err error) {
 		errors.Is(err, appskills.ErrPlanExpired),
 		errors.Is(err, appskills.ErrPlanCannotApply),
 		errors.Is(err, appskills.ErrPlanHashMismatch),
+		errors.Is(err, appmcp.ErrPlanNotPending),
+		errors.Is(err, appmcp.ErrPlanExpired),
+		errors.Is(err, appmcp.ErrPlanCannotApply),
+		errors.Is(err, appmcp.ErrPlanHashMismatch),
+		errors.Is(err, appmcp.ErrExternalReadonly),
 		errors.Is(err, store.ErrPlanStatusMismatch):
 		status = http.StatusConflict
 		code = "plan_conflict"
 		message = "Plan cannot be applied"
+	case errors.Is(err, appmcp.ErrStaleConfig):
+		status = http.StatusConflict
+		code = "stale_content"
+		message = "MCP configuration changed externally since Plan was created"
 	case errors.Is(err, appskills.ErrApplySourceStale),
 		errors.Is(err, appskills.ErrApplyTargetConflict),
 		errors.Is(err, appskills.ErrApplyBindingNotOwned),
@@ -519,7 +562,7 @@ func skillPlan(plan domain.Plan) skillPlanDTO {
 		})
 	}
 	response := skillPlanDTO{
-		Id: plan.ID, SkillId: plan.SkillID, PluginId: plan.PluginID,
+		Id: plan.ID, SkillId: plan.SkillID, PluginId: plan.PluginID, McpServerId: plan.MCPServerID,
 		RollbackOperationId: optionalString(plan.RollbackOperationID), Kind: openapi.SkillPlanKind(plan.Kind),
 		Status: openapi.SkillPlanStatus(plan.Status), SnapshotId: plan.SnapshotID,
 		PlanHash: plan.PlanHash, SourcePath: plan.SourcePath, TargetPath: plan.TargetPath,
@@ -560,6 +603,38 @@ func skillPlan(plan domain.Plan) skillPlanDTO {
 			ContentHash:   plan.Marketplace.ContentHash,
 		}
 	}
+	if plan.MCP != nil {
+		diffs := make([]openapi.MCPFileDiff, 0, len(plan.MCP.FileDiffs))
+		for _, d := range plan.MCP.FileDiffs {
+			diffs = append(diffs, openapi.MCPFileDiff{
+				Harness:     optionalString(d.Harness),
+				Path:        d.Path,
+				Kind:        openapi.MCPFileDiffKind(d.Kind),
+				UnifiedDiff: d.UnifiedDiff,
+			})
+		}
+		var alignPtr *bool
+		if plan.MCP.AlignOtherHarnesses {
+			v := true
+			alignPtr = &v
+		}
+		var bindTargetsPtr *[]string
+		if len(plan.MCP.BindTargets) > 0 {
+			cp := append([]string{}, plan.MCP.BindTargets...)
+			bindTargetsPtr = &cp
+		}
+		affected := append([]string{}, plan.MCP.AffectedHarnesses...)
+		response.Mcp = &openapi.MCPPlanContext{
+			ServerId:            plan.MCP.ServerID,
+			SourceHarness:       optionalString(plan.MCP.SourceHarness),
+			Direction:           optionalString(plan.MCP.Direction),
+			Scope:               optionalString(plan.MCP.Scope),
+			AlignOtherHarnesses: alignPtr,
+			AffectedHarnesses:   affected,
+			BindTargets:         bindTargetsPtr,
+			FileDiffs:           diffs,
+		}
+	}
 	if plan.BindingTargets != nil {
 		response.BindingTargets = make([]openapi.SkillBindingTarget, 0, len(plan.BindingTargets))
 		for _, target := range plan.BindingTargets {
@@ -591,6 +666,7 @@ func operationDTO(operation domain.Operation) openapi.Operation {
 		response.CanRollback = &canRollback
 	}
 	response.PluginId = optionalString(operation.PluginID)
+	response.McpServerId = optionalString(operation.MCPServerID)
 	if operation.Failure != nil {
 		failure := openapi.ErrorResponse{}
 		failure.Error.Code = operation.Failure.Error.Code

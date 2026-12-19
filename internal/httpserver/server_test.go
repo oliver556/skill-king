@@ -22,6 +22,7 @@ import (
 	apprules "github.com/oliver556/skill-king/internal/app/rules"
 	apptools "github.com/oliver556/skill-king/internal/app/tools"
 	"github.com/oliver556/skill-king/internal/domain"
+	"github.com/oliver556/skill-king/internal/store"
 	"github.com/oliver556/skill-king/internal/httpserver/openapi"
 	"github.com/oliver556/skill-king/internal/version"
 )
@@ -417,6 +418,39 @@ type overviewStubMCPService struct {
 
 func (s *overviewStubMCPService) List(context.Context) (appmcp.MCPListResponse, error) {
 	return s.list, s.listErr
+}
+func (s *overviewStubMCPService) Scan(context.Context) (appmcp.MCPListResponse, error) {
+	return s.list, s.listErr
+}
+func (s *overviewStubMCPService) Get(context.Context, string) (appmcp.MCPServerItem, error) {
+	return appmcp.MCPServerItem{}, appmcp.ErrServerNotFound
+}
+func (s *overviewStubMCPService) CreateAdoptPlan(context.Context, string, appmcp.AdoptPlanRequest) (domain.Plan, error) {
+	return domain.Plan{}, appmcp.ErrPlanUnavailable
+}
+func (s *overviewStubMCPService) CreateUpsertPlan(context.Context, appmcp.UpsertServerRequest) (domain.Plan, error) {
+	return domain.Plan{}, appmcp.ErrPlanUnavailable
+}
+func (s *overviewStubMCPService) CreateBindPlan(context.Context, string, appmcp.BindPlanRequest) (domain.Plan, error) {
+	return domain.Plan{}, appmcp.ErrPlanUnavailable
+}
+func (s *overviewStubMCPService) CreateUnbindPlan(context.Context, string, appmcp.UnbindPlanRequest) (domain.Plan, error) {
+	return domain.Plan{}, appmcp.ErrPlanUnavailable
+}
+func (s *overviewStubMCPService) CreateSyncPlan(context.Context, string, appmcp.SyncPlanRequest) (domain.Plan, error) {
+	return domain.Plan{}, appmcp.ErrPlanUnavailable
+}
+func (s *overviewStubMCPService) CreateFixPlan(context.Context, string, appmcp.FixPlanRequest) (domain.Plan, error) {
+	return domain.Plan{}, appmcp.ErrPlanUnavailable
+}
+func (s *overviewStubMCPService) CreateDeletePlan(context.Context, string, appmcp.DeletePlanRequest) (domain.Plan, error) {
+	return domain.Plan{}, appmcp.ErrPlanUnavailable
+}
+func (s *overviewStubMCPService) GetPlan(string) (domain.Plan, error) {
+	return domain.Plan{}, store.ErrPlanNotFound
+}
+func (s *overviewStubMCPService) ApplyPlan(context.Context, string) (appmcp.ApplyResult, error) {
+	return appmcp.ApplyResult{}, appmcp.ErrPlanUnavailable
 }
 func (s *overviewStubMCPService) FixIssue(context.Context, string, string) (appmcp.MCPListResponse, error) {
 	return s.list, s.listErr

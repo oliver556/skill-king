@@ -188,3 +188,57 @@ func testOperation(id string) domain.Operation {
 		Events:    []domain.OperationEvent{},
 	}
 }
+
+func TestAuditStorePersistsMCPServerIDAndMigratesLegacySchema(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "legacy-mcp.db")
+	db, err := OpenSQLite(dbPath)
+	if err != nil {
+		t.Fatalf("OpenSQLite() error = %v", err)
+	}
+	defer db.Close()
+
+	const legacySchema = `
+CREATE TABLE operations (
+    id TEXT PRIMARY KEY,
+    plan_id TEXT NOT NULL,
+    skill_id TEXT NOT NULL,
+    plugin_id TEXT NOT NULL DEFAULT '',
+    kind TEXT NOT NULL,
+    status TEXT NOT NULL,
+    rolled_back INTEGER NOT NULL,
+    started_at TEXT NOT NULL,
+    completed_at TEXT,
+    failure_code TEXT,
+    failure_message TEXT,
+    failure_detail TEXT
+);`
+	if _, err := db.Exec(legacySchema); err != nil {
+		t.Fatalf("create legacy operations table: %v", err)
+	}
+
+	auditStore, err := NewAuditStore(db)
+	if err != nil {
+		t.Fatalf("NewAuditStore() error = %v", err)
+	}
+	now := time.Now().UTC()
+	op := domain.Operation{
+		ID:          "op-mcp-1",
+		PlanID:      "plan-mcp-1",
+		MCPServerID: "rea",
+		Kind:        domain.PlanKindMCPAdopt,
+		Status:      domain.OperationStatusSucceeded,
+		StartedAt:   now,
+		CompletedAt: &now,
+		Events:      []domain.OperationEvent{},
+	}
+	if err := auditStore.StartOperation(context.Background(), op); err != nil {
+		t.Fatalf("StartOperation() error = %v", err)
+	}
+	got, err := auditStore.GetOperation(context.Background(), op.ID)
+	if err != nil {
+		t.Fatalf("GetOperation() error = %v", err)
+	}
+	if got.MCPServerID != "rea" || got.Kind != domain.PlanKindMCPAdopt {
+		t.Fatalf("got = %+v", got)
+	}
+}

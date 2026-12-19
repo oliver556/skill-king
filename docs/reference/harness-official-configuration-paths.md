@@ -12,7 +12,7 @@
 
 详细的 Skill 路径策略以 [`skill-path-policy.md`](skill-path-policy.md) 为准；其他资产的安全写入、托管区块合并、冲突与回滚规则以 [`docs/03-tech-design.md`](../03-tech-design.md) 为准。
 
-- 覆盖：Codex、Claude Code、Cursor、OpenCode、OpenClaw。
+- 覆盖：Codex、Claude Code、Cursor、OpenCode、OpenClaw、Gemini CLI。
 - P0：Codex、Claude Code、Cursor。
 - 后置：OpenCode、OpenClaw。
 - 官方事实核验日期：2026-07-12。
@@ -372,6 +372,19 @@ OpenClaw Workspace 还可包含 `SOUL.md`、`USER.md`、`IDENTITY.md`、`TOOLS.m
 - [Skills](https://docs.openclaw.ai/tools/skills)
 - [MCP](https://docs.openclaw.ai/cli/mcp)
 - [Slash commands](https://docs.openclaw.ai/tools/slash-commands)
+
+## Gemini CLI
+
+### 主配置与 MCP
+
+| 类型 | 作用域 | King 做法 | 官方位置 | 官方状态 | 差异说明 |
+|---|---|---|---|---|---|
+| 主配置 | USER | 只读扫描，MCP 仅做结构化局部投影 | `$HOME/.gemini/settings.json` | 推荐 | 严禁整文件软链或破坏同文件内 `theme`、`hooks`、`tools`、`selectedAuthType` 等无关配置 |
+| MCP | USER | P0 写入；局部 upsert `mcpServers.<name>` | `$HOME/.gemini/settings.json` 的 `mcpServers.<name>` | 推荐 | `stdio` 映射 `command`/`args`/`env`/`cwd`/`timeout`；`http` 映射 `httpUrl`（兼容读取 `url`）/`headers` |
+
+### 官方来源
+
+- [Gemini CLI Configuration & MCP](https://github.com/google-gemini/gemini-cli/blob/main/docs/tools/mcp-server.md)
 
 ## 跨 Harness 间接发现
 

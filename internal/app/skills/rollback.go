@@ -190,6 +190,7 @@ func (service *Service) CreateRollbackPlan(ctx context.Context, operationID stri
 		ID:                  planID,
 		SkillID:             targetOp.SkillID,
 		PluginID:            targetOp.PluginID,
+		MCPServerID:         targetOp.MCPServerID,
 		Kind:                domain.PlanKindRollback,
 		Status:              domain.PlanStatusDraft,
 		SnapshotID:          snapshotID,
@@ -240,7 +241,11 @@ func (service *Service) backupStoreForProject(project *platform.ProjectContext) 
 	if service.paths.BackupDir == "" {
 		return nil
 	}
-	return store.NewBackupStore(service.paths.BackupDir, backupAllowedRoots(service.paths, project))
+	return store.NewBackupStoreWithAllowedFiles(
+		service.paths.BackupDir,
+		backupAllowedRoots(service.paths, project),
+		platform.MCPAllowedConfigFiles(service.paths.HomeDir),
+	)
 }
 
 func rollbackProjectContext(project *platform.ProjectContext) *domain.ProjectContext {
@@ -268,6 +273,11 @@ func backupAllowedRoots(paths platform.Paths, project *platform.ProjectContext) 
 		roots = append(roots, cleaned)
 	}
 	addRoot(paths.SharedSkillsDir)
+	if paths.SharedMCPDir != "" {
+		addRoot(paths.SharedMCPDir)
+	} else if paths.DataDir != "" {
+		addRoot(filepath.Join(paths.DataDir, "shared", "mcp"))
+	}
 	addRoot(paths.ManifestDir)
 	addRoot(paths.SkillSnapshotsDir)
 

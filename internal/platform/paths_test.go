@@ -26,6 +26,9 @@ func TestResolvePathsUsesConfiguredDataDirectory(t *testing.T) {
 		HomeDir:                home,
 		DataDir:                dataDir,
 		SharedSkillsDir:        filepath.Join(dataDir, "shared", "skills"),
+		SharedMCPDir:           filepath.Join(dataDir, "shared", "mcp"),
+		MCPRegistryFile:        filepath.Join(dataDir, "shared", "mcp", "mcp_registry.json"),
+		MCPSecretsFile:         filepath.Join(dataDir, "secrets", "mcp_secrets.json"),
 		SkillSnapshotsDir:      filepath.Join(dataDir, "snapshots", "skills"),
 		PluginPackagesDir:      filepath.Join(dataDir, "plugins", "packages"),
 		PluginInstallationsDir: filepath.Join(dataDir, "plugins", "installations"),
@@ -245,5 +248,24 @@ func TestNewProjectContextRejectsSymlinkEscape(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "outside repo root") {
 		t.Fatalf("NewProjectContext() error = %q", err)
+	}
+}
+
+func TestMCPAllowedConfigFilesCoversSixHarnesses(t *testing.T) {
+	home := t.TempDir()
+	files := MCPAllowedConfigFiles(home)
+	if len(files) != 6 {
+		t.Fatalf("len(MCPAllowedConfigFiles) = %d, want 6: %v", len(files), files)
+	}
+	want := []string{
+		filepath.Join(home, ".codex", "config.toml"),
+		filepath.Join(home, ".gemini", "config", "mcp_config.json"),
+		filepath.Join(home, ".claude.json"),
+		filepath.Join(home, ".cursor", "mcp.json"),
+		filepath.Join(home, ".config", "opencode", "opencode.json"),
+		filepath.Join(home, ".gemini", "settings.json"),
+	}
+	if !reflect.DeepEqual(files, want) {
+		t.Fatalf("MCPAllowedConfigFiles = %v, want %v", files, want)
 	}
 }
