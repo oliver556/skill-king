@@ -216,9 +216,58 @@ public final class AppStore {
     public var ruleTargets: [RuleTargetStatusDTO] = []
 
     // MCP Servers
-    public var mcpFilter: String = "all" // all | healthy | issues
+    public var mcpFilter: String = "all" // all | managed | observed | attention | readonly
+    public var mcpSearch: String = ""
     public var mcpServers: [MCPServerItemDTO] = []
-    public var mcpSummary: MCPSummaryDTO = MCPSummaryDTO(total: 0, healthy: 0, issues: 0)
+    public var mcpSummary: MCPSummaryDTO = MCPSummaryDTO()
+    public var isScanningMCP: Bool = false
+    public var isLoadingMCPDetail: Bool = false
+    public var mcpError: String?
+    public var selectedMCPDetail: MCPServerItemDTO?
+    public var pendingMCPPlan: SkillPlanDTO?
+    public var isApplyingMCPPlan: Bool = false
+    public var pendingMCPDriftAdoptServer: MCPServerItemDTO?
+    public var pendingMCPDriftAdoptBindTargets: [String] = []
+    private var lastMCPPlanRetrySpec: MCPPlanRetrySpec?
+
+    private enum MCPPlanRetrySpec {
+        case adopt(serverId: String, sourceHarness: String?, alignOtherHarnesses: Bool, bindTargets: [String])
+        case bind(serverId: String, harnesses: [String])
+        case unbind(serverId: String, harnesses: [String])
+        case sync(serverId: String, direction: String, sourceHarness: String?, targetHarnesses: [String])
+        case fix(serverId: String, harness: String?)
+        case delete(serverId: String, scope: String, harnesses: [String])
+        case upsert(UpsertMCPRequestBody)
+    }
+
+    public var filteredMCPServers: [MCPServerItemDTO] {
+        let query = mcpSearch.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return mcpServers.filter { server in
+            let matchesFilter: Bool = {
+                switch mcpFilter {
+                case "managed":
+                    let state = server.effectiveManagementState
+                    return state == "managed" || state == "disabled"
+                case "observed":
+                    return server.effectiveManagementState == "observed"
+                case "attention", "issues":
+                    return server.isDrifted || server.health != "healthy" || !server.issues.isEmpty
+                case "readonly":
+                    return server.isExternalReadonly
+                case "healthy":
+                    return server.health == "healthy"
+                default:
+                    return true
+                }
+            }()
+            guard matchesFilter else { return false }
+            guard !query.isEmpty else { return true }
+            return server.name.lowercased().contains(query)
+                || server.id.lowercased().contains(query)
+                || server.displayCommandLine.lowercased().contains(query)
+                || (server.sourceLabel?.lowercased().contains(query) ?? false)
+        }
+    }
 
     // Hooks
     public var hooksFilter: String = "all" // all | zombie | healthy
@@ -418,6 +467,7 @@ public final class AppStore {
         _ = try? await client.scanClients()
         _ = try? await client.scanPlugins()
         _ = try? await client.scanTools()
+        _ = try? await client.scanMCPServers()
         await refreshAll()
         notify("已完成本机全部 Harness 与资产重新扫描")
     }
@@ -702,6 +752,7 @@ public final class AppStore {
 
     public func applyPendingPlan(skipBackup: Bool = false) async {
         guard let client = apiClient, let plan = pendingPlan else { return }
+        let effectiveSkipBackup = plan.isMCPPlan ? false : skipBackup
         isApplyingPlan = true
         busyMessage = plan.kind == "delete" ? "正在删除 Skill…" : (plan.kind == "adopt" ? "正在接管 Skill…" : "正在应用变更…")
         defer {
@@ -709,8 +760,12 @@ public final class AppStore {
             busyMessage = nil
         }
         do {
-            _ = try await client.applyPlan(planId: plan.id, skipBackup: skipBackup)
+            let result = try await client.applyPlan(planId: plan.id, skipBackup: effectiveSkipBackup)
             pendingPlan = nil
+            if let snap = result.mcpSnapshot {
+                mcpServers = snap.servers
+                mcpSummary = snap.summary
+            }
             await refreshAll()
             if plan.kind == "delete" {
                 skillDetailTask?.cancel()
@@ -729,11 +784,13 @@ public final class AppStore {
                 }
             }
             if plan.kind == "delete" {
-                notify(skipBackup ? "已直接删除 Skill" : "已备份并删除 Skill")
+                notify(effectiveSkipBackup ? "已直接删除 Skill" : "已备份并删除 Skill")
             } else if plan.kind == "plugin_uninstall" {
                 notify("已卸载 Plugin")
+            } else if plan.isMCPPlan {
+                notify(L10n.t("已自动备份并应用 MCP 变更计划", "Backed up and applied MCP Plan", locale: locale))
             } else {
-                notify(skipBackup ? "已直接应用变更 Plan" : "已备份并成功应用变更 Plan")
+                notify(effectiveSkipBackup ? "已直接应用变更 Plan" : "已备份并成功应用变更 Plan")
             }
         } catch {
             notify("应用 Plan 失败：\(error.localizedDescription)")
@@ -1164,48 +1221,411 @@ public final class AppStore {
 
     public func loadMCPServers() async {
         guard let client = apiClient else { return }
-        if let res = try? await client.listMCPServers() {
+        do {
+            let res = try await client.listMCPServers()
             mcpServers = res.servers
             mcpSummary = res.summary
+            mcpError = nil
+        } catch {
+            mcpError = readableMCPError(error)
         }
     }
 
-    public func fixMCPServer(id: String, harness: String) async {
+    public func scanMCPServers() async {
         guard let client = apiClient else { return }
+        isScanningMCP = true
+        mcpError = nil
+        defer { isScanningMCP = false }
         do {
-            let res = try await client.fixMCPServer(id: id, harness: harness)
+            let res = try await client.scanMCPServers()
             mcpServers = res.servers
             mcpSummary = res.summary
-            notify("已备份并修复 \(id) 的失效路径")
+            notify(L10n.t(
+                "已扫描 6 端 MCP 配置，共发现 \(res.summary.total) 项",
+                "Scanned 6 harnesses: \(res.summary.total) MCP servers found",
+                locale: locale
+            ))
         } catch {
-            notify("修复 MCP 失败：\(error.localizedDescription)")
+            let message = readableMCPError(error)
+            mcpError = message
+            notify(L10n.t("扫描 MCP 失败：\(message)", "MCP scan failed: \(message)", locale: locale))
         }
     }
 
-    public func upsertMCPServer(_ body: UpsertMCPRequestBody) async {
-        guard let client = apiClient else { return }
+    @discardableResult
+    public func loadMCPServerDetail(id: String) async -> MCPServerItemDTO? {
+        guard let client = apiClient else { return nil }
+        isLoadingMCPDetail = true
+        defer { isLoadingMCPDetail = false }
         do {
-            let res = try await client.upsertMCPServer(body)
-            mcpServers = res.servers
-            mcpSummary = res.summary
-            notify("已写入 MCP「\(body.name)」并自动备份原文件")
+            let detail = try await client.getMCPServer(id: id)
+            selectedMCPDetail = detail
+            return detail
         } catch {
-            notify("写入 MCP 失败：\(error.localizedDescription)")
+            mcpError = readableMCPError(error)
+            let fallback = mcpServers.first(where: { $0.id == id })
+            selectedMCPDetail = fallback
+            return fallback
         }
     }
 
-    public func deleteMCPServer(id: String, skipBackup: Bool = true) async {
-        guard let client = apiClient else { return }
-        busyMessage = "正在删除 MCP「\(id)」…"
-        defer { busyMessage = nil }
-        do {
-            let res = try await client.deleteMCPServer(id: id, skipBackup: skipBackup)
-            mcpServers = res.servers
-            mcpSummary = res.summary
-            notify(skipBackup ? "已直接从客户端删除 MCP「\(id)」" : "已备份并从客户端删除 MCP「\(id)」")
-        } catch {
-            notify("删除 MCP 失败：\(error.localizedDescription)")
+    public func openMCPDriftAdoptSheet(server: MCPServerItemDTO, bindTargets: [String] = []) {
+        guard guardMutableMCP(server) else { return }
+        pendingMCPDriftAdoptBindTargets = bindTargets
+        pendingMCPDriftAdoptServer = server
+    }
+
+    public func dismissPendingMCPPlan() {
+        pendingMCPPlan = nil
+        lastMCPPlanRetrySpec = nil
+    }
+
+    public func handleMCPHarnessCapsuleTap(server: MCPServerItemDTO, harness: String) async {
+        guard guardMutableMCP(server) else { return }
+        let state = server.bindingState(for: harness)
+        switch state {
+        case "readonly_external":
+            _ = guardMutableMCP(server)
+        case "synced":
+            await requestMCPUnbindPlan(server: server, harnesses: [harness])
+        case "drifted":
+            openMCPDriftAdoptSheet(server: server)
+        case "broken_path":
+            await requestMCPFixPlan(server: server, harness: harness)
+        case "unmanaged":
+            if server.hasMultiVariantConflict {
+                openMCPDriftAdoptSheet(server: server)
+            } else {
+                await requestMCPAdoptPlan(server: server)
+            }
+        default:
+            // "disabled" or not yet configured on this harness
+            if server.isManaged {
+                await requestMCPBindPlan(server: server, harnesses: [harness])
+            } else if server.hasMultiVariantConflict {
+                openMCPDriftAdoptSheet(server: server, bindTargets: [harness])
+            } else {
+                await requestMCPAdoptPlan(server: server, bindTargets: [harness])
+            }
         }
+    }
+
+    @discardableResult
+    public func requestMCPAdoptPlan(
+        server: MCPServerItemDTO,
+        sourceHarness: String? = nil,
+        alignOtherHarnesses: Bool = false,
+        bindTargets: [String] = []
+    ) async -> Bool {
+        guard let client = apiClient else { return false }
+        guard guardMutableMCP(server) else { return false }
+        mcpError = nil
+        let spec = MCPPlanRetrySpec.adopt(
+            serverId: server.id,
+            sourceHarness: sourceHarness,
+            alignOtherHarnesses: alignOtherHarnesses,
+            bindTargets: bindTargets
+        )
+        do {
+            let body = MCPAdoptPlanRequestBody(
+                sourceHarness: sourceHarness,
+                alignOtherHarnesses: alignOtherHarnesses ? true : nil,
+                bindTargets: bindTargets.isEmpty ? nil : bindTargets
+            )
+            let plan = try await client.createMCPAdoptPlan(id: server.id, body: body)
+            lastMCPPlanRetrySpec = spec
+            pendingMCPDriftAdoptServer = nil
+            pendingMCPDriftAdoptBindTargets = []
+            pendingMCPPlan = plan
+            return true
+        } catch {
+            if let apiErr = error as? APIError, apiErr.apiErrorCode == "mcp_adopt_conflict" {
+                pendingMCPDriftAdoptBindTargets = bindTargets
+                pendingMCPDriftAdoptServer = server
+                return false
+            }
+            let message = readableMCPError(error)
+            mcpError = message
+            notify(L10n.t("生成 MCP 采纳计划失败：\(message)", "Failed to create MCP adopt plan: \(message)", locale: locale))
+            return false
+        }
+    }
+
+    @discardableResult
+    public func requestMCPBindPlan(server: MCPServerItemDTO, harnesses: [String]) async -> Bool {
+        guard let client = apiClient else { return false }
+        guard guardMutableMCP(server) else { return false }
+        mcpError = nil
+        do {
+            let plan = try await client.createMCPBindPlan(id: server.id, harnesses: harnesses)
+            lastMCPPlanRetrySpec = .bind(serverId: server.id, harnesses: harnesses)
+            pendingMCPPlan = plan
+            return true
+        } catch {
+            let message = readableMCPError(error)
+            mcpError = message
+            notify(L10n.t("生成 MCP 启用计划失败：\(message)", "Failed to create MCP bind plan: \(message)", locale: locale))
+            return false
+        }
+    }
+
+    @discardableResult
+    public func requestMCPUnbindPlan(server: MCPServerItemDTO, harnesses: [String]) async -> Bool {
+        guard let client = apiClient else { return false }
+        guard guardMutableMCP(server) else { return false }
+        mcpError = nil
+        do {
+            let plan = try await client.createMCPUnbindPlan(id: server.id, harnesses: harnesses)
+            lastMCPPlanRetrySpec = .unbind(serverId: server.id, harnesses: harnesses)
+            pendingMCPPlan = plan
+            return true
+        } catch {
+            let message = readableMCPError(error)
+            mcpError = message
+            notify(L10n.t("生成 MCP 停用计划失败：\(message)", "Failed to create MCP unbind plan: \(message)", locale: locale))
+            return false
+        }
+    }
+
+    @discardableResult
+    public func requestMCPSyncPlan(
+        server: MCPServerItemDTO,
+        direction: String,
+        sourceHarness: String? = nil,
+        targetHarnesses: [String] = []
+    ) async -> Bool {
+        guard let client = apiClient else { return false }
+        guard guardMutableMCP(server) else { return false }
+        mcpError = nil
+        do {
+            let body = MCPSyncPlanRequestBody(
+                direction: direction,
+                sourceHarness: sourceHarness,
+                targetHarnesses: targetHarnesses.isEmpty ? nil : targetHarnesses
+            )
+            let plan = try await client.createMCPSyncPlan(id: server.id, body: body)
+            lastMCPPlanRetrySpec = .sync(
+                serverId: server.id,
+                direction: direction,
+                sourceHarness: sourceHarness,
+                targetHarnesses: targetHarnesses
+            )
+            pendingMCPDriftAdoptServer = nil
+            pendingMCPDriftAdoptBindTargets = []
+            pendingMCPPlan = plan
+            return true
+        } catch {
+            let message = readableMCPError(error)
+            mcpError = message
+            notify(L10n.t("生成 MCP 漂移同步计划失败：\(message)", "Failed to create MCP sync plan: \(message)", locale: locale))
+            return false
+        }
+    }
+
+    @discardableResult
+    public func requestMCPFixPlan(server: MCPServerItemDTO, harness: String? = nil) async -> Bool {
+        guard let client = apiClient else { return false }
+        guard guardMutableMCP(server) else { return false }
+        mcpError = nil
+        do {
+            let plan = try await client.createMCPFixPlan(id: server.id, harness: harness)
+            lastMCPPlanRetrySpec = .fix(serverId: server.id, harness: harness)
+            pendingMCPPlan = plan
+            return true
+        } catch {
+            let message = readableMCPError(error)
+            mcpError = message
+            notify(L10n.t("生成 MCP 修复计划失败：\(message)", "Failed to create MCP fix plan: \(message)", locale: locale))
+            return false
+        }
+    }
+
+    @discardableResult
+    public func requestMCPDeletePlan(
+        server: MCPServerItemDTO,
+        scope: String = "all",
+        harnesses: [String] = []
+    ) async -> Bool {
+        guard let client = apiClient else { return false }
+        guard guardMutableMCP(server) else { return false }
+        mcpError = nil
+        do {
+            let body = MCPDeletePlanRequestBody(
+                scope: scope,
+                harnesses: harnesses.isEmpty ? nil : harnesses
+            )
+            let plan = try await client.createMCPDeletePlan(id: server.id, body: body)
+            lastMCPPlanRetrySpec = .delete(serverId: server.id, scope: scope, harnesses: harnesses)
+            pendingMCPPlan = plan
+            return true
+        } catch {
+            let message = readableMCPError(error)
+            mcpError = message
+            notify(L10n.t("生成 MCP 删除计划失败：\(message)", "Failed to create MCP delete plan: \(message)", locale: locale))
+            return false
+        }
+    }
+
+    @discardableResult
+    public func requestMCPUpsertPlan(_ body: UpsertMCPRequestBody) async -> Bool {
+        guard let client = apiClient else { return false }
+        if let existing = mcpServers.first(where: { $0.id == body.name }), !guardMutableMCP(existing) {
+            return false
+        }
+        mcpError = nil
+        do {
+            let plan = try await client.createMCPUpsertPlan(body)
+            lastMCPPlanRetrySpec = .upsert(body)
+            pendingMCPPlan = plan
+            return true
+        } catch {
+            let message = readableMCPError(error)
+            mcpError = message
+            notify(L10n.t("生成 MCP 写入计划失败：\(message)", "Failed to create MCP save plan: \(message)", locale: locale))
+            return false
+        }
+    }
+
+    public func retryPendingMCPPlan() async {
+        guard let spec = lastMCPPlanRetrySpec else {
+            await scanMCPServers()
+            return
+        }
+        await scanMCPServers()
+        switch spec {
+        case .adopt(let serverId, let sourceHarness, let align, let bindTargets):
+            if let srv = mcpServers.first(where: { $0.id == serverId }) {
+                await requestMCPAdoptPlan(
+                    server: srv,
+                    sourceHarness: sourceHarness,
+                    alignOtherHarnesses: align,
+                    bindTargets: bindTargets
+                )
+            }
+        case .bind(let serverId, let harnesses):
+            if let srv = mcpServers.first(where: { $0.id == serverId }) {
+                await requestMCPBindPlan(server: srv, harnesses: harnesses)
+            }
+        case .unbind(let serverId, let harnesses):
+            if let srv = mcpServers.first(where: { $0.id == serverId }) {
+                await requestMCPUnbindPlan(server: srv, harnesses: harnesses)
+            }
+        case .sync(let serverId, let direction, let sourceHarness, let targetHarnesses):
+            if let srv = mcpServers.first(where: { $0.id == serverId }) {
+                await requestMCPSyncPlan(
+                    server: srv,
+                    direction: direction,
+                    sourceHarness: sourceHarness,
+                    targetHarnesses: targetHarnesses
+                )
+            }
+        case .fix(let serverId, let harness):
+            if let srv = mcpServers.first(where: { $0.id == serverId }) {
+                await requestMCPFixPlan(server: srv, harness: harness)
+            }
+        case .delete(let serverId, let scope, let harnesses):
+            if let srv = mcpServers.first(where: { $0.id == serverId }) {
+                await requestMCPDeletePlan(server: srv, scope: scope, harnesses: harnesses)
+            }
+        case .upsert(let body):
+            await requestMCPUpsertPlan(body)
+        }
+    }
+
+    @discardableResult
+    public func applyPendingMCPPlan() async -> Bool {
+        guard let client = apiClient, let plan = pendingMCPPlan else { return false }
+        if !plan.canApply {
+            let message = L10n.t(
+                "该计划存在阻断冲突，无法执行。请处理冲突或重新扫描后生成新计划。",
+                "This plan has blocking conflicts and cannot be applied. Resolve conflicts or rescan to create a new plan.",
+                locale: locale
+            )
+            mcpError = message
+            notify(message)
+            return false
+        }
+        if plan.isExpired() {
+            let message = L10n.t(
+                "该变更计划已超过 15 分钟有效期，请重新扫描并生成新计划。",
+                "This plan has expired (15-minute TTL). Rescan and generate a fresh plan.",
+                locale: locale
+            )
+            mcpError = message
+            notify(message)
+            return false
+        }
+
+        isApplyingMCPPlan = true
+        mcpError = nil
+        busyMessage = L10n.t("正在自动备份并执行 MCP 变更…", "Backing up and applying MCP plan…", locale: locale)
+        defer {
+            isApplyingMCPPlan = false
+            busyMessage = nil
+        }
+
+        do {
+            // Mandatory backup invariant: never pass skipBackup=true for MCP operations.
+            let result = try await client.applyPlan(planId: plan.id, skipBackup: false)
+            pendingMCPPlan = nil
+            lastMCPPlanRetrySpec = nil
+
+            if let snap = result.mcpSnapshot {
+                mcpServers = snap.servers
+                mcpSummary = snap.summary
+            } else {
+                await loadMCPServers()
+            }
+
+            if plan.kind == "mcp_delete" {
+                if selectedMCPDetail?.id == plan.mcpServerId {
+                    selectedMCPDetail = nil
+                }
+            } else if let targetID = plan.mcpServerId ?? plan.mcp?.serverId,
+                      selectedMCPDetail?.id == targetID {
+                _ = await loadMCPServerDetail(id: targetID)
+            }
+
+            async let logsTask: Void = refreshLogs()
+            async let overviewReq = try? client.getOverview()
+            _ = await logsTask
+            if let freshOverview = await overviewReq {
+                overview = freshOverview
+            }
+
+            notify(L10n.t(
+                "已自动备份并应用：\(L10n.mcpPlanKind(plan.kind, locale: locale))（可在日志页一键回滚）",
+                "Backed up & applied: \(L10n.mcpPlanKind(plan.kind, locale: locale)) (rollback available in Logs)",
+                locale: locale
+            ))
+            return true
+        } catch {
+            let message = readableMCPError(error)
+            mcpError = message
+            notify(L10n.t("执行 MCP 计划失败：\(message)", "Failed to apply MCP plan: \(message)", locale: locale))
+            return false
+        }
+    }
+
+    private func guardMutableMCP(_ server: MCPServerItemDTO) -> Bool {
+        if server.isExternalReadonly {
+            let reason = server.readonlyReason ?? L10n.t(
+                "该 MCP 由外部宿主只读托管，禁止修改、同步或删除",
+                "This MCP server is managed by an external readonly host and cannot be modified, synced, or deleted",
+                locale: locale
+            )
+            mcpError = reason
+            notify(reason)
+            return false
+        }
+        return true
+    }
+
+    private func readableMCPError(_ error: Error) -> String {
+        if let apiErr = error as? APIError {
+            return apiErr.readableMessage
+        }
+        return error.localizedDescription
     }
 
     // MARK: - Hooks

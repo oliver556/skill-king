@@ -1,136 +1,357 @@
+import AppKit
 import SkillKingCore
 import SwiftUI
 
-private let mcpHarnessIDs = ["codex", "antigravity", "claude", "cursor", "opencode"]
-
 struct MCPWorkspaceView: View {
     @Bindable var store: AppStore
-    @State private var activeServer: MCPServerItemDTO?
-    @State private var pendingDelete: MCPServerItemDTO?
-    @State private var showCreateSheet = false
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
 
-    private var filtered: [MCPServerItemDTO] {
-        switch store.mcpFilter {
-        case "healthy": return store.mcpServers.filter { $0.health == "healthy" }
-        case "issues": return store.mcpServers.filter { $0.health != "healthy" }
-        default: return store.mcpServers
+    @State private var activeDetailServer: MCPServerItemDTO?
+    @State private var upsertSheetServer: MCPUpsertSheetTarget?
+
+    private var locale: AppLocale { store.locale }
+    private var filtered: [MCPServerItemDTO] { store.filteredMCPServers }
+
+    private var listContainerFill: Color {
+        if reduceTransparency {
+            return Color(nsColor: .controlBackgroundColor)
         }
+        return Color.secondary.opacity(colorSchemeContrast == .increased ? 0.14 : 0.08)
+    }
+
+    private var listContainerStroke: Color {
+        Color.primary.opacity(colorSchemeContrast == .increased ? 0.30 : 0.14)
     }
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                StatusTag(text: "\(store.mcpSummary.healthy) 个健康", color: .green)
-                if store.mcpSummary.issues > 0 {
-                    StatusTag(text: "⚠ \(store.mcpSummary.issues) 个需修复", color: .orange)
-                }
-                StatusTag(text: "敏感 Env / Token 默认脱敏", color: .secondary)
-                Spacer()
-                Button("健康检查") {
-                    Task { await store.loadMCPServers() }
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.regular)
-                .pointingHand()
-
-                Button("+ 新增 MCP") {
-                    showCreateSheet = true
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.regular)
-                .pointingHand()
-            }
-            .padding(.horizontal, 18)
-            .padding(.vertical, 10)
-
+            topActionBar
             Divider()
 
+            if let errorMessage = store.mcpError, !errorMessage.isEmpty {
+                mcpErrorBanner(errorMessage)
+                Divider()
+            }
+
             if filtered.isEmpty {
-                ContentUnavailableView("暂无匹配的 MCP 服务器", systemImage: "server.rack", description: Text("点击右上角「+ 新增 MCP」或「健康检查」重新扫描 5 大客户端配置。"))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                ContentUnavailableView(
+                    L10n.t("暂无匹配的 MCP 服务器", "No Matching MCP Servers", locale: locale),
+                    systemImage: "server.rack",
+                    description: Text(L10n.t(
+                        "点击右上角「扫描 6 端」重新发现 Codex、Antigravity、Claude、Cursor、OpenCode 与 Gemini 配置，或点击「+ 新增 MCP」。",
+                        "Click \"Scan 6 Tools\" to rescan Codex, Antigravity, Claude, Cursor, OpenCode, and Gemini, or click \"+ Add MCP\".",
+                        locale: locale
+                    ))
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView {
-                    VStack(spacing: 6) {
+                    LazyVStack(spacing: 8) {
                         ForEach(filtered) { srv in
                             MCPRowCard(
                                 server: srv,
-                                onAction: { activeServer = srv },
-                                onDelete: { pendingDelete = srv }
+                                locale: locale,
+                                isBusy: store.isApplyingMCPPlan,
+                                onToggleHarness: { harness in
+                                    Task { await store.handleMCPHarnessCapsuleTap(server: srv, harness: harness) }
+                                },
+                                onAdopt: {
+                                    if srv.hasMultiVariantConflict {
+                                        store.openMCPDriftAdoptSheet(server: srv)
+                                    } else {
+                                        Task { await store.requestMCPAdoptPlan(server: srv) }
+                                    }
+                                },
+                                onResolveDrift: {
+                                    store.openMCPDriftAdoptSheet(server: srv)
+                                },
+                                onFix: {
+                                    Task { await store.requestMCPFixPlan(server: srv, harness: srv.issues.first?.harness) }
+                                },
+                                onInspect: {
+                                    activeDetailServer = srv
+                                    Task { _ = await store.loadMCPServerDetail(id: srv.id) }
+                                },
+                                onDelete: {
+                                    Task { await store.requestMCPDeletePlan(server: srv, scope: "all") }
+                                }
                             )
                         }
                     }
                     .padding(10)
-                    .background(Color.secondary.opacity(0.08))
+                    .background(listContainerFill)
                     .clipShape(RoundedRectangle(cornerRadius: 14))
-                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.secondary.opacity(0.18), lineWidth: 1))
+                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(listContainerStroke, lineWidth: 1))
                     .padding(20)
                 }
             }
         }
-        .sheet(item: $activeServer) { srv in
-            MCPFixDiffSheet(
+        .sheet(item: $activeDetailServer) { srv in
+            MCPDetailSheet(
                 store: store,
-                server: srv,
-                onDelete: {
-                    activeServer = nil
-                    pendingDelete = srv
+                initialServer: srv,
+                onEdit: { latest in
+                    activeDetailServer = nil
+                    upsertSheetServer = MCPUpsertSheetTarget(server: latest)
+                },
+                onAdopt: { latest in
+                    activeDetailServer = nil
+                    if latest.hasMultiVariantConflict {
+                        store.openMCPDriftAdoptSheet(server: latest)
+                    } else {
+                        Task { await store.requestMCPAdoptPlan(server: latest) }
+                    }
+                },
+                onResolveDrift: { latest in
+                    activeDetailServer = nil
+                    store.openMCPDriftAdoptSheet(server: latest)
+                },
+                onFix: { latest, harness in
+                    activeDetailServer = nil
+                    Task { await store.requestMCPFixPlan(server: latest, harness: harness) }
+                },
+                onDelete: { latest in
+                    activeDetailServer = nil
+                    Task { await store.requestMCPDeletePlan(server: latest, scope: "all") }
                 },
                 onClose: {
-                    activeServer = nil
+                    activeDetailServer = nil
                 }
             )
         }
-        .sheet(isPresented: $showCreateSheet) {
-            MCPCreateSheet(store: store) {
-                showCreateSheet = false
+        .sheet(item: $upsertSheetServer) { target in
+            MCPUpsertSheet(store: store, editingServer: target.server) {
+                upsertSheetServer = nil
             }
         }
-        .alert(
-            "确认删除 MCP「\(pendingDelete?.name ?? "")」？",
-            isPresented: Binding(
-                get: { pendingDelete != nil },
-                set: { if !$0 { pendingDelete = nil } }
+        .sheet(item: $store.pendingMCPDriftAdoptServer) { srv in
+            MCPDriftAdoptSheet(
+                store: store,
+                server: srv,
+                initialBindTargets: store.pendingMCPDriftAdoptBindTargets
+            ) {
+                store.pendingMCPDriftAdoptServer = nil
+                store.pendingMCPDriftAdoptBindTargets = []
+            }
+        }
+        .sheet(item: $store.pendingMCPPlan) { plan in
+            MCPPlanPreviewSheet(store: store, plan: plan)
+        }
+    }
+
+    private var topActionBar: some View {
+        HStack(spacing: 8) {
+            StatusTag(
+                text: L10n.t("\(store.mcpSummary.managed) 已纳管", "\(store.mcpSummary.managed) Managed", locale: locale),
+                color: .green
             )
-        ) {
-            Button("直接删除（不备份）", role: .destructive) {
-                if let srv = pendingDelete {
-                    pendingDelete = nil
-                    Task { await store.deleteMCPServer(id: srv.id, skipBackup: true) }
+            if store.mcpSummary.observed > 0 {
+                StatusTag(
+                    text: L10n.t("\(store.mcpSummary.observed) 待采纳", "\(store.mcpSummary.observed) Observed", locale: locale),
+                    color: .blue
+                )
+            }
+            if store.mcpSummary.drifted > 0 {
+                StatusTag(
+                    text: L10n.t("\(store.mcpSummary.drifted) 漂移", "\(store.mcpSummary.drifted) Drifted", locale: locale),
+                    color: .orange
+                )
+            }
+            if store.mcpSummary.issues > 0 {
+                StatusTag(
+                    text: L10n.t("⚠ \(store.mcpSummary.issues) 异常", "⚠ \(store.mcpSummary.issues) Issues", locale: locale),
+                    color: .red
+                )
+            }
+            if store.mcpSummary.readonly > 0 {
+                StatusTag(
+                    text: L10n.t("🔒 \(store.mcpSummary.readonly) 只读", "🔒 \(store.mcpSummary.readonly) Readonly", locale: locale),
+                    color: .secondary
+                )
+            }
+
+            Spacer(minLength: 8)
+
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                TextField(
+                    L10n.t("搜索 MCP 名称或命令…", "Search MCP name or command…", locale: locale),
+                    text: $store.mcpSearch
+                )
+                .textFieldStyle(.plain)
+                .font(SKFont.secondary)
+                .frame(width: 170)
+                if !store.mcpSearch.isEmpty {
+                    Button {
+                        store.mcpSearch = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .pointingHand()
                 }
             }
-            Button("备份并删除") {
-                if let srv = pendingDelete {
-                    pendingDelete = nil
-                    Task { await store.deleteMCPServer(id: srv.id, skipBackup: false) }
+            .padding(.horizontal, 9)
+            .frame(height: 28)
+            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 7))
+            .overlay(RoundedRectangle(cornerRadius: 7).stroke(Color.primary.opacity(0.14), lineWidth: 1))
+
+            Button {
+                Task { await store.scanMCPServers() }
+            } label: {
+                HStack(spacing: 5) {
+                    if store.isScanningMCP {
+                        ProgressView().controlSize(.mini)
+                    } else {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 12, weight: .semibold))
+                    }
+                    Text(L10n.t("扫描 6 端", "Scan 6 Tools", locale: locale))
                 }
             }
-            Button("取消", role: .cancel) { pendingDelete = nil }
-        } message: {
-            Text("将从所有已配置的客户端文件中移除该 MCP 服务器。如不需要留存副本，可直接删除以节省空间。")
+            .buttonStyle(.bordered)
+            .controlSize(.regular)
+            .disabled(store.isScanningMCP)
+            .pointingHand(!store.isScanningMCP)
+            .keyboardShortcut("r", modifiers: .command)
+
+            Button(L10n.t("+ 新增 MCP", "+ Add MCP", locale: locale)) {
+                upsertSheetServer = MCPUpsertSheetTarget(server: nil)
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.regular)
+            .pointingHand()
         }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 10)
+    }
+
+    private func mcpErrorBanner(_ message: String) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(.red)
+            Text(message)
+                .font(SKFont.secondary)
+                .foregroundStyle(.primary)
+                .lineLimit(2)
+            Spacer()
+            Button {
+                store.mcpError = nil
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+            .pointingHand()
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 9)
+        .background(Color.red.opacity(0.10))
     }
 }
 
+private struct MCPUpsertSheetTarget: Identifiable {
+    let id = UUID()
+    let server: MCPServerItemDTO?
+}
+
+// MARK: - MCP Row Card (Content Layer: Zero Glass, High Contrast)
+
 private struct MCPRowCard: View {
     let server: MCPServerItemDTO
-    let onAction: () -> Void
+    let locale: AppLocale
+    let isBusy: Bool
+    let onToggleHarness: (String) -> Void
+    let onAdopt: () -> Void
+    let onResolveDrift: () -> Void
+    let onFix: () -> Void
+    let onInspect: () -> Void
     let onDelete: () -> Void
+
+    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isHovered = false
 
     private var hasIssue: Bool { !server.issues.isEmpty }
+    private var isReadonly: Bool { server.isExternalReadonly }
+
+    private var stateBadgeColor: Color {
+        switch server.effectiveManagementState {
+        case "managed": return .green
+        case "observed": return .blue
+        case "drifted": return .orange
+        case "disabled": return .secondary
+        case "external_readonly": return .secondary
+        default: return .secondary
+        }
+    }
+
+    private var redactionBadgeText: String? {
+        if let summary = server.redactionSummary, summary.totalRedacted > 0 {
+            var parts: [String] = []
+            if summary.argCount > 0 {
+                parts.append(L10n.t("参数 \(summary.argCount)", "\(summary.argCount) arg", locale: locale))
+            }
+            if summary.envCount > 0 {
+                parts.append("Env \(summary.envCount)")
+            }
+            if summary.headerCount > 0 {
+                parts.append("Header \(summary.headerCount)")
+            }
+            if summary.urlRedacted {
+                parts.append("URL")
+            }
+            return L10n.t("已脱敏（\(parts.joined(separator: " · "))）", "Redacted (\(parts.joined(separator: " · ")))", locale: locale)
+        }
+        if let env = server.maskedEnv, !env.isEmpty {
+            return L10n.t("ENV 已脱敏", "ENV Redacted", locale: locale)
+        }
+        if let headers = server.maskedHeaders, !headers.isEmpty {
+            return L10n.t("Header 已脱敏", "Headers Redacted", locale: locale)
+        }
+        return nil
+    }
 
     var body: some View {
-        HStack(spacing: 14) {
-            Text("MCP")
-                .font(.system(size: 11, weight: .bold, design: .monospaced))
-                .foregroundStyle(hasIssue ? Color.orange : Color.accentColor)
-                .frame(width: 34, height: 34)
-                .background(.quaternary.opacity(0.55), in: RoundedRectangle(cornerRadius: 8))
+        HStack(alignment: .top, spacing: 14) {
+            leadingBadge
 
-            VStack(alignment: .leading, spacing: 5) {
-                HStack(spacing: 7) {
-                    Text(server.name).font(SKFont.rowTitle)
-                    StatusTag(text: hasIssue ? "⚠ 路径失效" : "健康", color: hasIssue ? .orange : .green)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) {
+                    Text(server.name)
+                        .font(SKFont.rowTitle)
+                        .lineLimit(1)
+
+                    if isReadonly {
+                        MCPHoverTooltipTag(
+                            text: "🔒 \(L10n.mcpManagementState(server.effectiveManagementState, locale: locale))",
+                            color: .secondary,
+                            tooltip: server.readonlyReason ?? L10n.t(
+                                "由外部宿主只读托管，禁止跨端同步、修改或删除",
+                                "Managed by an external readonly host; syncing, editing, and deletion are disabled",
+                                locale: locale
+                            )
+                        )
+                    } else {
+                        StatusTag(
+                            text: L10n.mcpManagementState(server.effectiveManagementState, locale: locale),
+                            color: stateBadgeColor
+                        )
+                    }
+
+                    if hasIssue {
+                        StatusTag(
+                            text: L10n.t("⚠ 路径失效", "⚠ Broken Path", locale: locale),
+                            color: .red
+                        )
+                    }
+
                     if let src = server.sourceLabel, !src.isEmpty {
                         MCPHoverTooltipTag(
                             text: src,
@@ -138,66 +359,167 @@ private struct MCPRowCard: View {
                             tooltip: server.sourceDetail ?? src
                         )
                     }
+
                     MCPHoverTooltipTag(
                         text: server.transport,
                         color: .secondary,
                         tooltip: transportTooltip(server.transport)
                     )
-                    if let env = server.maskedEnv, !env.isEmpty {
-                        StatusTag(text: "ENV 已脱敏", color: .secondary)
+
+                    if let redactionText = redactionBadgeText {
+                        StatusTag(text: redactionText, color: .secondary)
                     }
                 }
-                Text(server.command.map { "\($0) \((server.args ?? []).joined(separator: " "))" } ?? server.url ?? server.healthNote)
+
+                // Always displays backend-redacted command/args or url; never raw secrets.
+                Text(server.displayCommandLine)
                     .font(SKFont.mono)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
-                if let issue = server.issues.first {
-                    Text(issue.reason)
-                        .font(SKFont.secondary)
-                        .foregroundStyle(.orange)
-                        .lineLimit(1)
+                    .textSelection(.enabled)
+
+                if isReadonly, let reason = server.readonlyReason, !reason.isEmpty {
+                    HStack(spacing: 5) {
+                        Image(systemName: "lock.fill")
+                            .font(.system(size: 10.5))
+                        Text(reason)
+                            .font(SKFont.secondary)
+                            .lineLimit(1)
+                    }
+                    .foregroundStyle(.secondary)
+                } else if let issue = server.issues.first {
+                    HStack(spacing: 5) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.system(size: 10.5))
+                        Text(issue.reason)
+                            .font(SKFont.secondary)
+                            .lineLimit(1)
+                    }
+                    .foregroundStyle(.orange)
                 }
-                HStack(spacing: 5) {
-                    ForEach(mcpHarnessIDs, id: \.self) { hid in
-                        let on = server.bindings[hid] ?? false
-                        Text(hid)
-                            .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 2)
-                            .background(on ? Color.accentColor.opacity(0.16) : Color.secondary.opacity(0.10), in: RoundedRectangle(cornerRadius: 5))
-                            .foregroundStyle(on ? Color.accentColor : Color.secondary)
-                            .opacity(on ? 1 : 0.55)
+
+                // 6-Harness interactive toggle capsules (codex, antigravity, claude, cursor, opencode, gemini)
+                HStack(spacing: 6) {
+                    ForEach(MCPHarness.all, id: \.self) { hid in
+                        let bindingState = server.bindingState(for: hid)
+                        MCPHarnessCapsuleButton(
+                            harnessID: hid,
+                            bindingState: bindingState,
+                            isServerReadonly: isReadonly,
+                            isServerManaged: server.isManaged,
+                            readonlyReason: server.readonlyReason,
+                            locale: locale,
+                            disabled: isReadonly || bindingState == "readonly_external" || isBusy
+                        ) {
+                            onToggleHarness(hid)
+                        }
                     }
                 }
+                .padding(.top, 2)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            if hasIssue {
-                Button("一键修复 Diff…", action: onAction)
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.regular)
-            } else {
-                Button("查看配置", action: onAction)
-                    .buttonStyle(.bordered)
-                    .controlSize(.regular)
-            }
-            Button(role: .destructive, action: onDelete) {
-                Image(systemName: "trash")
-            }
-            .buttonStyle(.bordered)
-            .tint(.red)
-            .controlSize(.regular)
-            .help("删除 MCP 服务器")
+            rowActionControls
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
-        .background(RoundedRectangle(cornerRadius: 10).fill(isHovered ? Color.primary.opacity(0.04) : Color.clear))
-        .contentShape(RoundedRectangle(cornerRadius: 10))
-        .pointingHand()
+        .background(
+            RoundedRectangle(cornerRadius: 10)
+                .fill(isHovered ? Color.primary.opacity(0.045) : Color(nsColor: .controlBackgroundColor).opacity(0.65))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 10)
+                .stroke(
+                    isHovered
+                        ? Color.primary.opacity(colorSchemeContrast == .increased ? 0.35 : 0.16)
+                        : Color.primary.opacity(colorSchemeContrast == .increased ? 0.20 : 0.07),
+                    lineWidth: 1
+                )
+        )
         .zIndex(isHovered ? 10 : 0)
-        .onHover { isHovered = $0 }
-        .onTapGesture(perform: onAction)
+        .onHover { hovering in
+            if reduceMotion {
+                isHovered = hovering
+            } else {
+                withAnimation(.easeOut(duration: 0.12)) { isHovered = hovering }
+            }
+        }
+    }
+
+    private var leadingBadge: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 8)
+                .fill(leadingBadgeColor.opacity(0.14))
+            if isReadonly {
+                Image(systemName: "lock.fill")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(.secondary)
+            } else if hasIssue {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(.red)
+            } else if server.isDrifted {
+                Image(systemName: "arrow.triangle.2.circlepath")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(.orange)
+            } else {
+                Text("MCP")
+                    .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                    .foregroundStyle(leadingBadgeColor)
+            }
+        }
+        .frame(width: 34, height: 34)
+        .padding(.top, 2)
+    }
+
+    private var leadingBadgeColor: Color {
+        if isReadonly { return .secondary }
+        if hasIssue { return .red }
+        if server.isDrifted { return .orange }
+        return server.effectiveManagementState == "observed" ? .blue : .accentColor
+    }
+
+    private var rowActionControls: some View {
+        HStack(spacing: 8) {
+            if !isReadonly {
+                if hasIssue {
+                    Button(L10n.t("修复 Diff…", "Fix Diff…", locale: locale), action: onFix)
+                        .buttonStyle(.borderedProminent)
+                        .tint(.orange)
+                        .controlSize(.regular)
+                        .pointingHand()
+                } else if server.isDrifted {
+                    Button(L10n.t("解决漂移", "Resolve Drift", locale: locale), action: onResolveDrift)
+                        .buttonStyle(.borderedProminent)
+                        .tint(.orange)
+                        .controlSize(.regular)
+                        .pointingHand()
+                } else if server.effectiveManagementState == "observed" {
+                    Button(L10n.t("采纳", "Adopt", locale: locale), action: onAdopt)
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.regular)
+                        .pointingHand()
+                }
+            }
+
+            Button(L10n.t("查看配置", "Inspect", locale: locale), action: onInspect)
+                .buttonStyle(.bordered)
+                .controlSize(.regular)
+                .pointingHand()
+
+            if !isReadonly {
+                Button(role: .destructive, action: onDelete) {
+                    Image(systemName: "trash")
+                }
+                .buttonStyle(.bordered)
+                .tint(.red)
+                .controlSize(.regular)
+                .pointingHand()
+                .help(L10n.t("生成删除计划（自动备份）", "Create delete plan (auto-backup)", locale: locale))
+            }
+        }
+        .padding(.top, 4)
     }
 
     private func sourceColor(_ type: String?) -> Color {
@@ -212,10 +534,161 @@ private struct MCPRowCard: View {
 
     private func transportTooltip(_ transport: String) -> String {
         switch transport.lowercased() {
-        case "stdio": return "本地子进程通信"
-        case "http", "sse", "streamable_http": return "远程网络通信"
+        case "stdio": return L10n.t("本地子进程通信 (stdio)", "Local subprocess transport (stdio)", locale: locale)
+        case "http", "sse", "streamable_http": return L10n.t("远程网络通信 (HTTP)", "Remote HTTP transport", locale: locale)
         default: return transport
         }
+    }
+}
+
+// MARK: - 6-Harness Interactive Capsule Button
+
+private struct MCPHarnessCapsuleButton: View {
+    let harnessID: String
+    let bindingState: String
+    let isServerReadonly: Bool
+    let isServerManaged: Bool
+    let readonlyReason: String?
+    let locale: AppLocale
+    let disabled: Bool
+    let action: () -> Void
+
+    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
+    @State private var isHovered = false
+
+    private var style: (bg: Color, fg: Color, border: Color, dashed: Bool, icon: String?) {
+        switch bindingState {
+        case "synced":
+            return (
+                Color.accentColor.opacity(isHovered ? 0.24 : 0.16),
+                Color.accentColor,
+                Color.accentColor.opacity(colorSchemeContrast == .increased ? 0.75 : 0.45),
+                false,
+                "checkmark"
+            )
+        case "drifted":
+            return (
+                Color.orange.opacity(isHovered ? 0.24 : 0.16),
+                Color.orange,
+                Color.orange.opacity(0.65),
+                false,
+                "exclamationmark.circle.fill"
+            )
+        case "unmanaged":
+            return (
+                Color.blue.opacity(isHovered ? 0.16 : 0.09),
+                Color.blue,
+                Color.blue.opacity(0.55),
+                true,
+                "eye"
+            )
+        case "broken_path":
+            return (
+                Color.red.opacity(isHovered ? 0.22 : 0.14),
+                Color.red,
+                Color.red.opacity(0.65),
+                false,
+                "exclamationmark.triangle.fill"
+            )
+        case "readonly_external":
+            return (
+                Color.secondary.opacity(0.10),
+                Color.secondary,
+                Color.secondary.opacity(0.30),
+                false,
+                "lock.fill"
+            )
+        default: // disabled
+            return (
+                Color.secondary.opacity(isHovered && !disabled ? 0.16 : 0.08),
+                Color.secondary.opacity(isHovered && !disabled ? 0.95 : 0.72),
+                Color.secondary.opacity(isHovered && !disabled ? 0.35 : 0.18),
+                false,
+                nil
+            )
+        }
+    }
+
+    private var tooltipText: String {
+        let label = L10n.mcpHarnessLabel(harnessID)
+        if isServerReadonly || bindingState == "readonly_external" {
+            return readonlyReason ?? L10n.t(
+                "\(label) · 外部只读托管，禁止启停或同步",
+                "\(label) · External readonly host; toggling and syncing disabled",
+                locale: locale
+            )
+        }
+        switch bindingState {
+        case "synced":
+            return L10n.t(
+                "\(label) · 已启用并同步 · 点击生成停用 Plan",
+                "\(label) · Synced · Click to create disable plan",
+                locale: locale
+            )
+        case "drifted":
+            return L10n.t(
+                "\(label) · 配置已漂移 · 点击打开漂移对比与同步",
+                "\(label) · Drifted · Click to compare and sync",
+                locale: locale
+            )
+        case "unmanaged":
+            return L10n.t(
+                "\(label) · 宿主观察态 · 点击采纳入主库存",
+                "\(label) · Observed · Click to adopt into canonical store",
+                locale: locale
+            )
+        case "broken_path":
+            return L10n.t(
+                "\(label) · 可执行路径失效 · 点击生成修复 Plan",
+                "\(label) · Broken path · Click to create fix plan",
+                locale: locale
+            )
+        default:
+            if isServerManaged {
+                return L10n.t(
+                    "\(label) · 未启用 · 点击生成启用同步 Plan",
+                    "\(label) · Disabled · Click to create enable plan",
+                    locale: locale
+                )
+            }
+            return L10n.t(
+                "\(label) · 未启用 · 点击一步采纳并同步到此端",
+                "\(label) · Disabled · Click to adopt and sync here",
+                locale: locale
+            )
+        }
+    }
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                if let icon = style.icon {
+                    Image(systemName: icon)
+                        .font(.system(size: 9.5, weight: .bold))
+                }
+                Text(harnessID)
+                    .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3.5)
+            .foregroundStyle(style.fg)
+            .background(style.bg, in: Capsule())
+            .overlay(
+                Capsule().stroke(
+                    style.border,
+                    style: style.dashed
+                        ? StrokeStyle(lineWidth: 1, dash: [3, 2])
+                        : StrokeStyle(lineWidth: 1)
+                )
+            )
+            .opacity(disabled && bindingState == "disabled" ? 0.45 : 1)
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .disabled(disabled)
+        .pointingHand(!disabled)
+        .onHover { isHovered = $0 }
+        .help(tooltipText)
     }
 }
 
@@ -234,19 +707,20 @@ private struct MCPHoverTooltipTag: View {
                     Text(tooltip)
                         .font(.system(size: 11.5, weight: .medium))
                         .foregroundStyle(.primary)
-                        .fixedSize()
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: 320, alignment: .leading)
                         .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
+                        .padding(.vertical, 6)
                         .background(
                             RoundedRectangle(cornerRadius: 7)
                                 .fill(Color(nsColor: .controlBackgroundColor))
-                                .shadow(color: .black.opacity(0.35), radius: 8, y: 3)
+                                .shadow(color: .black.opacity(0.32), radius: 8, y: 3)
                         )
                         .overlay(
                             RoundedRectangle(cornerRadius: 7)
                                 .stroke(Color.primary.opacity(0.18), lineWidth: 1)
                         )
-                        .offset(y: 30)
+                        .offset(y: 34)
                         .allowsHitTesting(false)
                         .zIndex(100)
                 }
@@ -254,30 +728,754 @@ private struct MCPHoverTooltipTag: View {
     }
 }
 
-private struct MCPFixDiffSheet: View {
+// MARK: - Plan Diff Preview Sheet (Mandatory Backup + Conflict/TTL Blocker)
+
+struct MCPPlanPreviewSheet: View {
+    @Bindable var store: AppStore
+    let plan: SkillPlanDTO
+    var onDismiss: (() -> Void)? = nil
+
+    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
+
+    private var locale: AppLocale { store.locale }
+    private var expired: Bool { plan.isExpired() }
+    private var conflicts: [SkillPlanConflictDTO] { plan.conflicts ?? [] }
+    private var risks: [String] { plan.risks ?? [] }
+    private var fileDiffs: [MCPFileDiffDTO] { plan.mcp?.fileDiffs ?? [] }
+    private var canConfirm: Bool { plan.canApply && !expired && !store.isApplyingMCPPlan && !store.isApplyingPlan }
+    private var isDestructive: Bool { plan.kind == "mcp_delete" }
+
+    private var statusBadge: (String, Color) {
+        if expired {
+            return (L10n.t("Plan 已过期", "Plan Expired", locale: locale), .red)
+        }
+        if !plan.canApply || !conflicts.isEmpty {
+            return (L10n.t("存在阻断冲突", "Blocked by Conflicts", locale: locale), .red)
+        }
+        return (L10n.t("可安全应用", "Ready to Apply", locale: locale), .green)
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            // Header
+            HStack(alignment: .top, spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 8) {
+                        Text(L10n.mcpPlanKind(plan.kind, locale: locale))
+                            .font(.title3.bold())
+                        if let serverId = plan.mcp?.serverId ?? plan.mcpServerId, !serverId.isEmpty {
+                            StatusTag(text: serverId, color: .accentColor)
+                        }
+                    }
+                    HStack(spacing: 8) {
+                        Text(L10n.t(
+                            "执行前将自动备份受影响文件，操作完成后可在「日志与审计」一键回滚。",
+                            "Affected files are backed up automatically before writing; one-click rollback is available in Logs & Audit.",
+                            locale: locale
+                        ))
+                        .font(SKFont.secondary)
+                        .foregroundStyle(.secondary)
+                    }
+                    if let harnesses = plan.mcp?.affectedHarnesses, !harnesses.isEmpty {
+                        HStack(spacing: 5) {
+                            Text(L10n.t("影响客户端：", "Affected Harnesses:", locale: locale))
+                                .font(SKFont.secondary)
+                                .foregroundStyle(.secondary)
+                            ForEach(harnesses, id: \.self) { h in
+                                StatusTag(text: L10n.mcpHarnessLabel(h), color: .secondary)
+                            }
+                        }
+                        .padding(.top, 2)
+                    }
+                }
+                Spacer()
+                StatusTag(text: statusBadge.0, color: statusBadge.1)
+            }
+            .padding(18)
+
+            Divider()
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    // Blocking conflicts / expired banner
+                    if expired || !plan.canApply || !conflicts.isEmpty {
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack(spacing: 6) {
+                                Image(systemName: "exclamationmark.octagon.fill")
+                                    .foregroundStyle(.red)
+                                Text(expired
+                                     ? L10n.t("Plan 已过期（15 分钟 TTL）", "Plan Expired (15-min TTL)", locale: locale)
+                                     : L10n.t("阻断冲突（已禁用确认按钮）", "Blocking Conflicts (Apply Disabled)", locale: locale))
+                                    .font(SKFont.rowTitle)
+                                    .foregroundStyle(.red)
+                            }
+                            if expired {
+                                Text(L10n.t(
+                                    "请点击下方「重新扫描并生成 Plan」以基于最新文件状态重新生成预览。",
+                                    "Click \"Rescan & Rebuild Plan\" below to generate a fresh preview from current disk state.",
+                                    locale: locale
+                                ))
+                                .font(SKFont.secondary)
+                                .foregroundStyle(.primary)
+                            }
+                            ForEach(conflicts) { conflict in
+                                VStack(alignment: .leading, spacing: 3) {
+                                    HStack(spacing: 6) {
+                                        if let code = conflict.code, !code.isEmpty {
+                                            StatusTag(text: code, color: .red)
+                                        }
+                                        Text(conflict.path)
+                                            .font(SKFont.mono)
+                                            .foregroundStyle(.primary)
+                                            .textSelection(.enabled)
+                                    }
+                                    if let msg = conflict.message ?? conflict.reason, !msg.isEmpty {
+                                        Text(msg)
+                                            .font(SKFont.secondary)
+                                            .foregroundStyle(.secondary)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                    }
+                                }
+                                .padding(10)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+                                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.red.opacity(0.35), lineWidth: 1))
+                            }
+                        }
+                        .padding(12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color.red.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.red.opacity(0.35), lineWidth: 1))
+                    }
+
+                    // Risks
+                    if !risks.isEmpty {
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(spacing: 6) {
+                                Image(systemName: "info.circle.fill")
+                                    .foregroundStyle(.orange)
+                                Text(L10n.t("变更说明与风险提示", "Change Notes & Risk Warnings", locale: locale))
+                                    .font(SKFont.secondary.weight(.semibold))
+                            }
+                            ForEach(risks, id: \.self) { risk in
+                                Text("• \(risk)")
+                                    .font(SKFont.secondary)
+                                    .foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                        .padding(12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color.orange.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.orange.opacity(0.28), lineWidth: 1))
+                    }
+
+                    // Redacted File Diffs (Content layer: solid high-contrast surface, zero glass)
+                    if !fileDiffs.isEmpty {
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack {
+                                Text(L10n.t("影响路径与脱敏 Diff 预览 (\(fileDiffs.count))", "Affected Paths & Redacted Diffs (\(fileDiffs.count))", locale: locale))
+                                    .font(SKFont.cardTitle)
+                                Spacer()
+                                StatusTag(text: L10n.t("全链路已脱敏", "Redacted", locale: locale), color: .secondary)
+                            }
+
+                            ForEach(fileDiffs) { diff in
+                                MCPFileDiffCard(diff: diff, locale: locale, increasedContrast: colorSchemeContrast == .increased)
+                            }
+                        }
+                    } else if let changes = plan.fileChanges, !changes.isEmpty {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(L10n.t("文件变更 (\(changes.count))", "File Changes (\(changes.count))", locale: locale))
+                                .font(SKFont.cardTitle)
+                            ForEach(changes) { c in
+                                HStack(spacing: 8) {
+                                    StatusTag(text: c.kind.uppercased(), color: .accentColor)
+                                    Text(c.path)
+                                        .font(SKFont.mono)
+                                        .textSelection(.enabled)
+                                }
+                            }
+                        }
+                    } else if let actions = plan.actions, !actions.isEmpty {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(L10n.t("计划动作 (\(actions.count))", "Planned Actions (\(actions.count))", locale: locale))
+                                .font(SKFont.cardTitle)
+                            ForEach(actions) { action in
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(action.description ?? action.summary ?? action.kind ?? "-")
+                                        .font(SKFont.body)
+                                    if let path = action.targetPath, !path.isEmpty {
+                                        Text(path)
+                                            .font(SKFont.mono)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if let err = store.mcpError, !err.isEmpty {
+                        HStack(spacing: 8) {
+                            Image(systemName: "xmark.octagon.fill").foregroundStyle(.red)
+                            Text(err)
+                                .font(SKFont.secondary)
+                                .foregroundStyle(.red)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .padding(10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color.red.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+                    }
+                }
+                .padding(18)
+            }
+
+            Divider()
+
+            HStack(spacing: 10) {
+                Button(L10n.t("取消", "Cancel", locale: locale)) {
+                    if let onDismiss {
+                        onDismiss()
+                    } else {
+                        store.dismissPendingMCPPlan()
+                    }
+                }
+                .keyboardShortcut(.cancelAction)
+                .pointingHand()
+
+                Spacer()
+
+                if !plan.canApply || expired {
+                    Button {
+                        Task { await store.retryPendingMCPPlan() }
+                    } label: {
+                        Label(
+                            L10n.t("重新扫描并生成 Plan", "Rescan & Rebuild Plan", locale: locale),
+                            systemImage: "arrow.clockwise"
+                        )
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(store.isScanningMCP)
+                    .pointingHand(!store.isScanningMCP)
+                }
+
+                Button(role: isDestructive ? .destructive : nil) {
+                    Task {
+                        if onDismiss != nil {
+                            await store.applyPendingPlan(skipBackup: false)
+                        } else {
+                            _ = await store.applyPendingMCPPlan()
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        if store.isApplyingMCPPlan || store.isApplyingPlan {
+                            ProgressView().controlSize(.mini)
+                        }
+                        Text(confirmButtonTitle)
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(isDestructive ? .red : .accentColor)
+                .disabled(!canConfirm)
+                .pointingHand(canConfirm)
+            }
+            .padding(16)
+        }
+        .frame(width: 740, height: 560)
+    }
+
+    private var confirmButtonTitle: String {
+        if store.isApplyingMCPPlan || store.isApplyingPlan {
+            return isDestructive
+                ? L10n.t("备份并删除中…", "Backing up & Deleting…", locale: locale)
+                : L10n.t("备份并应用中…", "Backing up & Applying…", locale: locale)
+        }
+        return isDestructive
+            ? L10n.t("备份并删除", "Backup & Delete", locale: locale)
+            : L10n.t("备份并应用", "Backup & Apply", locale: locale)
+    }
+}
+
+private struct MCPFileDiffCard: View {
+    let diff: MCPFileDiffDTO
+    let locale: AppLocale
+    let increasedContrast: Bool
+
+    private var kindColor: Color {
+        switch diff.kind.lowercased() {
+        case "created", "added": return .green
+        case "deleted", "removed": return .red
+        case "modified": return .orange
+        default: return .secondary
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                if let harness = diff.harness, !harness.isEmpty {
+                    StatusTag(text: L10n.mcpHarnessLabel(harness), color: harness == "canonical" ? .purple : .accentColor)
+                }
+                StatusTag(text: diff.kind.uppercased(), color: kindColor)
+                Text(diff.path)
+                    .font(.system(size: 11.5, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .textSelection(.enabled)
+                Spacer()
+                Button {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(diff.path, forType: .string)
+                } label: {
+                    Image(systemName: "doc.on.doc")
+                        .font(.system(size: 11))
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .pointingHand()
+                .help(L10n.t("复制路径", "Copy Path", locale: locale))
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(Color(nsColor: .controlBackgroundColor))
+
+            Divider()
+
+            let lines = diff.unifiedDiff.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+            if lines.isEmpty || (lines.count == 1 && lines[0].isEmpty) {
+                Text(L10n.t("（无文本行差异）", "(No text diff lines)", locale: locale))
+                    .font(SKFont.mono)
+                    .foregroundStyle(.secondary)
+                    .padding(12)
+            } else {
+                ScrollView(.horizontal, showsIndicators: true) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                            Text(line.isEmpty ? " " : line)
+                                .font(.system(size: 11.5, design: .monospaced))
+                                .foregroundStyle(diffLineForeground(line))
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 2)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(diffLineBackground(line))
+                                .textSelection(.enabled)
+                        }
+                    }
+                    .padding(.vertical, 6)
+                }
+                .background(Color(nsColor: .textBackgroundColor))
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10)
+                .stroke(Color.primary.opacity(increasedContrast ? 0.30 : 0.14), lineWidth: 1)
+        )
+    }
+
+    private func diffLineForeground(_ line: String) -> Color {
+        if line.hasPrefix("+++") || line.hasPrefix("---") {
+            return .secondary
+        }
+        if line.hasPrefix("+") {
+            return .green
+        }
+        if line.hasPrefix("-") {
+            return .red
+        }
+        if line.hasPrefix("@@") {
+            return .cyan
+        }
+        return .primary.opacity(0.88)
+    }
+
+    private func diffLineBackground(_ line: String) -> Color {
+        if line.hasPrefix("+++") || line.hasPrefix("---") {
+            return .clear
+        }
+        if line.hasPrefix("+") {
+            return Color.green.opacity(0.11)
+        }
+        if line.hasPrefix("-") {
+            return Color.red.opacity(0.11)
+        }
+        if line.hasPrefix("@@") {
+            return Color.cyan.opacity(0.08)
+        }
+        return .clear
+    }
+}
+
+// MARK: - Drift Comparison & Canonical Source Selection Sheet
+
+private struct MCPDriftAdoptSheet: View {
     @Bindable var store: AppStore
     let server: MCPServerItemDTO
-    let onDelete: () -> Void
+    let initialBindTargets: [String]
     let onClose: () -> Void
-    @State private var fixing = false
+
+    @State private var syncDirection: String = "push_canonical" // push_canonical | pull_harness
+    @State private var selectedSourceHarness: String = ""
+    @State private var alignOtherHarnesses: Bool = true
+    @State private var selectedPushTargets: Set<String> = []
+    @State private var submitting = false
+
+    private var locale: AppLocale { store.locale }
+    private var isManagedDrift: Bool { server.isManaged }
+
+    private var orderedVariants: [MCPVariantSnapshotDTO] {
+        guard let variants = server.variants else { return [] }
+        return MCPHarness.all.compactMap { variants[$0] }
+    }
+
+    private var candidateHarnesses: [String] {
+        let variantHarnesses = orderedVariants.map(\.harness)
+        if !variantHarnesses.isEmpty {
+            return variantHarnesses
+        }
+        return server.activeHarnessList
+    }
 
     var body: some View {
         VStack(spacing: 0) {
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("\(server.issues.isEmpty ? "MCP 配置详情" : "MCP 失效路径修复 Diff") · \(server.name)")
+                    Text(isManagedDrift
+                         ? L10n.t("解决跨端漂移 · \(server.name)", "Resolve Drift · \(server.name)", locale: locale)
+                         : L10n.t("选择采纳主源 · \(server.name)", "Choose Canonical Source · \(server.name)", locale: locale))
                         .font(.title3.bold())
-                    Text("通信方式：\(server.transport == "stdio" ? "stdio（本地子进程通信）" : "\(server.transport)（远程网络通信）") · 敏感环境变量已脱敏")
-                        .font(SKFont.mono)
+                    Text(isManagedDrift
+                         ? L10n.t(
+                            "检测到已绑定客户端配置与主库存不一致，请选择以主库存覆盖或从指定客户端反向拉取。",
+                            "One or more bound harnesses differ from canonical store. Push canonical or pull a harness variant.",
+                            locale: locale
+                         )
+                         : L10n.t(
+                            "该 MCP 在多个客户端存在不同定义，请明确选择其中一个作为 Canonical 主源。",
+                            "This MCP server has differing definitions across harnesses. Select one as the canonical source.",
+                            locale: locale
+                         ))
+                        .font(SKFont.secondary)
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
+                StatusTag(
+                    text: L10n.mcpManagementState(server.effectiveManagementState, locale: locale),
+                    color: .orange
+                )
             }
-            .padding(16)
+            .padding(18)
+
             Divider()
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
+                    if isManagedDrift {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(L10n.t("同步方向", "Sync Direction", locale: locale))
+                                .font(SKFont.secondary.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                            Picker("", selection: $syncDirection) {
+                                Text(L10n.t("推送主库存覆盖漂移端 (Push Canonical)", "Push Canonical to Drifted Harnesses", locale: locale))
+                                    .tag("push_canonical")
+                                Text(L10n.t("拉取某端配置更新主库存 (Pull Harness)", "Pull Harness into Canonical Store", locale: locale))
+                                    .tag("pull_harness")
+                            }
+                            .pickerStyle(.radioGroup)
+                        }
+                        .padding(12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
+                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.primary.opacity(0.12), lineWidth: 1))
+                    } else {
+                        Toggle(
+                            L10n.t("同时将其他差异端对齐到此主源", "Also align other differing harnesses to this canonical source", locale: locale),
+                            isOn: $alignOtherHarnesses
+                        )
+                        .pointingHand()
+
+                        if !initialBindTargets.isEmpty {
+                            HStack(spacing: 6) {
+                                Text(L10n.t("采纳后附带同步目标：", "Will also sync to:", locale: locale))
+                                    .font(SKFont.secondary)
+                                    .foregroundStyle(.secondary)
+                                ForEach(initialBindTargets, id: \.self) { target in
+                                    StatusTag(text: L10n.mcpHarnessLabel(target), color: .accentColor)
+                                }
+                            }
+                        }
+                    }
+
+                    // Variant comparison cards
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text(L10n.t("各端脱敏配置对比", "Per-Harness Redacted Definitions", locale: locale))
+                            .font(SKFont.cardTitle)
+
+                        if orderedVariants.isEmpty {
+                            Text(L10n.t("未返回多端变体明细，将基于当前扫描状态生成同步计划。", "No variant snapshots returned; sync plan will use current scan state.", locale: locale))
+                                .font(SKFont.secondary)
+                                .foregroundStyle(.secondary)
+                        } else {
+                            ForEach(orderedVariants) { variant in
+                                variantCard(variant)
+                            }
+                        }
+                    }
+                }
+                .padding(18)
+            }
+
+            Divider()
+
+            HStack(spacing: 10) {
+                Button(L10n.t("取消", "Cancel", locale: locale), action: onClose)
+                    .keyboardShortcut(.cancelAction)
+                    .pointingHand()
+                Spacer()
+                Button {
+                    submitSelection()
+                } label: {
+                    HStack(spacing: 6) {
+                        if submitting {
+                            ProgressView().controlSize(.mini)
+                        }
+                        Text(L10n.t("生成 Diff 预览…", "Preview Diff Plan…", locale: locale))
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(submitting || !isSelectionValid)
+                .pointingHand(!submitting && isSelectionValid)
+            }
+            .padding(16)
+        }
+        .frame(width: 700, height: 540)
+        .onAppear {
+            if selectedSourceHarness.isEmpty {
+                selectedSourceHarness = server.originHarness ?? candidateHarnesses.first ?? ""
+            }
+            if selectedPushTargets.isEmpty {
+                let drifted = server.effectiveDriftedHarnesses
+                selectedPushTargets = Set(drifted.isEmpty ? candidateHarnesses : drifted)
+            }
+        }
+    }
+
+    private var isSelectionValid: Bool {
+        if isManagedDrift {
+            if syncDirection == "pull_harness" {
+                return !selectedSourceHarness.isEmpty
+            }
+            return !selectedPushTargets.isEmpty
+        }
+        return !selectedSourceHarness.isEmpty
+    }
+
+    private func variantCard(_ variant: MCPVariantSnapshotDTO) -> some View {
+        let needsSourceSelection = !isManagedDrift || syncDirection == "pull_harness"
+        let isSelectedSource = selectedSourceHarness == variant.harness
+        let isSelectedPush = selectedPushTargets.contains(variant.harness)
+
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                if needsSourceSelection {
+                    Button {
+                        selectedSourceHarness = variant.harness
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: isSelectedSource ? "largecircle.fill.circle" : "circle")
+                                .foregroundStyle(isSelectedSource ? Color.accentColor : Color.secondary)
+                            Text(L10n.mcpHarnessLabel(variant.harness))
+                                .font(SKFont.rowTitle)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .pointingHand()
+                } else {
+                    Toggle(isOn: Binding(
+                        get: { isSelectedPush },
+                        set: { enabled in
+                            if enabled { selectedPushTargets.insert(variant.harness) }
+                            else { selectedPushTargets.remove(variant.harness) }
+                        }
+                    )) {
+                        Text(L10n.mcpHarnessLabel(variant.harness))
+                            .font(SKFont.rowTitle)
+                    }
+                    .pointingHand()
+                }
+
+                StatusTag(
+                    text: L10n.mcpBindingState(variant.bindingState, locale: locale),
+                    color: variant.bindingState == "drifted" ? .orange : (variant.bindingState == "synced" ? .green : .blue)
+                )
+                if !variant.fingerprint.isEmpty {
+                    Text(String(variant.fingerprint.prefix(12)))
+                        .font(.system(size: 10.5, design: .monospaced))
+                        .foregroundStyle(.tertiary)
+                }
+                Spacer()
+                Text(variant.transport)
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(.secondary)
+            }
+
+            Text(variant.configPath)
+                .font(.system(size: 11.5, design: .monospaced))
+                .foregroundStyle(.secondary)
+                .textSelection(.enabled)
+
+            if let diffSummary = variant.diffSummary, !diffSummary.isEmpty {
+                Text(diffSummary)
+                    .font(SKFont.secondary)
+                    .foregroundStyle(.orange)
+            }
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(variant.displayCommandLine)
+                    .font(.system(size: 12, design: .monospaced))
+                    .textSelection(.enabled)
+                if let env = variant.maskedEnv, !env.isEmpty {
+                    Text("env: \(env.keys.sorted().map { "\($0)=\(env[$0] ?? "••••••••")" }.joined(separator: ", "))")
+                        .font(.system(size: 11.5, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                }
+                if let headers = variant.maskedHeaders, !headers.isEmpty {
+                    Text("headers: \(headers.keys.sorted().map { "\($0)=\(headers[$0] ?? "••••••••")" }.joined(separator: ", "))")
+                        .font(.system(size: 11.5, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                }
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+        }
+        .padding(12)
+        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10)
+                .stroke(
+                    (needsSourceSelection && isSelectedSource) || (!needsSourceSelection && isSelectedPush)
+                        ? Color.accentColor.opacity(0.65)
+                        : Color.primary.opacity(0.12),
+                    lineWidth: (needsSourceSelection && isSelectedSource) ? 1.5 : 1
+                )
+        )
+    }
+
+    private func submitSelection() {
+        submitting = true
+        Task {
+            if isManagedDrift {
+                if syncDirection == "pull_harness" {
+                    let targets = candidateHarnesses.filter { $0 != selectedSourceHarness }
+                    _ = await store.requestMCPSyncPlan(
+                        server: server,
+                        direction: "pull_harness",
+                        sourceHarness: selectedSourceHarness,
+                        targetHarnesses: targets
+                    )
+                } else {
+                    let targets = MCPHarness.all.filter { selectedPushTargets.contains($0) }
+                    _ = await store.requestMCPSyncPlan(
+                        server: server,
+                        direction: "push_canonical",
+                        targetHarnesses: targets
+                    )
+                }
+            } else {
+                _ = await store.requestMCPAdoptPlan(
+                    server: server,
+                    sourceHarness: selectedSourceHarness,
+                    alignOtherHarnesses: alignOtherHarnesses,
+                    bindTargets: initialBindTargets
+                )
+            }
+            submitting = false
+        }
+    }
+}
+
+// MARK: - MCP Configuration Detail Sheet (Full Redacted Details + Config Paths)
+
+private struct MCPDetailSheet: View {
+    @Bindable var store: AppStore
+    let initialServer: MCPServerItemDTO
+    let onEdit: (MCPServerItemDTO) -> Void
+    let onAdopt: (MCPServerItemDTO) -> Void
+    let onResolveDrift: (MCPServerItemDTO) -> Void
+    let onFix: (MCPServerItemDTO, String?) -> Void
+    let onDelete: (MCPServerItemDTO) -> Void
+    let onClose: () -> Void
+
+    private var locale: AppLocale { store.locale }
+    private var server: MCPServerItemDTO {
+        if let loaded = store.selectedMCPDetail, loaded.id == initialServer.id {
+            return loaded
+        }
+        if let fresh = store.mcpServers.first(where: { $0.id == initialServer.id }) {
+            return fresh
+        }
+        return initialServer
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 8) {
+                        Text(server.name)
+                            .font(.title3.bold())
+                        StatusTag(
+                            text: L10n.mcpManagementState(server.effectiveManagementState, locale: locale),
+                            color: server.isExternalReadonly ? .secondary : (server.isDrifted ? .orange : (server.effectiveManagementState == "managed" ? .green : .blue))
+                        )
+                        if let ownership = server.ownershipClass {
+                            StatusTag(text: L10n.mcpOwnershipClass(ownership, locale: locale), color: .secondary)
+                        }
+                    }
+                    Text("\(L10n.t("通信方式", "Transport", locale: locale)): \(server.transport) · \(L10n.t("参数 / Env / Header / URL 全链路脱敏", "Full-chain redaction active", locale: locale))")
+                        .font(SKFont.mono)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                if store.isLoadingMCPDetail {
+                    ProgressView().controlSize(.small)
+                }
+            }
+            .padding(16)
+
+            Divider()
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    if server.isExternalReadonly {
+                        HStack(alignment: .top, spacing: 8) {
+                            Image(systemName: "lock.fill")
+                                .foregroundStyle(.secondary)
+                                .padding(.top, 2)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(L10n.t("外部只读保护已启用", "External Readonly Guard Active", locale: locale))
+                                    .font(SKFont.rowTitle)
+                                Text(server.readonlyReason ?? L10n.t(
+                                    "该服务由外部宿主或插件生命周期接管，仅支持只读查看。",
+                                    "Managed by an external host or plugin lifecycle. Read-only inspection only.",
+                                    locale: locale
+                                ))
+                                .font(SKFont.secondary)
+                                .foregroundStyle(.secondary)
+                            }
+                        }
+                        .padding(12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color.secondary.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
+                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.primary.opacity(0.12), lineWidth: 1))
+                    }
+
                     if let src = server.sourceLabel, !src.isEmpty {
                         HStack(alignment: .center, spacing: 10) {
                             StatusTag(text: src, color: .blue)
@@ -290,162 +1488,423 @@ private struct MCPFixDiffSheet: View {
                             }
                         }
                     }
-                    if let issue = server.issues.first {
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text(issue.configPath)
-                                .font(SKFont.mono)
-                                .foregroundStyle(.secondary)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 8)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(Color.primary.opacity(0.05))
-                            Text("- \"command\": \"\(issue.currentCommand ?? "")\"")
-                                .font(.system(size: 12, design: .monospaced))
-                                .foregroundStyle(.red)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 5)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(Color.red.opacity(0.12))
-                                .textSelection(.enabled)
-                            Text("+ \"command\": \"\(issue.suggestedCommand ?? server.name)\"")
-                                .font(.system(size: 12, design: .monospaced))
-                                .foregroundStyle(.green)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 5)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(Color.green.opacity(0.12))
-                                .textSelection(.enabled)
-                        }
-                        .clipShape(RoundedRectangle(cornerRadius: 9))
-                        .overlay(RoundedRectangle(cornerRadius: 9).stroke(Color.primary.opacity(0.1), lineWidth: 1))
-                    } else {
-                        VStack(alignment: .leading, spacing: 8) {
-                            if let cmd = server.command {
-                                Text("command: \(cmd) \((server.args ?? []).joined(separator: " "))")
+
+                    // Redacted Definition Card
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(L10n.t("脱敏运行定义", "Redacted Definition", locale: locale))
+                            .font(SKFont.secondary.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        VStack(alignment: .leading, spacing: 6) {
+                            if let cmd = server.effectiveCommand, !cmd.isEmpty {
+                                Text("command: \(cmd)")
+                                    .textSelection(.enabled)
+                            }
+                            if !server.effectiveArgs.isEmpty {
+                                Text("args: \(server.effectiveArgs.joined(separator: " "))")
                                     .fixedSize(horizontal: false, vertical: true)
                                     .textSelection(.enabled)
                             }
-                            if let url = server.url {
+                            if let url = server.url, !url.isEmpty {
                                 Text("url: \(url)")
                                     .fixedSize(horizontal: false, vertical: true)
                                     .textSelection(.enabled)
                             }
+                            if let cwd = server.cwd, !cwd.isEmpty {
+                                Text("cwd: \(cwd)")
+                                    .textSelection(.enabled)
+                            }
+                            if let timeout = server.timeoutMs, timeout > 0 {
+                                Text("timeoutMs: \(timeout)")
+                            }
                             if let env = server.maskedEnv, !env.isEmpty {
-                                Text("env: \(env.keys.sorted().map { "\($0)=••••••••" }.joined(separator: ", "))")
+                                Text("env: \(env.keys.sorted().map { "\($0)=\(env[$0] ?? "••••••••")" }.joined(separator: ", "))")
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .textSelection(.enabled)
+                            }
+                            if let headers = server.maskedHeaders, !headers.isEmpty {
+                                Text("headers: \(headers.keys.sorted().map { "\($0)=\(headers[$0] ?? "••••••••")" }.joined(separator: ", "))")
                                     .fixedSize(horizontal: false, vertical: true)
                                     .textSelection(.enabled)
                             }
                         }
                         .font(.system(size: 12, design: .monospaced))
-                        .foregroundStyle(.primary.opacity(0.88))
-                        .padding(14)
+                        .foregroundStyle(.primary)
+                        .padding(12)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Color.black.opacity(0.25), in: RoundedRectangle(cornerRadius: 9))
+                        .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 9))
+                        .overlay(RoundedRectangle(cornerRadius: 9).stroke(Color.primary.opacity(0.12), lineWidth: 1))
                     }
-                    if let paths = server.configPaths, !paths.isEmpty {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("配置文件位置")
+
+                    // Issues
+                    if !server.issues.isEmpty {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(L10n.t("健康诊断问题 (\(server.issues.count))", "Health Issues (\(server.issues.count))", locale: locale))
                                 .font(SKFont.secondary.weight(.semibold))
-                                .foregroundStyle(.secondary)
-                            ForEach(paths.keys.sorted(), id: \.self) { hid in
-                                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                                    Text(hid)
-                                        .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
-                                        .foregroundStyle(Color.accentColor)
-                                        .frame(width: 82, alignment: .leading)
-                                    Text(paths[hid] ?? "")
+                                .foregroundStyle(.orange)
+                            ForEach(server.issues) { issue in
+                                VStack(alignment: .leading, spacing: 4) {
+                                    HStack {
+                                        StatusTag(text: L10n.mcpHarnessLabel(issue.harness), color: .orange)
+                                        Text(issue.configPath)
+                                            .font(.system(size: 11.5, design: .monospaced))
+                                            .foregroundStyle(.secondary)
+                                            .textSelection(.enabled)
+                                    }
+                                    Text(issue.reason)
+                                        .font(SKFont.secondary)
+                                        .foregroundStyle(.primary)
+                                    if let cur = issue.currentCommand, !cur.isEmpty {
+                                        Text("- \(cur)")
+                                            .font(.system(size: 11.5, design: .monospaced))
+                                            .foregroundStyle(.red)
+                                    }
+                                    if let sug = issue.suggestedCommand, !sug.isEmpty {
+                                        Text("+ \(sug)")
+                                            .font(.system(size: 11.5, design: .monospaced))
+                                            .foregroundStyle(.green)
+                                    }
+                                }
+                                .padding(10)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(Color.orange.opacity(0.08), in: RoundedRectangle(cornerRadius: 9))
+                                .overlay(RoundedRectangle(cornerRadius: 9).stroke(Color.orange.opacity(0.28), lineWidth: 1))
+                            }
+                        }
+                    }
+
+                    // 6-Harness States & Config Paths
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(L10n.t("6 端状态与配置文件路径", "6-Harness States & Config Paths", locale: locale))
+                            .font(SKFont.secondary.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        VStack(spacing: 0) {
+                            ForEach(MCPHarness.all, id: \.self) { hid in
+                                let state = server.bindingState(for: hid)
+                                let path = server.configPaths?[hid] ?? server.variants?[hid]?.configPath ?? "-"
+                                HStack(spacing: 10) {
+                                    Text(L10n.mcpHarnessLabel(hid))
+                                        .font(.system(size: 12, weight: .semibold))
+                                        .frame(width: 90, alignment: .leading)
+                                    StatusTag(
+                                        text: L10n.mcpBindingState(state, locale: locale),
+                                        color: bindingTagColor(state)
+                                    )
+                                    Text(path)
                                         .font(.system(size: 11.5, design: .monospaced))
                                         .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                        .truncationMode(.middle)
                                         .textSelection(.enabled)
+                                    Spacer()
+                                }
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 8)
+                                if hid != MCPHarness.all.last {
+                                    Divider().opacity(0.45)
                                 }
                             }
                         }
-                        .padding(14)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 9))
+                        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 9))
+                        .overlay(RoundedRectangle(cornerRadius: 9).stroke(Color.primary.opacity(0.12), lineWidth: 1))
                     }
                 }
                 .padding(16)
             }
 
             Divider()
-            HStack {
-                Button("删除 MCP", role: .destructive, action: onDelete)
+
+            HStack(spacing: 8) {
+                if !server.isExternalReadonly {
+                    Button(L10n.t("删除 MCP…", "Delete MCP…", locale: locale), role: .destructive) {
+                        onDelete(server)
+                    }
                     .buttonStyle(.bordered)
                     .tint(.red)
                     .pointingHand()
+                }
                 Spacer()
-                Button("关闭", action: onClose)
+                Button(L10n.t("关闭", "Close", locale: locale), action: onClose)
                     .keyboardShortcut(.cancelAction)
                     .pointingHand()
-                if let issue = server.issues.first, let suggested = issue.suggestedCommand, !suggested.isEmpty {
-                    Button(fixing ? "修复中…" : "备份并修复配置") {
-                        fixing = true
-                        Task {
-                            await store.fixMCPServer(id: server.id, harness: issue.harness)
-                            fixing = false
-                            onClose()
-                        }
+                if !server.isExternalReadonly {
+                    Button(L10n.t("编辑配置…", "Edit…", locale: locale)) {
+                        onEdit(server)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(fixing)
-                    .pointingHand(!fixing)
+                    .buttonStyle(.bordered)
+                    .pointingHand()
+
+                    if let firstIssue = server.issues.first {
+                        Button(L10n.t("生成修复 Plan…", "Create Fix Plan…", locale: locale)) {
+                            onFix(server, firstIssue.harness)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(.orange)
+                        .pointingHand()
+                    } else if server.isDrifted {
+                        Button(L10n.t("解决漂移…", "Resolve Drift…", locale: locale)) {
+                            onResolveDrift(server)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(.orange)
+                        .pointingHand()
+                    } else if server.effectiveManagementState == "observed" {
+                        Button(L10n.t("采纳入主库存…", "Adopt…", locale: locale)) {
+                            onAdopt(server)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .pointingHand()
+                    }
                 }
             }
             .padding(14)
         }
-        .frame(width: 660, height: 460)
+        .frame(width: 680, height: 540)
+    }
+
+    private func bindingTagColor(_ state: String) -> Color {
+        switch state {
+        case "synced": return .green
+        case "drifted": return .orange
+        case "unmanaged": return .blue
+        case "broken_path": return .red
+        default: return .secondary
+        }
     }
 }
 
-private struct MCPCreateSheet: View {
+// MARK: - Create / Edit MCP Sheet (Routes Through Plan Diff Preview)
+
+private struct MCPUpsertSheet: View {
     @Bindable var store: AppStore
+    let editingServer: MCPServerItemDTO?
     let onClose: () -> Void
+
     @State private var name = ""
+    @State private var transport = "stdio"
     @State private var command = ""
     @State private var argsText = ""
+    @State private var url = ""
+    @State private var cwd = ""
+    @State private var envText = ""
+    @State private var headersText = ""
+    @State private var targetSelection: [String: Bool] = [
+        "codex": true,
+        "antigravity": true,
+        "claude": true,
+        "cursor": true,
+        "opencode": false,
+        "gemini": true,
+    ]
+    @State private var submitting = false
+
+    private var locale: AppLocale { store.locale }
+    private var isEditing: Bool { editingServer != nil }
+
+    private var isValid: Bool {
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedName.isEmpty else { return false }
+        if transport == "http" {
+            return !url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+        return !command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
 
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Text("新增 MCP 服务器").font(.title3.bold())
+                Text(isEditing
+                     ? L10n.t("编辑 MCP 服务器 · \(editingServer?.name ?? "")", "Edit MCP Server · \(editingServer?.name ?? "")", locale: locale)
+                     : L10n.t("新增 MCP 服务器", "Add MCP Server", locale: locale))
+                    .font(.title3.bold())
                 Spacer()
-                Button("取消", action: onClose).keyboardShortcut(.cancelAction)
+                Button(L10n.t("取消", "Cancel", locale: locale), action: onClose)
+                    .keyboardShortcut(.cancelAction)
+                    .pointingHand()
             }
             .padding(16)
+
             Divider()
-            VStack(alignment: .leading, spacing: 12) {
-                TextField("服务名称（例如：codegraph）", text: $name).textFieldStyle(.roundedBorder)
-                TextField("执行命令（例如：codegraph）", text: $command).textFieldStyle(.roundedBorder)
-                TextField("参数（空格分隔，例如：serve --mcp）", text: $argsText).textFieldStyle(.roundedBorder)
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(L10n.t("服务名称", "Server Name", locale: locale))
+                            .font(SKFont.secondary.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        TextField(L10n.t("例如：codegraph", "e.g. codegraph", locale: locale), text: $name)
+                            .textFieldStyle(.roundedBorder)
+                            .disabled(isEditing)
+                    }
+
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(L10n.t("传输方式", "Transport", locale: locale))
+                            .font(SKFont.secondary.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        Picker("", selection: $transport) {
+                            Text("stdio").tag("stdio")
+                            Text("http").tag("http")
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .frame(width: 200)
+                    }
+
+                    if transport == "stdio" {
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(L10n.t("执行命令", "Command", locale: locale))
+                                .font(SKFont.secondary.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                            TextField(L10n.t("例如：npx 或 codegraph", "e.g. npx or codegraph", locale: locale), text: $command)
+                                .textFieldStyle(.roundedBorder)
+                        }
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(L10n.t("参数（空格分隔）", "Args (space-separated)", locale: locale))
+                                .font(SKFont.secondary.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                            TextField(L10n.t("例如：-y @modelcontextprotocol/server-filesystem", "e.g. -y mcp-server", locale: locale), text: $argsText)
+                                .textFieldStyle(.roundedBorder)
+                        }
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(L10n.t("工作目录（可选）", "Working Directory (optional)", locale: locale))
+                                .font(SKFont.secondary.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                            TextField("/path/to/workdir", text: $cwd)
+                                .textFieldStyle(.roundedBorder)
+                        }
+                    } else {
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text("URL")
+                                .font(SKFont.secondary.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                            TextField("https://mcp.example.com/sse", text: $url)
+                                .textFieldStyle(.roundedBorder)
+                        }
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(L10n.t("HTTP Headers（每行 KEY=VALUE，可选）", "HTTP Headers (KEY=VALUE per line, optional)", locale: locale))
+                                .font(SKFont.secondary.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                            TextEditor(text: $headersText)
+                                .font(.system(size: 12, design: .monospaced))
+                                .frame(height: 62)
+                                .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.primary.opacity(0.16), lineWidth: 1))
+                        }
+                    }
+
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(L10n.t("环境变量（每行 KEY=VALUE，可选）", "Environment Variables (KEY=VALUE per line, optional)", locale: locale))
+                            .font(SKFont.secondary.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        TextEditor(text: $envText)
+                            .font(.system(size: 12, design: .monospaced))
+                            .frame(height: 68)
+                            .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.primary.opacity(0.16), lineWidth: 1))
+                    }
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(L10n.t("同步目标客户端（6 端）", "Target Harnesses (6 Tools)", locale: locale))
+                            .font(SKFont.secondary.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+                            ForEach(MCPHarness.all, id: \.self) { hid in
+                                Toggle(
+                                    L10n.mcpHarnessLabel(hid),
+                                    isOn: Binding(
+                                        get: { targetSelection[hid] ?? false },
+                                        set: { targetSelection[hid] = $0 }
+                                    )
+                                )
+                                .pointingHand()
+                            }
+                        }
+                        .padding(10)
+                        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.primary.opacity(0.12), lineWidth: 1))
+                    }
+                }
+                .padding(16)
             }
-            .padding(16)
-            Spacer()
+
             Divider()
+
             HStack {
+                Text(L10n.t("提交后先进入 Plan Diff 预览确认，确认时自动备份。", "Generates a Plan Diff preview before writing; auto-backup is enforced.", locale: locale))
+                    .font(SKFont.secondary)
+                    .foregroundStyle(.secondary)
                 Spacer()
-                Button("取消", action: onClose)
-                Button("写入配置") {
-                    let args = argsText.split(separator: " ").map(String.init)
-                    let body = UpsertMCPRequestBody(
-                        name: name.trimmingCharacters(in: .whitespacesAndNewlines),
-                        transport: "stdio",
-                        command: command.trimmingCharacters(in: .whitespacesAndNewlines),
-                        args: args,
-                        url: "",
-                        env: [:],
-                        targets: ["antigravity": true, "claude": true, "cursor": true, "opencode": true]
-                    )
-                    Task {
-                        await store.upsertMCPServer(body)
-                        onClose()
+                Button(L10n.t("取消", "Cancel", locale: locale), action: onClose)
+                    .pointingHand()
+                Button {
+                    submitPlan()
+                } label: {
+                    HStack(spacing: 6) {
+                        if submitting {
+                            ProgressView().controlSize(.mini)
+                        }
+                        Text(L10n.t("预览变更 Diff…", "Preview Diff…", locale: locale))
                     }
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .disabled(!isValid || submitting)
+                .pointingHand(isValid && !submitting)
             }
             .padding(14)
         }
-        .frame(width: 520, height: 280)
+        .frame(width: 580, height: 540)
+        .onAppear {
+            guard let editingServer else { return }
+            name = editingServer.name
+            transport = editingServer.transport == "http" ? "http" : "stdio"
+            command = editingServer.effectiveCommand ?? ""
+            argsText = editingServer.effectiveArgs.joined(separator: " ")
+            url = editingServer.url ?? ""
+            cwd = editingServer.cwd ?? ""
+            var targets: [String: Bool] = [:]
+            for h in MCPHarness.all {
+                targets[h] = editingServer.bindings[h] ?? false
+            }
+            targetSelection = targets
+        }
+    }
+
+    private func submitPlan() {
+        submitting = true
+        let args = argsText.split(separator: " ").map(String.init)
+        let env = parseKeyValueLines(envText)
+        let headers = parseKeyValueLines(headersText)
+        let trimmedCwd = cwd.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        let body = UpsertMCPRequestBody(
+            name: name.trimmingCharacters(in: .whitespacesAndNewlines),
+            transport: transport,
+            command: transport == "stdio" ? command.trimmingCharacters(in: .whitespacesAndNewlines) : "",
+            args: transport == "stdio" ? args : [],
+            url: transport == "http" ? url.trimmingCharacters(in: .whitespacesAndNewlines) : "",
+            cwd: trimmedCwd.isEmpty ? nil : trimmedCwd,
+            env: env,
+            headers: headers.isEmpty ? nil : headers,
+            targets: targetSelection
+        )
+
+        Task {
+            let ok = await store.requestMCPUpsertPlan(body)
+            submitting = false
+            if ok {
+                onClose()
+            }
+        }
+    }
+
+    private func parseKeyValueLines(_ text: String) -> [String: String] {
+        var result: [String: String] = [:]
+        for line in text.split(separator: "\n") {
+            let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty, let eqIndex = trimmed.firstIndex(of: "=") else { continue }
+            let key = String(trimmed[..<eqIndex]).trimmingCharacters(in: .whitespaces)
+            let value = String(trimmed[trimmed.index(after: eqIndex)...]).trimmingCharacters(in: .whitespaces)
+            if !key.isEmpty {
+                result[key] = value
+            }
+        }
+        return result
     }
 }

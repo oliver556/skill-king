@@ -262,10 +262,74 @@ public struct SkillPlanConflictDTO: Decodable, Identifiable, Sendable {
     }
 }
 
+public struct MCPFileDiffDTO: Decodable, Identifiable, Sendable, Equatable {
+    public let harness: String?
+    public let path: String
+    public let kind: String
+    public let unifiedDiff: String
+
+    public var id: String { "\(harness ?? "file"):\(path):\(kind)" }
+
+    public init(harness: String? = nil, path: String, kind: String, unifiedDiff: String) {
+        self.harness = harness
+        self.path = path
+        self.kind = kind
+        self.unifiedDiff = unifiedDiff
+    }
+}
+
+public struct MCPPlanContextDTO: Decodable, Sendable, Equatable {
+    public let serverId: String
+    public let sourceHarness: String?
+    public let direction: String?
+    public let scope: String?
+    public let alignOtherHarnesses: Bool?
+    public let affectedHarnesses: [String]
+    public let bindTargets: [String]?
+    public let fileDiffs: [MCPFileDiffDTO]
+
+    private enum CodingKeys: String, CodingKey {
+        case serverId, sourceHarness, direction, scope, alignOtherHarnesses, affectedHarnesses, bindTargets, fileDiffs
+    }
+
+    public init(
+        serverId: String,
+        sourceHarness: String? = nil,
+        direction: String? = nil,
+        scope: String? = nil,
+        alignOtherHarnesses: Bool? = nil,
+        affectedHarnesses: [String] = [],
+        bindTargets: [String]? = nil,
+        fileDiffs: [MCPFileDiffDTO] = []
+    ) {
+        self.serverId = serverId
+        self.sourceHarness = sourceHarness
+        self.direction = direction
+        self.scope = scope
+        self.alignOtherHarnesses = alignOtherHarnesses
+        self.affectedHarnesses = affectedHarnesses
+        self.bindTargets = bindTargets
+        self.fileDiffs = fileDiffs
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.serverId = try c.decode(String.self, forKey: .serverId)
+        self.sourceHarness = try c.decodeIfPresent(String.self, forKey: .sourceHarness)
+        self.direction = try c.decodeIfPresent(String.self, forKey: .direction)
+        self.scope = try c.decodeIfPresent(String.self, forKey: .scope)
+        self.alignOtherHarnesses = try c.decodeIfPresent(Bool.self, forKey: .alignOtherHarnesses)
+        self.affectedHarnesses = try c.decodeIfPresent([String].self, forKey: .affectedHarnesses) ?? []
+        self.bindTargets = try c.decodeIfPresent([String].self, forKey: .bindTargets)
+        self.fileDiffs = try c.decodeIfPresent([MCPFileDiffDTO].self, forKey: .fileDiffs) ?? []
+    }
+}
+
 public struct SkillPlanDTO: Decodable, Identifiable, Sendable {
     public let id: String
     public let skillId: String?
     public let pluginId: String?
+    public let mcpServerId: String?
     public let rollbackOperationId: String?
     public let kind: String
     public let status: String?
@@ -277,12 +341,39 @@ public struct SkillPlanDTO: Decodable, Identifiable, Sendable {
     public let risks: [String]?
     public let conflicts: [SkillPlanConflictDTO]?
     public let actions: [SkillPlanActionDTO]?
+    public let mcp: MCPPlanContextDTO?
     public let canApply: Bool
+    public let createdAt: String?
+    public let expiresAt: String?
+
+    public var isMCPPlan: Bool {
+        kind.hasPrefix("mcp_") || mcp != nil || mcpServerId != nil
+    }
+
+    public func isExpired(referenceDate: Date = Date()) -> Bool {
+        guard let expiresAt, !expiresAt.isEmpty else { return false }
+        if let parsed = Self.parseISO8601Date(expiresAt) {
+            return parsed < referenceDate
+        }
+        return false
+    }
+
+    private static func parseISO8601Date(_ raw: String) -> Date? {
+        let fractional = ISO8601DateFormatter()
+        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let d = fractional.date(from: raw) {
+            return d
+        }
+        let standard = ISO8601DateFormatter()
+        standard.formatOptions = [.withInternetDateTime]
+        return standard.date(from: raw)
+    }
 
     public init(
         id: String,
         skillId: String? = nil,
         pluginId: String? = nil,
+        mcpServerId: String? = nil,
         rollbackOperationId: String? = nil,
         kind: String,
         status: String? = nil,
@@ -294,11 +385,15 @@ public struct SkillPlanDTO: Decodable, Identifiable, Sendable {
         risks: [String]? = nil,
         conflicts: [SkillPlanConflictDTO]? = nil,
         actions: [SkillPlanActionDTO]? = nil,
-        canApply: Bool
+        mcp: MCPPlanContextDTO? = nil,
+        canApply: Bool,
+        createdAt: String? = nil,
+        expiresAt: String? = nil
     ) {
         self.id = id
         self.skillId = skillId
         self.pluginId = pluginId
+        self.mcpServerId = mcpServerId
         self.rollbackOperationId = rollbackOperationId
         self.kind = kind
         self.status = status
@@ -310,13 +405,39 @@ public struct SkillPlanDTO: Decodable, Identifiable, Sendable {
         self.risks = risks
         self.conflicts = conflicts
         self.actions = actions
+        self.mcp = mcp
         self.canApply = canApply
+        self.createdAt = createdAt
+        self.expiresAt = expiresAt
     }
 }
 
 public struct PlanApplyResponse: Decodable, Sendable {
     public let operationId: String?
+    public let planId: String?
     public let status: String?
+    public let applied: Bool?
+    public let rolledBack: Bool?
+    public let completedAt: String?
+    public let mcpSnapshot: MCPListResponseDTO?
+
+    public init(
+        operationId: String? = nil,
+        planId: String? = nil,
+        status: String? = nil,
+        applied: Bool? = nil,
+        rolledBack: Bool? = nil,
+        completedAt: String? = nil,
+        mcpSnapshot: MCPListResponseDTO? = nil
+    ) {
+        self.operationId = operationId
+        self.planId = planId
+        self.status = status
+        self.applied = applied
+        self.rolledBack = rolledBack
+        self.completedAt = completedAt
+        self.mcpSnapshot = mcpSnapshot
+    }
 }
 
 // MARK: - Plugins
@@ -952,6 +1073,7 @@ public struct OperationRecordDTO: Decodable, Identifiable, Sendable {
     public let planId: String?
     public let skillId: String?
     public let pluginId: String?
+    public let mcpServerId: String?
     public let kind: String?
     public let status: String
     public let rolledBack: Bool?
@@ -968,6 +1090,7 @@ public struct OperationRecordDTO: Decodable, Identifiable, Sendable {
         planId: String? = nil,
         skillId: String? = nil,
         pluginId: String? = nil,
+        mcpServerId: String? = nil,
         kind: String? = nil,
         status: String,
         rolledBack: Bool? = nil,
@@ -983,6 +1106,7 @@ public struct OperationRecordDTO: Decodable, Identifiable, Sendable {
         self.planId = planId
         self.skillId = skillId
         self.pluginId = pluginId
+        self.mcpServerId = mcpServerId
         self.kind = kind
         self.status = status
         self.rolledBack = rolledBack
@@ -1112,50 +1236,408 @@ public struct RuleSyncResultDTO: Decodable, Sendable {
 
 // MARK: - MCP Servers
 
-public struct MCPIssueDTO: Decodable, Sendable {
+public enum MCPHarness {
+    public static let all: [String] = [
+        "codex",
+        "antigravity",
+        "claude",
+        "cursor",
+        "opencode",
+        "gemini",
+    ]
+}
+
+public struct MCPIssueDTO: Decodable, Identifiable, Sendable, Equatable {
     public let harness: String
     public let configPath: String
     public let reason: String
     public let currentCommand: String?
     public let suggestedCommand: String?
+
+    public var id: String { "\(harness):\(configPath):\(reason)" }
+
+    public init(
+        harness: String,
+        configPath: String,
+        reason: String,
+        currentCommand: String? = nil,
+        suggestedCommand: String? = nil
+    ) {
+        self.harness = harness
+        self.configPath = configPath
+        self.reason = reason
+        self.currentCommand = currentCommand
+        self.suggestedCommand = suggestedCommand
+    }
 }
 
-public struct MCPServerItemDTO: Decodable, Identifiable, Sendable {
+public struct MCPRedactionSummaryDTO: Decodable, Sendable, Equatable {
+    public let envCount: Int
+    public let argCount: Int
+    public let headerCount: Int
+    public let urlRedacted: Bool
+
+    public var totalRedacted: Int {
+        envCount + argCount + headerCount + (urlRedacted ? 1 : 0)
+    }
+
+    public init(envCount: Int = 0, argCount: Int = 0, headerCount: Int = 0, urlRedacted: Bool = false) {
+        self.envCount = envCount
+        self.argCount = argCount
+        self.headerCount = headerCount
+        self.urlRedacted = urlRedacted
+    }
+}
+
+public struct MCPVariantSnapshotDTO: Decodable, Identifiable, Sendable, Equatable {
+    public let harness: String
+    public let configPath: String
+    public let transport: String
+    public let command: String?
+    public let args: [String]?
+    public let url: String?
+    public let maskedEnv: [String: String]?
+    public let maskedHeaders: [String: String]?
+    public let bindingState: String
+    public let fingerprint: String
+    public let diffSummary: String?
+
+    public var id: String { harness }
+
+    public var displayCommandLine: String {
+        if let command, !command.isEmpty {
+            let joinedArgs = (args ?? []).joined(separator: " ")
+            return joinedArgs.isEmpty ? command : "\(command) \(joinedArgs)"
+        }
+        return url ?? "-"
+    }
+
+    public init(
+        harness: String,
+        configPath: String,
+        transport: String,
+        command: String? = nil,
+        args: [String]? = nil,
+        url: String? = nil,
+        maskedEnv: [String: String]? = nil,
+        maskedHeaders: [String: String]? = nil,
+        bindingState: String,
+        fingerprint: String,
+        diffSummary: String? = nil
+    ) {
+        self.harness = harness
+        self.configPath = configPath
+        self.transport = transport
+        self.command = command
+        self.args = args
+        self.url = url
+        self.maskedEnv = maskedEnv
+        self.maskedHeaders = maskedHeaders
+        self.bindingState = bindingState
+        self.fingerprint = fingerprint
+        self.diffSummary = diffSummary
+    }
+}
+
+public struct MCPServerItemDTO: Decodable, Identifiable, Sendable, Equatable {
     public let id: String
     public let name: String
     public let transport: String
     public let command: String?
     public let args: [String]?
+    public let redactedCommand: String?
+    public let redactedArgs: [String]?
     public let url: String?
+    public let cwd: String?
+    public let timeoutMs: Int?
     public let sourceType: String?
     public let sourceLabel: String?
     public let sourceDetail: String?
+    public let managementState: String?
+    public let ownershipClass: String?
+    public let readonlyReason: String?
+    public let originPluginId: String?
+    public let originHarness: String?
+    public let contentHash: String?
     public let configPaths: [String: String]?
     public let maskedEnv: [String: String]?
+    public let maskedHeaders: [String: String]?
+    public let redactionSummary: MCPRedactionSummaryDTO?
     public let bindings: [String: Bool]
+    public let harnessStates: [String: String]?
+    public let driftedHarnesses: [String]?
+    public let variants: [String: MCPVariantSnapshotDTO]?
     public let health: String
     public let healthNote: String
     public let issues: [MCPIssueDTO]
+
+    public var effectiveManagementState: String {
+        managementState ?? "observed"
+    }
+
+    public var isExternalReadonly: Bool {
+        effectiveManagementState == "external_readonly"
+    }
+
+    public var isManaged: Bool {
+        let state = effectiveManagementState
+        return state == "managed" || state == "drifted" || state == "disabled"
+    }
+
+    public var effectiveCommand: String? {
+        if let redactedCommand, !redactedCommand.isEmpty {
+            return redactedCommand
+        }
+        return command
+    }
+
+    public var effectiveArgs: [String] {
+        redactedArgs ?? args ?? []
+    }
+
+    public var displayCommandLine: String {
+        if let cmd = effectiveCommand, !cmd.isEmpty {
+            let joinedArgs = effectiveArgs.joined(separator: " ")
+            return joinedArgs.isEmpty ? cmd : "\(cmd) \(joinedArgs)"
+        }
+        if let url, !url.isEmpty {
+            return url
+        }
+        return healthNote
+    }
+
+    public var effectiveDriftedHarnesses: [String] {
+        if let driftedHarnesses, !driftedHarnesses.isEmpty {
+            return driftedHarnesses
+        }
+        if let harnessStates {
+            let drifted = MCPHarness.all.filter { harnessStates[$0] == "drifted" }
+            if !drifted.isEmpty {
+                return drifted
+            }
+        }
+        if let variants, variants.count > 1 {
+            let uniqueFingerprints = Set(variants.values.map(\.fingerprint).filter { !$0.isEmpty })
+            if uniqueFingerprints.count > 1 {
+                return MCPHarness.all.filter { variants[$0] != nil }
+            }
+        }
+        return []
+    }
+
+    public var isDrifted: Bool {
+        effectiveManagementState == "drifted" || health == "drift" || !effectiveDriftedHarnesses.isEmpty
+    }
+
+    public var hasMultiVariantConflict: Bool {
+        guard let variants, variants.count > 1 else { return false }
+        let uniqueFingerprints = Set(variants.values.map(\.fingerprint).filter { !$0.isEmpty })
+        return uniqueFingerprints.count > 1
+    }
+
+    public var activeHarnessList: [String] {
+        MCPHarness.all.filter { bindings[$0] == true || variants?[$0] != nil }
+    }
+
+    public func bindingState(for harness: String) -> String {
+        if let explicit = harnessStates?[harness], !explicit.isEmpty {
+            return explicit
+        }
+        let isBound = bindings[harness] ?? false
+        if isExternalReadonly {
+            return isBound ? "readonly_external" : "disabled"
+        }
+        if issues.contains(where: { $0.harness == harness }) {
+            return "broken_path"
+        }
+        if effectiveDriftedHarnesses.contains(harness) {
+            return "drifted"
+        }
+        if isBound {
+            return effectiveManagementState == "observed" ? "unmanaged" : "synced"
+        }
+        return "disabled"
+    }
+
+    public init(
+        id: String,
+        name: String,
+        transport: String,
+        command: String? = nil,
+        args: [String]? = nil,
+        redactedCommand: String? = nil,
+        redactedArgs: [String]? = nil,
+        url: String? = nil,
+        cwd: String? = nil,
+        timeoutMs: Int? = nil,
+        sourceType: String? = nil,
+        sourceLabel: String? = nil,
+        sourceDetail: String? = nil,
+        managementState: String? = nil,
+        ownershipClass: String? = nil,
+        readonlyReason: String? = nil,
+        originPluginId: String? = nil,
+        originHarness: String? = nil,
+        contentHash: String? = nil,
+        configPaths: [String: String]? = nil,
+        maskedEnv: [String: String]? = nil,
+        maskedHeaders: [String: String]? = nil,
+        redactionSummary: MCPRedactionSummaryDTO? = nil,
+        bindings: [String: Bool] = [:],
+        harnessStates: [String: String]? = nil,
+        driftedHarnesses: [String]? = nil,
+        variants: [String: MCPVariantSnapshotDTO]? = nil,
+        health: String = "healthy",
+        healthNote: String = "",
+        issues: [MCPIssueDTO] = []
+    ) {
+        self.id = id
+        self.name = name
+        self.transport = transport
+        self.command = command
+        self.args = args
+        self.redactedCommand = redactedCommand
+        self.redactedArgs = redactedArgs
+        self.url = url
+        self.cwd = cwd
+        self.timeoutMs = timeoutMs
+        self.sourceType = sourceType
+        self.sourceLabel = sourceLabel
+        self.sourceDetail = sourceDetail
+        self.managementState = managementState
+        self.ownershipClass = ownershipClass
+        self.readonlyReason = readonlyReason
+        self.originPluginId = originPluginId
+        self.originHarness = originHarness
+        self.contentHash = contentHash
+        self.configPaths = configPaths
+        self.maskedEnv = maskedEnv
+        self.maskedHeaders = maskedHeaders
+        self.redactionSummary = redactionSummary
+        self.bindings = bindings
+        self.harnessStates = harnessStates
+        self.driftedHarnesses = driftedHarnesses
+        self.variants = variants
+        self.health = health
+        self.healthNote = healthNote
+        self.issues = issues
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, transport, command, args, redactedCommand, redactedArgs, url, cwd, timeoutMs
+        case sourceType, sourceLabel, sourceDetail, managementState, ownershipClass, readonlyReason
+        case originPluginId, originHarness, contentHash, configPaths, maskedEnv, maskedHeaders
+        case redactionSummary, bindings, harnessStates, driftedHarnesses, variants, health, healthNote, issues
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try c.decode(String.self, forKey: .id)
+        self.name = try c.decode(String.self, forKey: .name)
+        self.transport = try c.decode(String.self, forKey: .transport)
+        self.command = try c.decodeIfPresent(String.self, forKey: .command)
+        self.args = try c.decodeIfPresent([String].self, forKey: .args)
+        self.redactedCommand = try c.decodeIfPresent(String.self, forKey: .redactedCommand)
+        self.redactedArgs = try c.decodeIfPresent([String].self, forKey: .redactedArgs)
+        self.url = try c.decodeIfPresent(String.self, forKey: .url)
+        self.cwd = try c.decodeIfPresent(String.self, forKey: .cwd)
+        self.timeoutMs = try c.decodeIfPresent(Int.self, forKey: .timeoutMs)
+        self.sourceType = try c.decodeIfPresent(String.self, forKey: .sourceType)
+        self.sourceLabel = try c.decodeIfPresent(String.self, forKey: .sourceLabel)
+        self.sourceDetail = try c.decodeIfPresent(String.self, forKey: .sourceDetail)
+        self.managementState = try c.decodeIfPresent(String.self, forKey: .managementState)
+        self.ownershipClass = try c.decodeIfPresent(String.self, forKey: .ownershipClass)
+        self.readonlyReason = try c.decodeIfPresent(String.self, forKey: .readonlyReason)
+        self.originPluginId = try c.decodeIfPresent(String.self, forKey: .originPluginId)
+        self.originHarness = try c.decodeIfPresent(String.self, forKey: .originHarness)
+        self.contentHash = try c.decodeIfPresent(String.self, forKey: .contentHash)
+        self.configPaths = try c.decodeIfPresent([String: String].self, forKey: .configPaths)
+        self.maskedEnv = try c.decodeIfPresent([String: String].self, forKey: .maskedEnv)
+        self.maskedHeaders = try c.decodeIfPresent([String: String].self, forKey: .maskedHeaders)
+        self.redactionSummary = try c.decodeIfPresent(MCPRedactionSummaryDTO.self, forKey: .redactionSummary)
+        self.bindings = try c.decodeIfPresent([String: Bool].self, forKey: .bindings) ?? [:]
+        self.harnessStates = try c.decodeIfPresent([String: String].self, forKey: .harnessStates)
+        self.driftedHarnesses = try c.decodeIfPresent([String].self, forKey: .driftedHarnesses)
+        self.variants = try c.decodeIfPresent([String: MCPVariantSnapshotDTO].self, forKey: .variants)
+        self.health = try c.decodeIfPresent(String.self, forKey: .health) ?? "healthy"
+        self.healthNote = try c.decodeIfPresent(String.self, forKey: .healthNote) ?? ""
+        self.issues = try c.decodeIfPresent([MCPIssueDTO].self, forKey: .issues) ?? []
+    }
 }
 
-public struct MCPSummaryDTO: Decodable, Sendable {
+public struct MCPSummaryDTO: Decodable, Sendable, Equatable {
     public let total: Int
     public let healthy: Int
     public let issues: Int
+    public let managed: Int
+    public let observed: Int
+    public let drifted: Int
+    public let readonly: Int
+
+    private enum CodingKeys: String, CodingKey {
+        case total, healthy, issues, managed, observed, drifted, readonly
+    }
+
+    public init(
+        total: Int = 0,
+        healthy: Int = 0,
+        issues: Int = 0,
+        managed: Int = 0,
+        observed: Int = 0,
+        drifted: Int = 0,
+        readonly: Int = 0
+    ) {
+        self.total = total
+        self.healthy = healthy
+        self.issues = issues
+        self.managed = managed
+        self.observed = observed
+        self.drifted = drifted
+        self.readonly = readonly
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.total = try c.decode(Int.self, forKey: .total)
+        self.healthy = try c.decode(Int.self, forKey: .healthy)
+        self.issues = try c.decode(Int.self, forKey: .issues)
+        self.managed = try c.decodeIfPresent(Int.self, forKey: .managed) ?? 0
+        self.observed = try c.decodeIfPresent(Int.self, forKey: .observed) ?? 0
+        self.drifted = try c.decodeIfPresent(Int.self, forKey: .drifted) ?? 0
+        self.readonly = try c.decodeIfPresent(Int.self, forKey: .readonly) ?? 0
+    }
 }
 
-public struct MCPListResponseDTO: Decodable, Sendable {
+public struct MCPListResponseDTO: Decodable, Sendable, Equatable {
     public let servers: [MCPServerItemDTO]
     public let summary: MCPSummaryDTO
+
+    private enum CodingKeys: String, CodingKey {
+        case servers, summary
+    }
+
+    public init(servers: [MCPServerItemDTO], summary: MCPSummaryDTO) {
+        self.servers = servers
+        self.summary = summary
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.servers = try c.decodeIfPresent([MCPServerItemDTO].self, forKey: .servers) ?? []
+        self.summary = try c.decode(MCPSummaryDTO.self, forKey: .summary)
+    }
 }
 
-public struct UpsertMCPRequestBody: Encodable, Sendable {
+public struct UpsertMCPRequestBody: Encodable, Sendable, Equatable {
     public let name: String
     public let transport: String
     public let command: String
     public let args: [String]
     public let url: String
+    public let cwd: String?
+    public let timeoutMs: Int?
     public let env: [String: String]
+    public let headers: [String: String]?
     public let targets: [String: Bool]
 
     public init(
@@ -1164,7 +1646,10 @@ public struct UpsertMCPRequestBody: Encodable, Sendable {
         command: String,
         args: [String],
         url: String,
+        cwd: String? = nil,
+        timeoutMs: Int? = nil,
         env: [String: String],
+        headers: [String: String]? = nil,
         targets: [String: Bool]
     ) {
         self.name = name
@@ -1172,8 +1657,77 @@ public struct UpsertMCPRequestBody: Encodable, Sendable {
         self.command = command
         self.args = args
         self.url = url
+        self.cwd = cwd
+        self.timeoutMs = timeoutMs
         self.env = env
+        self.headers = headers
         self.targets = targets
+    }
+}
+
+public struct MCPAdoptPlanRequestBody: Encodable, Sendable, Equatable {
+    public let sourceHarness: String?
+    public let alignOtherHarnesses: Bool?
+    public let bindTargets: [String]?
+
+    public init(
+        sourceHarness: String? = nil,
+        alignOtherHarnesses: Bool? = nil,
+        bindTargets: [String]? = nil
+    ) {
+        self.sourceHarness = sourceHarness
+        self.alignOtherHarnesses = alignOtherHarnesses
+        self.bindTargets = bindTargets
+    }
+}
+
+public struct MCPBindPlanRequestBody: Encodable, Sendable, Equatable {
+    public let harnesses: [String]
+
+    public init(harnesses: [String]) {
+        self.harnesses = harnesses
+    }
+}
+
+public struct MCPUnbindPlanRequestBody: Encodable, Sendable, Equatable {
+    public let harnesses: [String]
+
+    public init(harnesses: [String]) {
+        self.harnesses = harnesses
+    }
+}
+
+public struct MCPSyncPlanRequestBody: Encodable, Sendable, Equatable {
+    public let direction: String
+    public let sourceHarness: String?
+    public let targetHarnesses: [String]?
+
+    public init(
+        direction: String,
+        sourceHarness: String? = nil,
+        targetHarnesses: [String]? = nil
+    ) {
+        self.direction = direction
+        self.sourceHarness = sourceHarness
+        self.targetHarnesses = targetHarnesses
+    }
+}
+
+public struct MCPFixPlanRequestBody: Encodable, Sendable, Equatable {
+    public let harness: String?
+
+    public init(harness: String? = nil) {
+        self.harness = harness
+    }
+}
+
+public struct MCPDeletePlanRequestBody: Encodable, Sendable, Equatable {
+    public let scope: String?
+    public let harnesses: [String]?
+
+    public init(scope: String? = "all", harnesses: [String]? = nil) {
+        self.scope = scope
+        self.harnesses = harnesses
     }
 }
 
@@ -1251,8 +1805,52 @@ public struct SaveCommandRequestBody: Encodable, Sendable {
 
 // MARK: - API Client
 
+public struct APIErrorPayload: Decodable, Sendable, Equatable {
+    public struct Body: Decodable, Sendable, Equatable {
+        public let code: String?
+        public let message: String?
+        public let detail: String?
+    }
+
+    public let error: Body?
+}
+
 public enum APIError: LocalizedError, Sendable, Equatable {
     case httpStatus(Int, String)
+
+    public var statusCode: Int {
+        switch self {
+        case .httpStatus(let code, _):
+            return code
+        }
+    }
+
+    public var parsedErrorBody: APIErrorPayload.Body? {
+        switch self {
+        case .httpStatus(_, let body):
+            guard let data = body.data(using: .utf8),
+                  let payload = try? JSONDecoder().decode(APIErrorPayload.self, from: data) else {
+                return nil
+            }
+            return payload.error
+        }
+    }
+
+    public var apiErrorCode: String? {
+        parsedErrorBody?.code
+    }
+
+    public var readableMessage: String {
+        if let parsed = parsedErrorBody {
+            if let message = parsed.message, !message.isEmpty {
+                if let detail = parsed.detail, !detail.isEmpty, detail != message {
+                    return "\(message) (\(detail))"
+                }
+                return message
+            }
+        }
+        return errorDescription ?? ""
+    }
 
     public var errorDescription: String? {
         switch self {
@@ -1320,9 +1918,18 @@ public protocol SkillKingAPIClientProtocol: Sendable {
     func syncRules(targetIds: [String]) async throws -> RuleSyncResultDTO
 
     func listMCPServers() async throws -> MCPListResponseDTO
+    func scanMCPServers() async throws -> MCPListResponseDTO
+    func getMCPServer(id: String) async throws -> MCPServerItemDTO
+    func createMCPAdoptPlan(id: String, body: MCPAdoptPlanRequestBody) async throws -> SkillPlanDTO
+    func createMCPUpsertPlan(_ body: UpsertMCPRequestBody) async throws -> SkillPlanDTO
+    func createMCPBindPlan(id: String, harnesses: [String]) async throws -> SkillPlanDTO
+    func createMCPUnbindPlan(id: String, harnesses: [String]) async throws -> SkillPlanDTO
+    func createMCPSyncPlan(id: String, body: MCPSyncPlanRequestBody) async throws -> SkillPlanDTO
+    func createMCPFixPlan(id: String, harness: String?) async throws -> SkillPlanDTO
+    func createMCPDeletePlan(id: String, body: MCPDeletePlanRequestBody) async throws -> SkillPlanDTO
     func upsertMCPServer(_ body: UpsertMCPRequestBody) async throws -> MCPListResponseDTO
     func fixMCPServer(id: String, harness: String) async throws -> MCPListResponseDTO
-    func deleteMCPServer(id: String, skipBackup: Bool) async throws -> MCPListResponseDTO
+    func deleteMCPServer(id: String) async throws -> MCPListResponseDTO
 
     func listHooks() async throws -> HooksListResponseDTO
     func cleanHooks(ids: [String], backup: Bool) async throws -> CleanHooksResponseDTO
@@ -1366,8 +1973,16 @@ public extension SkillKingAPIClientProtocol {
         try await adoptRuleBlocks(targetId: targetId, decisions: decisions, skipBackup: skipBackup)
     }
 
-    func deleteMCPServer(id: String, skipBackup: Bool = false) async throws -> MCPListResponseDTO {
-        try await deleteMCPServer(id: id, skipBackup: skipBackup)
+    func createMCPAdoptPlan(id: String, body: MCPAdoptPlanRequestBody = MCPAdoptPlanRequestBody()) async throws -> SkillPlanDTO {
+        try await createMCPAdoptPlan(id: id, body: body)
+    }
+
+    func createMCPFixPlan(id: String, harness: String? = nil) async throws -> SkillPlanDTO {
+        try await createMCPFixPlan(id: id, harness: harness)
+    }
+
+    func createMCPDeletePlan(id: String, body: MCPDeletePlanRequestBody = MCPDeletePlanRequestBody()) async throws -> SkillPlanDTO {
+        try await createMCPDeletePlan(id: id, body: body)
     }
 
     func cleanHooks(ids: [String], backup: Bool = false) async throws -> CleanHooksResponseDTO {
@@ -1620,6 +2235,33 @@ public struct SkillKingAPIClient: SkillKingAPIClientProtocol, Sendable {
     public func listMCPServers() async throws -> MCPListResponseDTO {
         try await request("GET", "/api/mcp/servers")
     }
+    public func scanMCPServers() async throws -> MCPListResponseDTO {
+        try await request("POST", "/api/mcp/servers/scan", body: EmptyBody())
+    }
+    public func getMCPServer(id: String) async throws -> MCPServerItemDTO {
+        try await request("GET", "/api/mcp/servers/\(encode(id))")
+    }
+    public func createMCPAdoptPlan(id: String, body: MCPAdoptPlanRequestBody = MCPAdoptPlanRequestBody()) async throws -> SkillPlanDTO {
+        try await request("POST", "/api/mcp/servers/\(encode(id))/plans/adopt", body: body)
+    }
+    public func createMCPUpsertPlan(_ body: UpsertMCPRequestBody) async throws -> SkillPlanDTO {
+        try await request("POST", "/api/mcp/plans/upsert", body: body)
+    }
+    public func createMCPBindPlan(id: String, harnesses: [String]) async throws -> SkillPlanDTO {
+        try await request("POST", "/api/mcp/servers/\(encode(id))/plans/bind", body: MCPBindPlanRequestBody(harnesses: harnesses))
+    }
+    public func createMCPUnbindPlan(id: String, harnesses: [String]) async throws -> SkillPlanDTO {
+        try await request("POST", "/api/mcp/servers/\(encode(id))/plans/unbind", body: MCPUnbindPlanRequestBody(harnesses: harnesses))
+    }
+    public func createMCPSyncPlan(id: String, body: MCPSyncPlanRequestBody) async throws -> SkillPlanDTO {
+        try await request("POST", "/api/mcp/servers/\(encode(id))/plans/sync", body: body)
+    }
+    public func createMCPFixPlan(id: String, harness: String? = nil) async throws -> SkillPlanDTO {
+        try await request("POST", "/api/mcp/servers/\(encode(id))/plans/fix", body: MCPFixPlanRequestBody(harness: harness))
+    }
+    public func createMCPDeletePlan(id: String, body: MCPDeletePlanRequestBody = MCPDeletePlanRequestBody()) async throws -> SkillPlanDTO {
+        try await request("POST", "/api/mcp/servers/\(encode(id))/plans/delete", body: body)
+    }
     public func upsertMCPServer(_ body: UpsertMCPRequestBody) async throws -> MCPListResponseDTO {
         try await request("POST", "/api/mcp/servers", body: body)
     }
@@ -1627,9 +2269,8 @@ public struct SkillKingAPIClient: SkillKingAPIClientProtocol, Sendable {
         struct FixBody: Encodable { let harness: String }
         return try await request("POST", "/api/mcp/servers/\(encode(id))/fix", body: FixBody(harness: harness))
     }
-    public func deleteMCPServer(id: String, skipBackup: Bool = false) async throws -> MCPListResponseDTO {
-        let queryItems = skipBackup ? [URLQueryItem(name: "backup", value: "false")] : []
-        return try await request("DELETE", "/api/mcp/servers/\(encode(id))", queryItems: queryItems)
+    public func deleteMCPServer(id: String) async throws -> MCPListResponseDTO {
+        try await request("DELETE", "/api/mcp/servers/\(encode(id))")
     }
 
     // Hooks
