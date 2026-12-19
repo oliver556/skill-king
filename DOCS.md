@@ -58,6 +58,7 @@
 | --- | --- | --- |
 | [变更单模板（11 项影响面）](docs/changes/_template.md) | `docs/changes/_template.md` | 需求与接口变更单标准模板（含 OpenAPI 与双壳同步检查）。 |
 | [CR-001 · 补齐 Rules/Hooks/MCP/Commands OpenAPI 契约](docs/changes/CR-001.md) | `docs/changes/CR-001.md` | 将四个治理模块（14 条路径 / 17 个操作）补入 `api/openapi.yaml` 并同步生成物与契约单测。 |
+| [CR-002 · MCP 统一管理架构升级（待确认）](docs/changes/CR-002.md) | `docs/changes/CR-002.md` | MCP 6 端投影、Canonical 主库存、全链路脱敏、Plan/Apply/回滚、协议真探测与 `0600` 保险库 11 项影响分析。 |
 | [门禁评审记录（reviews）](docs/reviews.md) | `docs/reviews.md` | 各阶段出口门禁、基线评审与大变更再评审流水表。 |
 
 ## 专题细则与开发规范
@@ -66,6 +67,8 @@
 | --- | --- | --- |
 | [Skill 商城需求细则](docs/requirements/skill-marketplace.md) | `docs/requirements/skill-marketplace.md` | 扩展 `REQ-013`/`REQ-014`：skills.sh 目录、GitHub 不可变来源准入与安装安全规则。 |
 | [受管 Skill 编辑与上游更新细则](docs/requirements/managed-skill-editing-and-updates.md) | `docs/requirements/managed-skill-editing-and-updates.md` | 扩展 `REQ-008`/`REQ-009`：编辑资格、上游跟踪、三方合并与冲突保护规则。 |
+| [MCP 统一管理架构设计规范（一期 + 二期）](docs/superpowers/specs/2026-12-19-mcp-unified-management-design.md) | `docs/superpowers/specs/2026-12-19-mcp-unified-management-design.md` | 扩展 `REQ-012`（CR-002）：6 端无损投影、Canonical Store、外部只读保护、Args/URL/Header 脱敏、Plan/Apply/回滚、协议真探测、0600 保险库与 OpenAPI 增量契约。 |
+| [MCP 统一管理分阶段实施计划（Stage 1 ~ Stage 3）](docs/superpowers/plans/2026-12-19-mcp-unified-management.md) | `docs/superpowers/plans/2026-12-19-mcp-unified-management.md` | 拆解 Stage 1（Go 底座+OpenAPI）、Stage 2（Web/macOS 并行）与 Stage 3（二期探测/保险库/沙盒冒烟）的文件边界与回归门禁。 |
 | [前端组合式组件开发规范](docs/standards/frontend-component-development-standard.md) | `docs/standards/frontend-component-development-standard.md` | Web 端组件分层、TailwindCSS、Dialog、表单、测试与 Code Review 规范。 |
 
 ## 领域权威事实库
