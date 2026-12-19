@@ -68,6 +68,10 @@ const hasStaleContentConflict = computed(() =>
   conflicts.value.some((conflict) => conflict.code === "stale_content"),
 );
 
+const hasMissingSecretConflict = computed(() =>
+  conflicts.value.some((conflict) => conflict.code === "missing_secret_ref"),
+);
+
 const isDeletePlan = computed(() => props.plan?.kind === "mcp_delete");
 
 const canConfirm = computed(() =>
@@ -197,6 +201,9 @@ function diffLineClass(line: string): string {
             </p>
             <p v-if="hasStaleContentConflict" class="text-xs font-medium leading-relaxed text-[var(--destructive)]">
               {{ copy.planPreview.staleContentHint }}
+            </p>
+            <p v-if="hasMissingSecretConflict" class="text-xs font-medium leading-relaxed text-[var(--destructive)]">
+              {{ copy.planPreview.missingSecretHint }}
             </p>
           </div>
         </div>

@@ -1,32 +1,41 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { AlertTriangle, Lock, Pencil, Trash2, Unlink, Wrench } from "lucide-vue-next";
+import { Activity, AlertTriangle, KeyRound, Lock, Pencil, Trash2, Unlink, Wrench } from "lucide-vue-next";
 
 import AppDialog from "@/components/app/AppDialog.vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 
-import type { MCPServerItem } from "../api";
+import type { MCPProbeResult, MCPServerItem } from "../api";
 import { useMcpCopy } from "../i18n";
 import {
   formatCommandLine,
   formatRedactionLabel,
+  formatSecretRef,
   harnessLabel,
   listOrderedVariants,
 } from "../utils";
+import McpProbeResultPanel from "./McpProbeResultPanel.vue";
 
 const props = withDefaults(defineProps<{
   open: boolean;
   server: MCPServerItem | null;
+  probeResult?: MCPProbeResult | null;
+  probing?: boolean;
+  probeError?: string;
   loading?: boolean;
   busy?: boolean;
 }>(), {
+  probeResult: null,
+  probing: false,
+  probeError: "",
   loading: false,
   busy: false,
 });
 
 const emit = defineEmits<{
   "update:open": [open: boolean];
+  probe: [server: MCPServerItem];
   edit: [server: MCPServerItem];
   adopt: [server: MCPServerItem];
   sync: [server: MCPServerItem];
@@ -42,6 +51,7 @@ const variants = computed(() => (props.server ? listOrderedVariants(props.server
 const redactionLabel = computed(() =>
   props.server ? formatRedactionLabel(props.server, copy.value) : null,
 );
+const effectiveProbe = computed(() => props.probeResult ?? props.server?.lastProbe ?? null);
 const hasActiveBindings = computed(() =>
   Boolean(props.server && Object.values(props.server.bindings ?? {}).some(Boolean)),
 );
@@ -101,6 +111,48 @@ const canUnbindOnly = computed(() =>
       <p v-if="server.sourceDetail" class="text-xs text-[var(--muted)]">
         {{ server.sourceDetail }}
       </p>
+
+      <!-- Secret References -->
+      <section v-if="server.secretRefs && server.secretRefs.length > 0" class="grid min-w-0 gap-1.5">
+        <h3 class="text-xs font-bold text-[var(--muted)]">{{ copy.detail.secretRefsLabel }}</h3>
+        <div class="flex flex-wrap gap-1.5">
+          <Badge
+            v-for="secretName in server.secretRefs"
+            :key="secretName"
+            variant="default"
+            class="font-[var(--font-mono)] text-[11px]"
+          >
+            <KeyRound class="size-3" aria-hidden="true" />
+            {{ formatSecretRef(secretName) }}
+          </Badge>
+        </div>
+      </section>
+
+      <!-- Protocol Probe & Tools Section -->
+      <section class="grid min-w-0 gap-2">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h3 class="text-xs font-bold text-[var(--muted)]">{{ copy.detail.probeSection }}</h3>
+          <Button
+            size="sm"
+            variant="outline"
+            :loading="probing"
+            @click="emit('probe', server)"
+          >
+            <Activity class="size-3.5" aria-hidden="true" />
+            {{ probing ? copy.probe.probing : effectiveProbe ? copy.probe.retest : copy.probe.button }}
+          </Button>
+        </div>
+
+        <McpProbeResultPanel
+          v-if="effectiveProbe || probeError"
+          :result="effectiveProbe"
+          :error="probeError"
+          :default-expanded="true"
+        />
+        <p v-else class="rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--panel-2)] px-3 py-2 text-xs text-[var(--muted)]">
+          {{ copy.detail.probeEmpty }}
+        </p>
+      </section>
 
       <!-- Redacted Config -->
       <section class="grid min-w-0 gap-1.5">

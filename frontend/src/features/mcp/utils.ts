@@ -98,6 +98,10 @@ export function hasVariantConflict(server: MCPServerItem): boolean {
   return fingerprints.size > 1;
 }
 
+export function formatSecretRef(name: string): string {
+  return `\${secret:${name}}`;
+}
+
 export function parseKeyValueLines(raw: string): Record<string, string> {
   const result: Record<string, string> = {};
   for (const line of raw.split(/\r?\n/)) {

@@ -10,10 +10,18 @@ import {
   createMCPSyncPlan,
   createMCPUnbindPlan,
   createMCPUpsertPlan,
+  deleteMcpSecret,
   getMCPServer,
   listMCPServers,
+  listMcpSecrets,
+  probeMcpServer,
   scanMCPServers,
+  upsertMcpSecret,
+  type DeleteMCPSecretResponse,
   type MCPListResponse,
+  type MCPProbeResult,
+  type MCPSecretListResponse,
+  type MCPSecretMeta,
   type MCPServerItem,
   type SkillPlan,
   type SkillPlanApplyResponse,
@@ -196,5 +204,99 @@ describe("MCP API", () => {
       code: "mcp_external_readonly",
       message: "MCP server is managed by an external readonly host: Dimo-superagent-mcp",
     } satisfies Partial<ApiError>);
+  });
+
+  it("probes an MCP server via POST /api/mcp/servers/{id}/probe", async () => {
+    const probeResult: MCPProbeResult = {
+      serverId: "codegraph",
+      ok: true,
+      reachable: true,
+      status: "ok",
+      latencyMs: 120,
+      protocolVersion: "2025-03-26",
+      serverName: "codegraph-mcp",
+      serverVersion: "1.2.0",
+      toolCount: 12,
+      tools: [{ name: "codegraph_search", description: "Search symbols" }],
+      probedAt: "2026-12-19T09:00:00Z",
+    };
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify(probeResult), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify(probeResult), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(probeMcpServer("codegraph")).resolves.toEqual(probeResult);
+    await expect(probeMcpServer("scope/srv", { harness: "codex", timeoutMs: 8000 })).resolves.toEqual(probeResult);
+
+    expect(fetchMock).toHaveBeenNthCalledWith(1, "/api/mcp/servers/codegraph/probe", { method: "POST" });
+    expect(fetchMock).toHaveBeenNthCalledWith(2, "/api/mcp/servers/scope%2Fsrv/probe", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ harness: "codex", timeoutMs: 8000 }),
+    });
+  });
+
+  it("lists, upserts, and deletes MCP secrets and surfaces 409 secret_in_use", async () => {
+    const listResp: MCPSecretListResponse = {
+      vaultPath: "/data/secrets/mcp_secrets.json",
+      permissionsOk: true,
+      secrets: [
+        {
+          name: "GITHUB_TOKEN",
+          description: "GitHub PAT",
+          referencedBy: ["github"],
+          updatedAt: "2026-12-19T08:30:00Z",
+        },
+      ],
+    };
+    const savedMeta: MCPSecretMeta = {
+      name: "OPENAI_API_KEY",
+      description: "OpenAI key",
+      referencedBy: [],
+      updatedAt: "2026-12-19T09:05:00Z",
+    };
+    const deleteResp: DeleteMCPSecretResponse = { deleted: true, name: "OPENAI_API_KEY" };
+
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify(listResp), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify(savedMeta), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify(deleteResp), { status: 200 }))
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            error: {
+              code: "secret_in_use",
+              message: "Secret is still referenced by managed MCP servers",
+              detail: "github",
+            },
+          }),
+          { status: 409 },
+        ),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(listMcpSecrets()).resolves.toEqual(listResp);
+    await expect(upsertMcpSecret("OPENAI_API_KEY", "sk-live-secret", "OpenAI key")).resolves.toEqual(savedMeta);
+    await expect(deleteMcpSecret("OPENAI_API_KEY")).resolves.toEqual(deleteResp);
+    await expect(deleteMcpSecret("GITHUB_TOKEN")).rejects.toMatchObject({
+      name: "ApiError",
+      status: 409,
+      code: "secret_in_use",
+    } satisfies Partial<ApiError>);
+
+    expect(fetchMock).toHaveBeenNthCalledWith(1, "/api/mcp/secrets");
+    expect(fetchMock).toHaveBeenNthCalledWith(2, "/api/mcp/secrets/OPENAI_API_KEY", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ value: "sk-live-secret", description: "OpenAI key" }),
+    });
+    expect(fetchMock).toHaveBeenNthCalledWith(3, "/api/mcp/secrets/OPENAI_API_KEY", {
+      method: "DELETE",
+    });
+    expect(fetchMock).toHaveBeenNthCalledWith(4, "/api/mcp/secrets/GITHUB_TOKEN", {
+      method: "DELETE",
+    });
   });
 });

@@ -31,6 +31,14 @@ export type MCPUnbindPlanRequest = components["schemas"]["MCPUnbindPlanRequest"]
 export type MCPSyncPlanRequest = components["schemas"]["MCPSyncPlanRequest"];
 export type MCPDeletePlanRequest = components["schemas"]["MCPDeletePlanRequest"];
 export type FixMCPServerRequest = components["schemas"]["FixMCPServerRequest"];
+export type MCPProbeRequest = components["schemas"]["MCPProbeRequest"];
+export type MCPProbeStatus = components["schemas"]["MCPProbeStatus"];
+export type MCPToolSummary = components["schemas"]["MCPToolSummary"];
+export type MCPProbeResult = components["schemas"]["MCPProbeResult"];
+export type MCPSecretMeta = components["schemas"]["MCPSecretMeta"];
+export type MCPSecretListResponse = components["schemas"]["MCPSecretListResponse"];
+export type PutMCPSecretRequest = components["schemas"]["PutMCPSecretRequest"];
+export type DeleteMCPSecretResponse = components["schemas"]["DeleteMCPSecretResponse"];
 export type SkillPlan = components["schemas"]["SkillPlan"];
 export type SkillPlanConflict = components["schemas"]["SkillPlanConflict"];
 export type SkillPlanKind = components["schemas"]["SkillPlanKind"];
@@ -125,4 +133,39 @@ export function createMCPDeletePlan(
 
 export function applyMCPPlan(planId: string): Promise<SkillPlanApplyResponse> {
   return postJson<SkillPlanApplyResponse>(`/plans/${encodeURIComponent(planId)}/apply`);
+}
+
+export function probeMcpServer(
+  id: string,
+  payload?: MCPProbeRequest,
+): Promise<MCPProbeResult> {
+  return postJson<MCPProbeResult, MCPProbeRequest | undefined>(
+    `/mcp/servers/${encodeURIComponent(id)}/probe`,
+    payload,
+  );
+}
+
+export function listMcpSecrets(): Promise<MCPSecretListResponse> {
+  return fetchJson<MCPSecretListResponse>("/mcp/secrets");
+}
+
+export function upsertMcpSecret(
+  name: string,
+  value: string,
+  description?: string,
+): Promise<MCPSecretMeta> {
+  const body: PutMCPSecretRequest = description?.trim()
+    ? { value, description: description.trim() }
+    : { value };
+  return fetchJson<MCPSecretMeta>(`/mcp/secrets/${encodeURIComponent(name)}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export function deleteMcpSecret(name: string): Promise<DeleteMCPSecretResponse> {
+  return fetchJson<DeleteMCPSecretResponse>(`/mcp/secrets/${encodeURIComponent(name)}`, {
+    method: "DELETE",
+  });
 }

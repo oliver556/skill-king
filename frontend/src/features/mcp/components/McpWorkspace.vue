@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { computed, onScopeDispose, shallowRef } from "vue";
+import { computed, onScopeDispose, ref, shallowRef } from "vue";
 import {
+  Activity,
   AlertTriangle,
   Check,
   Circle,
   Eye,
   GitCompare,
+  KeyRound,
   Lock,
   Pencil,
   Plus,
@@ -24,6 +26,7 @@ import {
   type MCPAdoptPlanRequest,
   type MCPHarnessBindingState,
   type MCPHarnessKind,
+  type MCPProbeResult,
   type MCPServerItem,
   type MCPSyncPlanRequest,
   type SkillPlan,
@@ -41,6 +44,8 @@ import {
   useCreateMCPUpsertPlanMutation,
   useMCPServerDetailQuery,
   useMCPServersQuery,
+  useMcpSecretsQuery,
+  useProbeMcpServerMutation,
   useScanMCPServersMutation,
 } from "../queries";
 import {
@@ -55,6 +60,8 @@ import {
 import McpDetailDialog from "./McpDetailDialog.vue";
 import McpDriftAdoptDialog from "./McpDriftAdoptDialog.vue";
 import McpPlanPreviewDialog from "./McpPlanPreviewDialog.vue";
+import McpProbeResultPanel from "./McpProbeResultPanel.vue";
+import McpSecretsDialog from "./McpSecretsDialog.vue";
 import McpUpsertDialog from "./McpUpsertDialog.vue";
 
 type FilterKind = "all" | "managed" | "observed" | "drifted" | "issues" | "external_readonly";
@@ -71,6 +78,12 @@ const createSyncPlanMutation = useCreateMCPSyncPlanMutation();
 const createFixPlanMutation = useCreateMCPFixPlanMutation();
 const createDeletePlanMutation = useCreateMCPDeletePlanMutation();
 const applyPlanMutation = useApplyMCPPlanMutation();
+const probeMutation = useProbeMcpServerMutation();
+
+const secretsOpen = shallowRef(false);
+const probingIds = ref<Record<string, boolean>>({});
+const probeResultsById = ref<Record<string, MCPProbeResult>>({});
+const probeErrorsById = ref<Record<string, string>>({});
 
 const filter = shallowRef<FilterKind>("all");
 const searchQuery = shallowRef("");
@@ -309,6 +322,8 @@ async function handleSubmitSync(payload: MCPSyncPlanRequest) {
 const upsertOpen = shallowRef(false);
 const editingServer = shallowRef<MCPServerItem | null>(null);
 const upsertError = shallowRef("");
+const secretsQuery = useMcpSecretsQuery(computed(() => upsertOpen.value || secretsOpen.value));
+const vaultSecrets = computed(() => secretsQuery.data.value?.secrets ?? []);
 
 function openCreateDialog() {
   errorMessage.value = "";
@@ -354,6 +369,33 @@ const activeDetailServer = computed<MCPServerItem | null>(() => {
 function openDetailDialog(server: MCPServerItem) {
   errorMessage.value = "";
   detailServerId.value = server.id;
+}
+
+function effectiveProbeFor(server: MCPServerItem): MCPProbeResult | null {
+  return probeResultsById.value[server.id] ?? server.lastProbe ?? null;
+}
+
+async function handleProbeServer(server: MCPServerItem) {
+  probingIds.value = { ...probingIds.value, [server.id]: true };
+  const nextErrors = { ...probeErrorsById.value };
+  delete nextErrors[server.id];
+  probeErrorsById.value = nextErrors;
+  try {
+    const result = await probeMutation.mutateAsync({ id: server.id });
+    probeResultsById.value = { ...probeResultsById.value, [server.id]: result };
+  } catch (err) {
+    const nextResults = { ...probeResultsById.value };
+    delete nextResults[server.id];
+    probeResultsById.value = nextResults;
+    probeErrorsById.value = {
+      ...probeErrorsById.value,
+      [server.id]: formatMcpError(err, copy.value.probe.failedFallback),
+    };
+  } finally {
+    const nextProbing = { ...probingIds.value };
+    delete nextProbing[server.id];
+    probingIds.value = nextProbing;
+  }
 }
 
 // --- Workspace Actions ---
@@ -523,6 +565,10 @@ const listLoadError = computed(() => {
         <p class="mt-1.5 text-sm text-[var(--muted)]">{{ copy.subtitle }}</p>
       </div>
       <div class="flex flex-wrap items-center gap-2">
+        <Button variant="outline" @click="secretsOpen = true">
+          <KeyRound class="size-3.5" aria-hidden="true" />
+          {{ copy.secrets.openButton }}
+        </Button>
         <Button :loading="scanMutation.isPending.value" @click="handleRescan">
           <RefreshCw class="size-3.5" aria-hidden="true" />
           {{ scanMutation.isPending.value ? copy.rescanning : copy.rescan }}
@@ -643,6 +689,16 @@ const listLoadError = computed(() => {
                 {{ copy.health.broken_path }}
               </Badge>
 
+              <Badge v-if="srv.health === 'probe_failed'" variant="destructive">
+                <AlertTriangle class="size-3" aria-hidden="true" />
+                {{ copy.health.probe_failed }}
+              </Badge>
+
+              <Badge v-if="srv.secretRefs && srv.secretRefs.length > 0" variant="default">
+                <KeyRound class="size-3" aria-hidden="true" />
+                {{ copy.probe.secretRefsBadge(srv.secretRefs.length) }}
+              </Badge>
+
               <span v-if="srv.sourceLabel" class="group/tip relative inline-flex">
                 <Badge
                   :variant="srv.sourceType === 'npx_cache' || srv.sourceType === 'external_app' ? 'warning' : 'default'"
@@ -739,10 +795,27 @@ const listLoadError = computed(() => {
                 <span>{{ harnessLabel(hid, copy) }}</span>
               </Button>
             </div>
+
+            <!-- Inline Protocol Probe Result / Error -->
+            <div v-if="effectiveProbeFor(srv) || probeErrorsById[srv.id]" class="mt-2.5">
+              <McpProbeResultPanel
+                :result="effectiveProbeFor(srv)"
+                :error="probeErrorsById[srv.id] ?? ''"
+              />
+            </div>
           </div>
 
           <!-- Row Actions -->
           <div class="flex shrink-0 flex-wrap items-center gap-1.5 max-[780px]:w-full max-[780px]:justify-end">
+            <Button
+              size="sm"
+              variant="outline"
+              :loading="Boolean(probingIds[srv.id])"
+              @click="handleProbeServer(srv)"
+            >
+              <Activity class="size-3.5" aria-hidden="true" />
+              {{ probingIds[srv.id] ? copy.probe.probing : copy.probe.button }}
+            </Button>
             <template v-if="srv.managementState !== 'external_readonly'">
               <Button
                 v-if="srv.managementState === 'observed'"
@@ -826,25 +899,37 @@ const listLoadError = computed(() => {
     <McpUpsertDialog
       :open="upsertOpen"
       :editing-server="editingServer"
+      :available-secrets="vaultSecrets"
       :pending="createUpsertPlanMutation.isPending.value"
       :error="upsertError"
       @update:open="upsertOpen = $event"
       @submit="handleSubmitUpsert"
+      @open-secrets="secretsOpen = true"
     />
 
     <!-- Detail Dialog -->
     <McpDetailDialog
       :open="detailServerId !== null"
       :server="activeDetailServer"
+      :probe-result="activeDetailServer ? effectiveProbeFor(activeDetailServer) : null"
+      :probing="Boolean(activeDetailServer && probingIds[activeDetailServer.id])"
+      :probe-error="activeDetailServer ? (probeErrorsById[activeDetailServer.id] ?? '') : ''"
       :loading="detailQuery.isPending.value"
       :busy="isPlanBusy"
       @update:open="detailServerId = $event ? detailServerId : null"
+      @probe="handleProbeServer"
       @edit="openEditDialog"
       @adopt="triggerAdopt"
       @sync="openDriftAdoptDialog('sync', $event)"
       @fix="triggerFix"
       @delete-bindings="triggerDelete($event, 'bindings_only')"
       @delete-all="triggerDelete($event, 'all')"
+    />
+
+    <!-- Secret Vault Dialog -->
+    <McpSecretsDialog
+      :open="secretsOpen"
+      @update:open="secretsOpen = $event"
     />
   </div>
 </template>

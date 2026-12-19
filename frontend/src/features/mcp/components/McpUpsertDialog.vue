@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, reactive, shallowRef, watch } from "vue";
+import { KeyRound } from "lucide-vue-next";
 
 import AppDialog from "@/components/app/AppDialog.vue";
 import { Button } from "@/components/ui/button";
@@ -9,20 +10,23 @@ import { Textarea } from "@/components/ui/textarea";
 
 import {
   MCP_HARNESS_IDS,
+  type MCPSecretMeta,
   type MCPServerItem,
   type MCPTransport,
   type UpsertMCPServerRequest,
 } from "../api";
 import { useMcpCopy } from "../i18n";
-import { harnessLabel, parseKeyValueLines } from "../utils";
+import { formatSecretRef, harnessLabel, parseKeyValueLines } from "../utils";
 
 const props = withDefaults(defineProps<{
   open: boolean;
   editingServer?: MCPServerItem | null;
+  availableSecrets?: readonly MCPSecretMeta[];
   pending?: boolean;
   error?: string;
 }>(), {
   editingServer: null,
+  availableSecrets: () => [],
   pending: false,
   error: "",
 });
@@ -30,6 +34,7 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{
   "update:open": [open: boolean];
   submit: [payload: UpsertMCPServerRequest];
+  openSecrets: [];
 }>();
 
 const copy = useMcpCopy();
@@ -105,6 +110,20 @@ watch(
   },
   { immediate: true },
 );
+
+function insertSecretPlaceholder(secretName: string) {
+  const placeholder = `${secretName}=\${secret:${secretName}}`;
+  if (form.transport === "http") {
+    const headerEntry = `Authorization=Bearer \${secret:${secretName}}`;
+    form.headersText = form.headersText.trim()
+      ? `${form.headersText.trimEnd()}\n${headerEntry}`
+      : headerEntry;
+    return;
+  }
+  form.envText = form.envText.trim()
+    ? `${form.envText.trimEnd()}\n${placeholder}`
+    : placeholder;
+}
 
 function handleSubmit() {
   validationError.value = "";
@@ -277,6 +296,36 @@ function handleSubmit() {
       >
         {{ copy.upsert.editSecretHint }}
       </p>
+
+      <!-- Secret Vault Placeholder Syntax & Quick Insert -->
+      <section class="grid gap-2 rounded-[var(--radius-sm)] border border-[var(--accent-line)]/60 bg-[var(--accent-soft)]/40 p-3 text-xs">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-1.5 font-semibold text-[var(--ink)]">
+            <KeyRound class="size-3.5 shrink-0 text-[var(--accent)]" aria-hidden="true" />
+            <span>{{ copy.upsert.insertVaultSecretLabel }}</span>
+          </div>
+          <Button size="sm" variant="ghost" :disabled="pending" @click="emit('openSecrets')">
+            {{ copy.upsert.openSecretVault }}
+          </Button>
+        </div>
+        <p class="text-[11px] text-[var(--muted)]">{{ copy.upsert.secretSyntaxHint }}</p>
+        <div v-if="availableSecrets.length > 0" class="flex flex-wrap gap-1.5">
+          <Button
+            v-for="secret in availableSecrets"
+            :key="secret.name"
+            size="sm"
+            variant="outline"
+            class="min-h-7 px-2 font-[var(--font-mono)] text-[11px]"
+            :disabled="pending"
+            @click="insertSecretPlaceholder(secret.name)"
+          >
+            + {{ formatSecretRef(secret.name) }}
+          </Button>
+        </div>
+        <p v-else class="text-[11px] text-[var(--subtle)]">
+          {{ copy.upsert.insertVaultSecretEmpty }}
+        </p>
+      </section>
 
       <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <label class="grid gap-1 text-xs text-[var(--muted)]">

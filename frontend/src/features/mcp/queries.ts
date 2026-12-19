@@ -12,13 +12,20 @@ import {
   createMCPSyncPlan,
   createMCPUnbindPlan,
   createMCPUpsertPlan,
+  deleteMcpSecret,
   getMCPServer,
   listMCPServers,
+  listMcpSecrets,
+  probeMcpServer,
   scanMCPServers,
+  upsertMcpSecret,
   type FixMCPServerRequest,
   type MCPAdoptPlanRequest,
   type MCPBindPlanRequest,
   type MCPDeletePlanRequest,
+  type MCPListResponse,
+  type MCPProbeRequest,
+  type MCPServerItem,
   type MCPSyncPlanRequest,
   type MCPUnbindPlanRequest,
   type UpsertMCPServerRequest,
@@ -118,6 +125,78 @@ export function useApplyMCPPlanMutation() {
         queryClient.setQueryData(queryKeys.mcp.list(), result.mcpSnapshot);
       }
       await invalidateMCPData(queryClient);
+    },
+  });
+}
+
+export function useProbeMcpServerMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, payload }: { id: string; payload?: MCPProbeRequest }) =>
+      probeMcpServer(id, payload),
+    onSuccess: async (result, variables) => {
+      queryClient.setQueryData<MCPListResponse | undefined>(queryKeys.mcp.list(), (prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          servers: prev.servers.map((srv) =>
+            srv.id === variables.id
+              ? {
+                  ...srv,
+                  lastProbe: result,
+                  health: !result.ok && srv.health === "healthy" ? "probe_failed" : srv.health,
+                }
+              : srv,
+          ),
+        };
+      });
+      queryClient.setQueryData<MCPServerItem | undefined>(
+        queryKeys.mcp.detail(variables.id),
+        (prev) => (prev ? { ...prev, lastProbe: result } : prev),
+      );
+      await queryClient.invalidateQueries({ queryKey: queryKeys.mcp.details() });
+    },
+  });
+}
+
+export function useMcpSecretsQuery(enabled?: MaybeRefOrGetter<boolean>) {
+  return useQuery({
+    queryKey: queryKeys.mcp.secrets(),
+    queryFn: listMcpSecrets,
+    enabled: computed(() => (enabled === undefined ? true : Boolean(toValue(enabled)))),
+  });
+}
+
+export function useUpsertMcpSecretMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      name,
+      value,
+      description,
+    }: {
+      name: string;
+      value: string;
+      description?: string;
+    }) => upsertMcpSecret(name, value, description),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.mcp.secrets() }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.mcp.list() }),
+      ]);
+    },
+  });
+}
+
+export function useDeleteMcpSecretMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (name: string) => deleteMcpSecret(name),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.mcp.secrets() }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.mcp.list() }),
+      ]);
     },
   });
 }

@@ -66,6 +66,7 @@ const mcp = {
   list: () => [...mcp.all, "servers"] as const,
   details: () => [...mcp.all, "detail"] as const,
   detail: (id: string) => [...mcp.details(), id] as const,
+  secrets: () => [...mcp.all, "secrets"] as const,
 };
 
 const settings = {

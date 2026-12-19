@@ -7,7 +7,11 @@ import { createLocalePlugin, LOCALE_STORAGE_KEY } from "@/i18n";
 import { render } from "@/test/render";
 
 import type {
+  DeleteMCPSecretResponse,
   MCPListResponse,
+  MCPProbeResult,
+  MCPSecretListResponse,
+  MCPSecretMeta,
   MCPServerItem,
   SkillPlan,
   SkillPlanApplyResponse,
@@ -26,6 +30,10 @@ const apiMocks = vi.hoisted(() => ({
   createMCPFixPlan: vi.fn(),
   createMCPDeletePlan: vi.fn(),
   applyMCPPlan: vi.fn<(planId: string) => Promise<SkillPlanApplyResponse>>(),
+  probeMcpServer: vi.fn<(id: string) => Promise<MCPProbeResult>>(),
+  listMcpSecrets: vi.fn<() => Promise<MCPSecretListResponse>>(),
+  upsertMcpSecret: vi.fn<(name: string, value: string, description?: string) => Promise<MCPSecretMeta>>(),
+  deleteMcpSecret: vi.fn<(name: string) => Promise<DeleteMCPSecretResponse>>(),
 }));
 
 vi.mock("../../api", async (importOriginal) => {
@@ -43,6 +51,10 @@ vi.mock("../../api", async (importOriginal) => {
     createMCPFixPlan: apiMocks.createMCPFixPlan,
     createMCPDeletePlan: apiMocks.createMCPDeletePlan,
     applyMCPPlan: apiMocks.applyMCPPlan,
+    probeMcpServer: apiMocks.probeMcpServer,
+    listMcpSecrets: apiMocks.listMcpSecrets,
+    upsertMcpSecret: apiMocks.upsertMcpSecret,
+    deleteMcpSecret: apiMocks.deleteMcpSecret,
   };
 });
 
@@ -293,6 +305,41 @@ describe("McpWorkspace", () => {
     apiMocks.createMCPFixPlan.mockReset().mockResolvedValue(makePlan("mcp_fix", "legacy-mcp"));
     apiMocks.createMCPDeletePlan.mockReset().mockResolvedValue(makePlan("mcp_delete", "codegraph"));
     apiMocks.applyMCPPlan.mockReset().mockImplementation(async (planId) => makeApplyResponse(planId));
+    apiMocks.probeMcpServer.mockReset().mockResolvedValue({
+      serverId: "codegraph",
+      ok: true,
+      reachable: true,
+      status: "ok",
+      latencyMs: 120,
+      protocolVersion: "2025-03-26",
+      serverName: "codegraph-mcp",
+      serverVersion: "1.4.0",
+      toolCount: 229,
+      tools: [
+        { name: "codegraph_search", description: "Search AST symbols across repo" },
+        { name: "codegraph_trace", description: "Trace call paths between functions" },
+      ],
+      toolsTruncated: true,
+      probedAt: "2026-12-19T09:10:00Z",
+    });
+    apiMocks.listMcpSecrets.mockReset().mockResolvedValue({
+      vaultPath: "/data/secrets/mcp_secrets.json",
+      permissionsOk: true,
+      secrets: [
+        {
+          name: "GITHUB_TOKEN",
+          description: "GitHub PAT",
+          referencedBy: ["codegraph"],
+          updatedAt: "2026-12-19T08:30:00Z",
+        },
+      ],
+    });
+    apiMocks.upsertMcpSecret.mockReset().mockResolvedValue({
+      name: "GITHUB_TOKEN",
+      referencedBy: ["codegraph"],
+      updatedAt: "2026-12-19T09:15:00Z",
+    });
+    apiMocks.deleteMcpSecret.mockReset().mockResolvedValue({ deleted: true, name: "GITHUB_TOKEN" });
   });
 
   it("renders loading state, 6 harnesses including Gemini CLI, filters by 5 states, and rescans", async () => {
@@ -541,8 +588,91 @@ describe("McpWorkspace", () => {
     renderWorkspace("en");
     await screen.findByText("codegraph");
     expect(screen.getByRole("heading", { name: "MCP Servers" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Secret Vault" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Rescan 6 harnesses" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "All (5)" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "External readonly (1)" })).toBeInTheDocument();
+  });
+
+  it("probes an MCP server, displays latency and searchable tool list, and shows alert on failure", async () => {
+    renderWorkspace("zh-CN");
+    const row = (await screen.findByText("codegraph")).closest("article")!;
+
+    await fireEvent.click(within(row).getByRole("button", { name: "测试连接" }));
+    await waitFor(() => {
+      expect(apiMocks.probeMcpServer).toHaveBeenCalledWith("codegraph", undefined);
+    });
+
+    expect(await within(row).findByText("连通正常")).toBeInTheDocument();
+    expect(within(row).getByText("120ms")).toBeInTheDocument();
+    expect(within(row).getByText("229 个工具")).toBeInTheDocument();
+    expect(within(row).getByText("协议版本 2025-03-26")).toBeInTheDocument();
+    expect(within(row).getByText("服务端: codegraph-mcp v1.4.0")).toBeInTheDocument();
+
+    // Expand and search tools
+    await fireEvent.click(within(row).getByRole("button", { name: "展开 229 个工具" }));
+    expect(within(row).getByText("codegraph_search")).toBeInTheDocument();
+    expect(within(row).getByText("codegraph_trace")).toBeInTheDocument();
+
+    const searchInput = within(row).getByPlaceholderText("搜索工具名称或描述…");
+    await fireEvent.update(searchInput, "trace");
+    expect(within(row).queryByText("codegraph_search")).not.toBeInTheDocument();
+    expect(within(row).getByText("codegraph_trace")).toBeInTheDocument();
+
+    // Probe failure shows alert with redacted error and stderr
+    apiMocks.probeMcpServer.mockResolvedValueOnce({
+      serverId: "rea",
+      ok: false,
+      reachable: false,
+      status: "auth_error",
+      latencyMs: 85,
+      toolCount: 0,
+      tools: [],
+      errorMessage: "HTTP 401 Unauthorized (token ••••••••)",
+      stderrSnippet: "auth failed with bearer ••••••••",
+      probedAt: "2026-12-19T09:12:00Z",
+    });
+
+    const reaRow = screen.getByText("rea").closest("article")!;
+    await fireEvent.click(within(reaRow).getByRole("button", { name: "测试连接" }));
+
+    const alert = await within(reaRow).findByRole("alert");
+    expect(alert).toHaveTextContent("认证异常");
+    expect(alert).toHaveTextContent("HTTP 401 Unauthorized (token ••••••••)");
+    expect(alert).toHaveTextContent("auth failed with bearer ••••••••");
+  });
+
+  it("opens Secret Vault from header and quick-inserts ${secret:KEY} in upsert dialog", async () => {
+    renderWorkspace("zh-CN");
+    await screen.findByText("codegraph");
+
+    // 1. Open Secret Vault from workspace header
+    await fireEvent.click(screen.getByRole("button", { name: "Secret 保险库" }));
+    const vaultDialog = await screen.findByRole("dialog", { name: "MCP Secret 保险库 (0600)" });
+    expect(await within(vaultDialog).findByText("GITHUB_TOKEN")).toBeInTheDocument();
+    await fireEvent.click(within(vaultDialog).getAllByRole("button", { name: "关闭" })[0]!);
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+
+    // 2. Open Add MCP dialog and quick-insert GITHUB_TOKEN placeholder into Env
+    await fireEvent.click(screen.getByRole("button", { name: "+ 新增 MCP" }));
+    const createDialog = await screen.findByRole("dialog", { name: "新增 MCP 服务器" });
+    const insertBtn = await within(createDialog).findByRole("button", { name: "+ ${secret:GITHUB_TOKEN}" });
+    await fireEvent.click(insertBtn);
+
+    const textboxes = within(createDialog).getAllByRole("textbox");
+    await fireEvent.update(textboxes[0]!, "github-mcp");
+    await fireEvent.update(textboxes[1]!, "npx");
+    await fireEvent.click(within(createDialog).getByRole("button", { name: "预览变更 Diff" }));
+
+    await waitFor(() => {
+      expect(apiMocks.createMCPUpsertPlan).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: "github-mcp",
+          env: { GITHUB_TOKEN: "${secret:GITHUB_TOKEN}" },
+        }),
+      );
+    });
   });
 });
