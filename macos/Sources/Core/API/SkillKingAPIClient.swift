@@ -1362,6 +1362,7 @@ public struct MCPServerItemDTO: Decodable, Identifiable, Sendable, Equatable {
     public let configPaths: [String: String]?
     public let maskedEnv: [String: String]?
     public let maskedHeaders: [String: String]?
+    public let secretRefs: [String]?
     public let redactionSummary: MCPRedactionSummaryDTO?
     public let bindings: [String: Bool]
     public let harnessStates: [String: String]?
@@ -1370,6 +1371,7 @@ public struct MCPServerItemDTO: Decodable, Identifiable, Sendable, Equatable {
     public let health: String
     public let healthNote: String
     public let issues: [MCPIssueDTO]
+    public let lastProbe: MCPProbeResultDTO?
 
     public var effectiveManagementState: String {
         managementState ?? "observed"
@@ -1482,6 +1484,7 @@ public struct MCPServerItemDTO: Decodable, Identifiable, Sendable, Equatable {
         configPaths: [String: String]? = nil,
         maskedEnv: [String: String]? = nil,
         maskedHeaders: [String: String]? = nil,
+        secretRefs: [String]? = nil,
         redactionSummary: MCPRedactionSummaryDTO? = nil,
         bindings: [String: Bool] = [:],
         harnessStates: [String: String]? = nil,
@@ -1489,7 +1492,8 @@ public struct MCPServerItemDTO: Decodable, Identifiable, Sendable, Equatable {
         variants: [String: MCPVariantSnapshotDTO]? = nil,
         health: String = "healthy",
         healthNote: String = "",
-        issues: [MCPIssueDTO] = []
+        issues: [MCPIssueDTO] = [],
+        lastProbe: MCPProbeResultDTO? = nil
     ) {
         self.id = id
         self.name = name
@@ -1513,6 +1517,7 @@ public struct MCPServerItemDTO: Decodable, Identifiable, Sendable, Equatable {
         self.configPaths = configPaths
         self.maskedEnv = maskedEnv
         self.maskedHeaders = maskedHeaders
+        self.secretRefs = secretRefs
         self.redactionSummary = redactionSummary
         self.bindings = bindings
         self.harnessStates = harnessStates
@@ -1521,13 +1526,14 @@ public struct MCPServerItemDTO: Decodable, Identifiable, Sendable, Equatable {
         self.health = health
         self.healthNote = healthNote
         self.issues = issues
+        self.lastProbe = lastProbe
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, name, transport, command, args, redactedCommand, redactedArgs, url, cwd, timeoutMs
         case sourceType, sourceLabel, sourceDetail, managementState, ownershipClass, readonlyReason
-        case originPluginId, originHarness, contentHash, configPaths, maskedEnv, maskedHeaders
-        case redactionSummary, bindings, harnessStates, driftedHarnesses, variants, health, healthNote, issues
+        case originPluginId, originHarness, contentHash, configPaths, maskedEnv, maskedHeaders, secretRefs
+        case redactionSummary, bindings, harnessStates, driftedHarnesses, variants, health, healthNote, issues, lastProbe
     }
 
     public init(from decoder: any Decoder) throws {
@@ -1554,6 +1560,7 @@ public struct MCPServerItemDTO: Decodable, Identifiable, Sendable, Equatable {
         self.configPaths = try c.decodeIfPresent([String: String].self, forKey: .configPaths)
         self.maskedEnv = try c.decodeIfPresent([String: String].self, forKey: .maskedEnv)
         self.maskedHeaders = try c.decodeIfPresent([String: String].self, forKey: .maskedHeaders)
+        self.secretRefs = try c.decodeIfPresent([String].self, forKey: .secretRefs)
         self.redactionSummary = try c.decodeIfPresent(MCPRedactionSummaryDTO.self, forKey: .redactionSummary)
         self.bindings = try c.decodeIfPresent([String: Bool].self, forKey: .bindings) ?? [:]
         self.harnessStates = try c.decodeIfPresent([String: String].self, forKey: .harnessStates)
@@ -1562,6 +1569,7 @@ public struct MCPServerItemDTO: Decodable, Identifiable, Sendable, Equatable {
         self.health = try c.decodeIfPresent(String.self, forKey: .health) ?? "healthy"
         self.healthNote = try c.decodeIfPresent(String.self, forKey: .healthNote) ?? ""
         self.issues = try c.decodeIfPresent([MCPIssueDTO].self, forKey: .issues) ?? []
+        self.lastProbe = try c.decodeIfPresent(MCPProbeResultDTO.self, forKey: .lastProbe)
     }
 }
 
@@ -1728,6 +1736,201 @@ public struct MCPDeletePlanRequestBody: Encodable, Sendable, Equatable {
     public init(scope: String? = "all", harnesses: [String]? = nil) {
         self.scope = scope
         self.harnesses = harnesses
+    }
+}
+
+// MARK: - MCP Phase 2: Protocol Probe & 0600 Secret Vault
+
+public struct MCPProbeRequestBody: Encodable, Sendable, Equatable {
+    public let harness: String?
+    public let timeoutMs: Int?
+
+    public init(harness: String? = nil, timeoutMs: Int? = nil) {
+        self.harness = harness
+        self.timeoutMs = timeoutMs
+    }
+}
+
+public struct MCPProbeToolSummaryDTO: Decodable, Identifiable, Sendable, Equatable {
+    public let name: String
+    public let description: String?
+
+    public var id: String { name }
+
+    public init(name: String, description: String? = nil) {
+        self.name = name
+        self.description = description
+    }
+}
+
+public typealias MCPProbeToolSummary = MCPProbeToolSummaryDTO
+
+public struct MCPProbeResultDTO: Decodable, Sendable, Equatable {
+    public let serverId: String
+    public let harness: String?
+    public let ok: Bool
+    public let reachable: Bool
+    public let status: String
+    public let latencyMs: Int
+    public let protocolVersion: String?
+    public let serverName: String?
+    public let serverVersion: String?
+    public let toolCount: Int
+    public let tools: [MCPProbeToolSummaryDTO]
+    public let toolsTruncated: Bool
+    public let errorMessage: String?
+    public let stderrSnippet: String?
+    public let probedAt: String
+
+    public var isHealthy: Bool { ok || reachable || status == "ok" }
+
+    private enum CodingKeys: String, CodingKey {
+        case serverId, harness, ok, reachable, status, latencyMs
+        case protocolVersion, serverName, serverVersion
+        case toolCount, tools, toolsTruncated
+        case errorMessage, stderrSnippet, probedAt
+    }
+
+    public init(
+        serverId: String,
+        harness: String? = nil,
+        ok: Bool,
+        reachable: Bool? = nil,
+        status: String,
+        latencyMs: Int,
+        protocolVersion: String? = nil,
+        serverName: String? = nil,
+        serverVersion: String? = nil,
+        toolCount: Int = 0,
+        tools: [MCPProbeToolSummaryDTO] = [],
+        toolsTruncated: Bool = false,
+        errorMessage: String? = nil,
+        stderrSnippet: String? = nil,
+        probedAt: String = ""
+    ) {
+        self.serverId = serverId
+        self.harness = harness
+        self.ok = ok
+        self.reachable = reachable ?? ok
+        self.status = status
+        self.latencyMs = latencyMs
+        self.protocolVersion = protocolVersion
+        self.serverName = serverName
+        self.serverVersion = serverVersion
+        self.toolCount = toolCount
+        self.tools = tools
+        self.toolsTruncated = toolsTruncated
+        self.errorMessage = errorMessage
+        self.stderrSnippet = stderrSnippet
+        self.probedAt = probedAt
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.serverId = try c.decode(String.self, forKey: .serverId)
+        self.harness = try c.decodeIfPresent(String.self, forKey: .harness)
+        let decodedOK = try c.decodeIfPresent(Bool.self, forKey: .ok)
+        let decodedReachable = try c.decodeIfPresent(Bool.self, forKey: .reachable)
+        self.ok = decodedOK ?? decodedReachable ?? false
+        self.reachable = decodedReachable ?? decodedOK ?? false
+        self.status = try c.decodeIfPresent(String.self, forKey: .status) ?? (self.ok ? "ok" : "protocol_error")
+        self.latencyMs = try c.decodeIfPresent(Int.self, forKey: .latencyMs) ?? 0
+        self.protocolVersion = try c.decodeIfPresent(String.self, forKey: .protocolVersion)
+        self.serverName = try c.decodeIfPresent(String.self, forKey: .serverName)
+        self.serverVersion = try c.decodeIfPresent(String.self, forKey: .serverVersion)
+        let decodedTools = try c.decodeIfPresent([MCPProbeToolSummaryDTO].self, forKey: .tools) ?? []
+        self.tools = decodedTools
+        self.toolCount = try c.decodeIfPresent(Int.self, forKey: .toolCount) ?? decodedTools.count
+        self.toolsTruncated = try c.decodeIfPresent(Bool.self, forKey: .toolsTruncated) ?? false
+        self.errorMessage = try c.decodeIfPresent(String.self, forKey: .errorMessage)
+        self.stderrSnippet = try c.decodeIfPresent(String.self, forKey: .stderrSnippet)
+        self.probedAt = try c.decodeIfPresent(String.self, forKey: .probedAt) ?? ""
+    }
+}
+
+public typealias MCPProbeResult = MCPProbeResultDTO
+
+public struct MCPSecretMetadataDTO: Decodable, Identifiable, Sendable, Equatable {
+    public let name: String
+    public let description: String?
+    public let referencedBy: [String]
+    public let updatedAt: String
+
+    public var id: String { name }
+
+    private enum CodingKeys: String, CodingKey {
+        case name, description, referencedBy, updatedAt
+    }
+
+    public init(
+        name: String,
+        description: String? = nil,
+        referencedBy: [String] = [],
+        updatedAt: String = ""
+    ) {
+        self.name = name
+        self.description = description
+        self.referencedBy = referencedBy
+        self.updatedAt = updatedAt
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.name = try c.decode(String.self, forKey: .name)
+        self.description = try c.decodeIfPresent(String.self, forKey: .description)
+        self.referencedBy = try c.decodeIfPresent([String].self, forKey: .referencedBy) ?? []
+        self.updatedAt = try c.decodeIfPresent(String.self, forKey: .updatedAt) ?? ""
+    }
+}
+
+public typealias MCPSecretMetadata = MCPSecretMetadataDTO
+
+public struct MCPSecretsResponseDTO: Decodable, Sendable, Equatable {
+    public let vaultPath: String
+    public let permissionsOk: Bool
+    public let secrets: [MCPSecretMetadataDTO]
+
+    private enum CodingKeys: String, CodingKey {
+        case vaultPath, permissionsOk, secrets
+    }
+
+    public init(
+        vaultPath: String = "",
+        permissionsOk: Bool = true,
+        secrets: [MCPSecretMetadataDTO] = []
+    ) {
+        self.vaultPath = vaultPath
+        self.permissionsOk = permissionsOk
+        self.secrets = secrets
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.vaultPath = try c.decodeIfPresent(String.self, forKey: .vaultPath) ?? ""
+        self.permissionsOk = try c.decodeIfPresent(Bool.self, forKey: .permissionsOk) ?? true
+        self.secrets = try c.decodeIfPresent([MCPSecretMetadataDTO].self, forKey: .secrets) ?? []
+    }
+}
+
+public typealias MCPSecretsResponse = MCPSecretsResponseDTO
+
+public struct PutMCPSecretRequestBody: Encodable, Sendable, Equatable {
+    public let value: String
+    public let description: String?
+
+    public init(value: String, description: String? = nil) {
+        self.value = value
+        self.description = description
+    }
+}
+
+public struct DeleteMCPSecretResponseDTO: Decodable, Sendable, Equatable {
+    public let deleted: Bool
+    public let name: String
+
+    public init(deleted: Bool, name: String) {
+        self.deleted = deleted
+        self.name = name
     }
 }
 
@@ -1927,6 +2130,10 @@ public protocol SkillKingAPIClientProtocol: Sendable {
     func createMCPSyncPlan(id: String, body: MCPSyncPlanRequestBody) async throws -> SkillPlanDTO
     func createMCPFixPlan(id: String, harness: String?) async throws -> SkillPlanDTO
     func createMCPDeletePlan(id: String, body: MCPDeletePlanRequestBody) async throws -> SkillPlanDTO
+    func probeMCPServer(id: String, harness: String?, timeoutMs: Int?) async throws -> MCPProbeResultDTO
+    func listMCPSecrets() async throws -> MCPSecretsResponseDTO
+    func upsertMCPSecret(name: String, value: String, description: String?) async throws -> MCPSecretMetadataDTO
+    func deleteMCPSecret(name: String) async throws -> DeleteMCPSecretResponseDTO
     func upsertMCPServer(_ body: UpsertMCPRequestBody) async throws -> MCPListResponseDTO
     func fixMCPServer(id: String, harness: String) async throws -> MCPListResponseDTO
     func deleteMCPServer(id: String) async throws -> MCPListResponseDTO
@@ -1983,6 +2190,14 @@ public extension SkillKingAPIClientProtocol {
 
     func createMCPDeletePlan(id: String, body: MCPDeletePlanRequestBody = MCPDeletePlanRequestBody()) async throws -> SkillPlanDTO {
         try await createMCPDeletePlan(id: id, body: body)
+    }
+
+    func probeMCPServer(id: String, harness: String? = nil, timeoutMs: Int? = nil) async throws -> MCPProbeResultDTO {
+        try await probeMCPServer(id: id, harness: harness, timeoutMs: timeoutMs)
+    }
+
+    func upsertMCPSecret(name: String, value: String, description: String? = nil) async throws -> MCPSecretMetadataDTO {
+        try await upsertMCPSecret(name: name, value: value, description: description)
     }
 
     func cleanHooks(ids: [String], backup: Bool = false) async throws -> CleanHooksResponseDTO {
@@ -2261,6 +2476,26 @@ public struct SkillKingAPIClient: SkillKingAPIClientProtocol, Sendable {
     }
     public func createMCPDeletePlan(id: String, body: MCPDeletePlanRequestBody = MCPDeletePlanRequestBody()) async throws -> SkillPlanDTO {
         try await request("POST", "/api/mcp/servers/\(encode(id))/plans/delete", body: body)
+    }
+    public func probeMCPServer(id: String, harness: String? = nil, timeoutMs: Int? = nil) async throws -> MCPProbeResultDTO {
+        try await request(
+            "POST",
+            "/api/mcp/servers/\(encode(id))/probe",
+            body: MCPProbeRequestBody(harness: harness, timeoutMs: timeoutMs)
+        )
+    }
+    public func listMCPSecrets() async throws -> MCPSecretsResponseDTO {
+        try await request("GET", "/api/mcp/secrets")
+    }
+    public func upsertMCPSecret(name: String, value: String, description: String? = nil) async throws -> MCPSecretMetadataDTO {
+        try await request(
+            "PUT",
+            "/api/mcp/secrets/\(encode(name))",
+            body: PutMCPSecretRequestBody(value: value, description: description)
+        )
+    }
+    public func deleteMCPSecret(name: String) async throws -> DeleteMCPSecretResponseDTO {
+        try await request("DELETE", "/api/mcp/secrets/\(encode(name))")
     }
     public func upsertMCPServer(_ body: UpsertMCPRequestBody) async throws -> MCPListResponseDTO {
         try await request("POST", "/api/mcp/servers", body: body)

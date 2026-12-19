@@ -97,4 +97,17 @@ public enum L10n {
         default: return raw
         }
     }
+
+    public static func mcpProbeStatus(_ raw: String, locale: AppLocale) -> String {
+        switch raw {
+        case "ok": return t("连通正常", "Reachable", locale: locale)
+        case "timeout": return t("连接超时", "Timeout", locale: locale)
+        case "auth_error": return t("认证失败", "Auth Error", locale: locale)
+        case "spawn_error": return t("启动失败", "Spawn Error", locale: locale)
+        case "protocol_error": return t("协议错误", "Protocol Error", locale: locale)
+        case "config_error": return t("配置缺失", "Config Error", locale: locale)
+        case "unsupported": return t("不支持探测", "Unsupported", locale: locale)
+        default: return raw
+        }
+    }
 }

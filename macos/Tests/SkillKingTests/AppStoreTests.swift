@@ -98,6 +98,12 @@ private final class MockAPIClient: SkillKingAPIClientProtocol, @unchecked Sendab
     var mcpFixPlanHandler: ((String, String?) throws -> SkillPlanDTO)?
     var mcpDeletePlanHandler: ((String, MCPDeletePlanRequestBody) throws -> SkillPlanDTO)?
     var mcpUpsertPlanHandler: ((UpsertMCPRequestBody) throws -> SkillPlanDTO)?
+    var mcpProbeHandler: ((String, String?, Int?) throws -> MCPProbeResultDTO)?
+    var mcpSecretsResult: Result<MCPSecretsResponseDTO, Error> = .success(
+        MCPSecretsResponseDTO(vaultPath: "/sandbox/sk/secrets/mcp_secrets.json", permissionsOk: true, secrets: [])
+    )
+    var mcpUpsertSecretHandler: ((String, String, String?) throws -> MCPSecretMetadataDTO)?
+    var mcpDeleteSecretHandler: ((String) throws -> DeleteMCPSecretResponseDTO)?
     var hooksResult: Result<HooksListResponseDTO, Error> = .success(
         HooksListResponseDTO(items: [], summary: HooksSummaryDTO(total: 0, healthy: 0, zombie: 0, disabled: 0))
     )
@@ -569,6 +575,50 @@ private final class MockAPIClient: SkillKingAPIClientProtocol, @unchecked Sendab
             mcp: MCPPlanContextDTO(serverId: id, scope: body.scope, affectedHarnesses: body.harnesses ?? [], fileDiffs: []),
             canApply: true
         )
+    }
+
+    func probeMCPServer(id: String, harness: String?, timeoutMs: Int?) async throws -> MCPProbeResultDTO {
+        record("probeMCPServer:\(id)")
+        if let handler = mcpProbeHandler {
+            return try handler(id, harness, timeoutMs)
+        }
+        return MCPProbeResultDTO(
+            serverId: id,
+            ok: true,
+            reachable: true,
+            status: "ok",
+            latencyMs: 95,
+            protocolVersion: "2025-03-26",
+            toolCount: 1,
+            tools: [MCPProbeToolSummaryDTO(name: "ping", description: "Ping tool")],
+            probedAt: "2026-12-19T12:00:00Z"
+        )
+    }
+
+    func listMCPSecrets() async throws -> MCPSecretsResponseDTO {
+        record("listMCPSecrets")
+        return try mcpSecretsResult.get()
+    }
+
+    func upsertMCPSecret(name: String, value: String, description: String?) async throws -> MCPSecretMetadataDTO {
+        record("upsertMCPSecret:\(name)")
+        if let handler = mcpUpsertSecretHandler {
+            return try handler(name, value, description)
+        }
+        return MCPSecretMetadataDTO(
+            name: name,
+            description: description,
+            referencedBy: [],
+            updatedAt: "2026-12-19T12:00:00Z"
+        )
+    }
+
+    func deleteMCPSecret(name: String) async throws -> DeleteMCPSecretResponseDTO {
+        record("deleteMCPSecret:\(name)")
+        if let handler = mcpDeleteSecretHandler {
+            return try handler(name)
+        }
+        return DeleteMCPSecretResponseDTO(deleted: true, name: name)
     }
 
     func upsertMCPServer(_ body: UpsertMCPRequestBody) async throws -> MCPListResponseDTO {
@@ -1658,5 +1708,147 @@ final class AppStoreTests: XCTestCase {
         XCTAssertFalse(applied)
         XCTAssertEqual(store.mcpError, "Target config changed externally")
         XCTAssertNotNil(store.pendingMCPPlan)
+    }
+
+    // MARK: - Stage 3-B Phase 2 MCP Protocol Probe & 0600 Secret Vault Flows
+
+    func testMCPProbeSuccessFailureAndLastProbeSync() async {
+        let mockClient = MockAPIClient()
+        let initialProbe = MCPProbeResultDTO(
+            serverId: "codegraph",
+            ok: true,
+            reachable: true,
+            status: "ok",
+            latencyMs: 88,
+            protocolVersion: "2025-03-26",
+            toolCount: 12,
+            tools: [MCPProbeToolSummaryDTO(name: "codegraph_search", description: "Search symbols")],
+            probedAt: "2026-12-19T11:30:00Z"
+        )
+        let serverWithCachedProbe = MCPServerItemDTO(
+            id: "codegraph",
+            name: "codegraph",
+            transport: "stdio",
+            command: "codegraph",
+            args: ["serve"],
+            managementState: "managed",
+            ownershipClass: "portable",
+            bindings: ["codex": true],
+            health: "healthy",
+            healthNote: "ok",
+            issues: [],
+            lastProbe: initialProbe
+        )
+        mockClient.mcpResult = .success(
+            MCPListResponseDTO(servers: [serverWithCachedProbe], summary: MCPSummaryDTO(total: 1, healthy: 1, managed: 1))
+        )
+
+        mockClient.mcpProbeHandler = { id, _, _ in
+            if id == "codegraph" {
+                return MCPProbeResultDTO(
+                    serverId: id,
+                    ok: true,
+                    reachable: true,
+                    status: "ok",
+                    latencyMs: 120,
+                    protocolVersion: "2025-03-26",
+                    toolCount: 229,
+                    tools: [
+                        MCPProbeToolSummaryDTO(name: "search_nodes", description: "AST search"),
+                        MCPProbeToolSummaryDTO(name: "trace_callers", description: "Call graph trace"),
+                    ],
+                    toolsTruncated: true,
+                    probedAt: "2026-12-19T11:45:00Z"
+                )
+            }
+            return MCPProbeResultDTO(
+                serverId: id,
+                ok: false,
+                reachable: false,
+                status: "auth_error",
+                latencyMs: 42,
+                toolCount: 0,
+                tools: [],
+                errorMessage: "HTTP 401 unauthorized",
+                probedAt: "2026-12-19T11:46:00Z"
+            )
+        }
+
+        let store = AppStore(apiClient: mockClient, userDefaults: defaults)
+        await store.loadMCPServers()
+        XCTAssertEqual(store.probeResult(for: serverWithCachedProbe)?.latencyMs, 88)
+
+        let fresh = await store.probeMCPServer(id: "codegraph")
+        XCTAssertFalse(store.probingMCPServerIDs.contains("codegraph"))
+        XCTAssertEqual(fresh?.toolCount, 229)
+        XCTAssertEqual(store.mcpProbeResults["codegraph"]?.tools.count, 2)
+        XCTAssertTrue(store.toastMessage?.contains("229") == true)
+
+        let failed = await store.probeMCPServer(id: "remote-auth")
+        XCTAssertEqual(failed?.status, "auth_error")
+        XCTAssertFalse(failed?.isHealthy ?? true)
+        XCTAssertEqual(store.mcpProbeResults["remote-auth"]?.errorMessage, "HTTP 401 unauthorized")
+    }
+
+    func testMCPSecretVaultCRUDAnd409SecretInUseHandling() async {
+        let mockClient = MockAPIClient()
+        let githubSecret = MCPSecretMetadataDTO(
+            name: "GITHUB_TOKEN",
+            description: "GitHub MCP token",
+            referencedBy: ["github"],
+            updatedAt: "2026-12-19T12:00:00Z"
+        )
+        let tempSecret = MCPSecretMetadataDTO(
+            name: "TEMP_KEY",
+            description: nil,
+            referencedBy: [],
+            updatedAt: "2026-12-19T12:01:00Z"
+        )
+        mockClient.mcpSecretsResult = .success(
+            MCPSecretsResponseDTO(
+                vaultPath: "/sandbox/sk/secrets/mcp_secrets.json",
+                permissionsOk: true,
+                secrets: [githubSecret, tempSecret]
+            )
+        )
+        mockClient.mcpDeleteSecretHandler = { name in
+            if name == "GITHUB_TOKEN" {
+                throw APIError.httpStatus(
+                    409,
+                    #"{"error":{"code":"secret_in_use","message":"Secret is still referenced by managed MCP servers and cannot be deleted","detail":"github"}}"#
+                )
+            }
+            return DeleteMCPSecretResponseDTO(deleted: true, name: name)
+        }
+
+        let store = AppStore(apiClient: mockClient, userDefaults: defaults)
+        await store.loadMCPSecrets()
+        XCTAssertTrue(store.mcpSecretsPermissionsOK)
+        XCTAssertEqual(store.mcpSecrets.count, 2)
+
+        // Empty validation fails locally without calling API
+        let invalidSave = await store.saveMCPSecret(name: " ", value: "")
+        XCTAssertFalse(invalidSave)
+        XCTAssertNotNil(store.mcpSecretsError)
+        XCTAssertFalse(mockClient.recordedCalls.contains(where: { $0.hasPrefix("upsertMCPSecret:") }))
+
+        // Valid save calls PUT and refreshes vault
+        let saved = await store.saveMCPSecret(name: "LINEAR_KEY", value: "lin_api_123", description: "Linear")
+        XCTAssertTrue(saved)
+        XCTAssertNil(store.mcpSecretsError)
+        XCTAssertTrue(mockClient.recordedCalls.contains("upsertMCPSecret:LINEAR_KEY"))
+
+        // Deleting referenced secret surfaces 409 secret_in_use clearly
+        let blockedDelete = await store.deleteMCPSecret(name: "GITHUB_TOKEN")
+        XCTAssertFalse(blockedDelete)
+        XCTAssertFalse(store.deletingMCPSecretNames.contains("GITHUB_TOKEN"))
+        XCTAssertTrue(store.mcpSecretsError?.contains("GITHUB_TOKEN") == true)
+        XCTAssertTrue(store.mcpSecretsError?.contains("github") == true)
+
+        // Deleting unreferenced secret succeeds
+        let deleted = await store.deleteMCPSecret(name: "TEMP_KEY")
+        XCTAssertTrue(deleted)
+        XCTAssertNil(store.mcpSecretsError)
+        XCTAssertTrue(mockClient.recordedCalls.contains("deleteMCPSecret:TEMP_KEY"))
     }
 }

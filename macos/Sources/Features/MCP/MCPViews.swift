@@ -9,6 +9,8 @@ struct MCPWorkspaceView: View {
 
     @State private var activeDetailServer: MCPServerItemDTO?
     @State private var upsertSheetServer: MCPUpsertSheetTarget?
+    @State private var probeSheetServer: MCPServerItemDTO?
+    @State private var secretsSheetPresented = false
 
     private var locale: AppLocale { store.locale }
     private var filtered: [MCPServerItemDTO] { store.filteredMCPServers }
@@ -53,8 +55,16 @@ struct MCPWorkspaceView: View {
                                 server: srv,
                                 locale: locale,
                                 isBusy: store.isApplyingMCPPlan,
+                                isProbing: store.probingMCPServerIDs.contains(srv.id),
+                                probeResult: store.probeResult(for: srv),
                                 onToggleHarness: { harness in
                                     Task { await store.handleMCPHarnessCapsuleTap(server: srv, harness: harness) }
+                                },
+                                onProbe: {
+                                    Task { _ = await store.probeMCPServer(id: srv.id) }
+                                },
+                                onOpenProbeTools: {
+                                    probeSheetServer = srv
                                 },
                                 onAdopt: {
                                     if srv.hasMultiVariantConflict {
@@ -138,6 +148,19 @@ struct MCPWorkspaceView: View {
         .sheet(item: $store.pendingMCPPlan) { plan in
             MCPPlanPreviewSheet(store: store, plan: plan)
         }
+        .sheet(item: $probeSheetServer) { srv in
+            MCPProbeToolsSheet(store: store, server: srv) {
+                probeSheetServer = nil
+            }
+        }
+        .sheet(isPresented: $secretsSheetPresented) {
+            MCPSecretsVaultSheet(store: store) {
+                secretsSheetPresented = false
+            }
+        }
+        .task {
+            await store.loadMCPSecrets()
+        }
     }
 
     private var topActionBar: some View {
@@ -200,6 +223,26 @@ struct MCPWorkspaceView: View {
             .frame(height: 28)
             .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 7))
             .overlay(RoundedRectangle(cornerRadius: 7).stroke(Color.primary.opacity(0.14), lineWidth: 1))
+
+            Button {
+                secretsSheetPresented = true
+                Task { await store.loadMCPSecrets() }
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: store.mcpSecretsPermissionsOK ? "key.fill" : "exclamationmark.shield.fill")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(store.mcpSecretsPermissionsOK ? Color.primary : Color.red)
+                    Text(
+                        store.mcpSecrets.isEmpty
+                            ? L10n.t("Secret 保险库", "Secret Vault", locale: locale)
+                            : L10n.t("Secret 保险库 (\(store.mcpSecrets.count))", "Secret Vault (\(store.mcpSecrets.count))", locale: locale)
+                    )
+                }
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.regular)
+            .pointingHand()
+            .help(L10n.t("管理本机 0600 独立 Secret 保险库（${secret:KEY_NAME}）", "Manage local 0600 Secret Vault (${secret:KEY_NAME})", locale: locale))
 
             Button {
                 Task { await store.scanMCPServers() }
@@ -267,7 +310,11 @@ private struct MCPRowCard: View {
     let server: MCPServerItemDTO
     let locale: AppLocale
     let isBusy: Bool
+    let isProbing: Bool
+    let probeResult: MCPProbeResultDTO?
     let onToggleHarness: (String) -> Void
+    let onProbe: () -> Void
+    let onOpenProbeTools: () -> Void
     let onAdopt: () -> Void
     let onResolveDrift: () -> Void
     let onFix: () -> Void
@@ -350,6 +397,19 @@ private struct MCPRowCard: View {
                             text: L10n.t("⚠ 路径失效", "⚠ Broken Path", locale: locale),
                             color: .red
                         )
+                    } else if server.health == "probe_failed" {
+                        StatusTag(
+                            text: L10n.t("⚠ 探测失败", "⚠ Probe Failed", locale: locale),
+                            color: .red
+                        )
+                    }
+
+                    if let secretRefs = server.secretRefs, !secretRefs.isEmpty {
+                        MCPHoverTooltipTag(
+                            text: L10n.t("🔑 \(secretRefs.count) Secret", "🔑 \(secretRefs.count) Secret", locale: locale),
+                            color: .purple,
+                            tooltip: secretRefs.map { "${secret:\($0)}" }.joined(separator: ", ")
+                        )
                     }
 
                     if let src = server.sourceLabel, !src.isEmpty {
@@ -378,6 +438,54 @@ private struct MCPRowCard: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .textSelection(.enabled)
+
+                if let probe = probeResult {
+                    Button(action: onOpenProbeTools) {
+                        HStack(spacing: 6) {
+                            Image(systemName: probe.isHealthy ? "checkmark.circle.fill" : "xmark.circle.fill")
+                                .font(.system(size: 11, weight: .semibold))
+                            if probe.isHealthy {
+                                Text(L10n.t(
+                                    "\(probe.latencyMs)ms · \(probe.toolCount) 工具",
+                                    "\(probe.latencyMs)ms · \(probe.toolCount) tools",
+                                    locale: locale
+                                ))
+                                .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
+                                if let ver = probe.protocolVersion, !ver.isEmpty {
+                                    Text("· MCP \(ver)")
+                                        .font(.system(size: 11, design: .monospaced))
+                                        .foregroundStyle(.secondary)
+                                }
+                                Text(L10n.t("查看工具清单 ›", "Inspect Tools ›", locale: locale))
+                                    .font(.system(size: 11, weight: .medium))
+                            } else {
+                                Text(L10n.mcpProbeStatus(probe.status, locale: locale))
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                if let msg = probe.errorMessage, !msg.isEmpty {
+                                    Text("· \(msg)")
+                                        .font(.system(size: 11))
+                                        .lineLimit(1)
+                                        .truncationMode(.tail)
+                                }
+                                Text(L10n.t("诊断详情 ›", "Details ›", locale: locale))
+                                    .font(.system(size: 11, weight: .medium))
+                            }
+                        }
+                        .foregroundStyle(probe.isHealthy ? Color.green : Color.red)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 3.5)
+                        .background(
+                            (probe.isHealthy ? Color.green : Color.red).opacity(0.10),
+                            in: Capsule()
+                        )
+                        .overlay(
+                            Capsule().stroke((probe.isHealthy ? Color.green : Color.red).opacity(0.32), lineWidth: 1)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .pointingHand()
+                    .help(L10n.t("点击查看协议探测详情与工具清单", "Click to inspect protocol probe details and tool list", locale: locale))
+                }
 
                 if isReadonly, let reason = server.readonlyReason, !reason.isEmpty {
                     HStack(spacing: 5) {
@@ -502,6 +610,27 @@ private struct MCPRowCard: View {
                         .pointingHand()
                 }
             }
+
+            Button(action: onProbe) {
+                HStack(spacing: 5) {
+                    if isProbing {
+                        ProgressView().controlSize(.mini)
+                    } else {
+                        Image(systemName: "waveform.path.ecg")
+                            .font(.system(size: 11.5, weight: .semibold))
+                    }
+                    Text(isProbing
+                         ? L10n.t("探测中…", "Probing…", locale: locale)
+                         : L10n.t("测试连接", "Probe", locale: locale))
+                }
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.regular)
+            .disabled(isProbing)
+            .pointingHand(!isProbing)
+            .help(server.ownershipClass == "external_ephemeral"
+                  ? L10n.t("外部动态宿主进程绑定原应用会话，独立探测可能返回不支持", "External ephemeral host binds parent session; standalone probe may return unsupported", locale: locale)
+                  : L10n.t("执行真实 MCP JSON-RPC initialize + tools/list 协议探测", "Run live MCP JSON-RPC initialize + tools/list protocol probe", locale: locale))
 
             Button(L10n.t("查看配置", "Inspect", locale: locale), action: onInspect)
                 .buttonStyle(.bordered)
@@ -1412,7 +1541,12 @@ private struct MCPDetailSheet: View {
     let onDelete: (MCPServerItemDTO) -> Void
     let onClose: () -> Void
 
+    @State private var toolSearch = ""
+    @State private var toolsExpanded = true
+
     private var locale: AppLocale { store.locale }
+    private var isProbing: Bool { store.probingMCPServerIDs.contains(server.id) }
+    private var activeProbe: MCPProbeResultDTO? { store.probeResult(for: server) }
     private var server: MCPServerItemDTO {
         if let loaded = store.selectedMCPDetail, loaded.id == initialServer.id {
             return loaded
@@ -1446,6 +1580,25 @@ private struct MCPDetailSheet: View {
                 if store.isLoadingMCPDetail {
                     ProgressView().controlSize(.small)
                 }
+                Button {
+                    Task { _ = await store.probeMCPServer(id: server.id) }
+                } label: {
+                    HStack(spacing: 5) {
+                        if isProbing {
+                            ProgressView().controlSize(.mini)
+                        } else {
+                            Image(systemName: "waveform.path.ecg")
+                                .font(.system(size: 11.5, weight: .semibold))
+                        }
+                        Text(isProbing
+                             ? L10n.t("探测中…", "Probing…", locale: locale)
+                             : L10n.t("协议探测", "Protocol Probe", locale: locale))
+                    }
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.regular)
+                .disabled(isProbing)
+                .pointingHand(!isProbing)
             }
             .padding(16)
 
@@ -1533,6 +1686,29 @@ private struct MCPDetailSheet: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 9))
                         .overlay(RoundedRectangle(cornerRadius: 9).stroke(Color.primary.opacity(0.12), lineWidth: 1))
+                    }
+
+                    if let secretRefs = server.secretRefs, !secretRefs.isEmpty {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(L10n.t("引用的保险库 Secret", "Referenced Vault Secrets", locale: locale))
+                                .font(SKFont.secondary.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                            HStack(spacing: 6) {
+                                ForEach(secretRefs, id: \.self) { ref in
+                                    StatusTag(text: "${secret:\(ref)}", color: .purple)
+                                }
+                            }
+                        }
+                    }
+
+                    // Phase 2 Protocol Probe Summary & Searchable Tool List
+                    if let probe = activeProbe {
+                        MCPProbeResultDetailCard(
+                            probe: probe,
+                            locale: locale,
+                            toolSearch: $toolSearch,
+                            toolsExpanded: $toolsExpanded
+                        )
                     }
 
                     // Issues
@@ -1791,13 +1967,72 @@ private struct MCPUpsertSheet: View {
                     }
 
                     VStack(alignment: .leading, spacing: 5) {
-                        Text(L10n.t("环境变量（每行 KEY=VALUE，可选）", "Environment Variables (KEY=VALUE per line, optional)", locale: locale))
-                            .font(SKFont.secondary.weight(.semibold))
-                            .foregroundStyle(.secondary)
+                        HStack {
+                            Text(L10n.t("环境变量（每行 KEY=VALUE，可选）", "Environment Variables (KEY=VALUE per line, optional)", locale: locale))
+                                .font(SKFont.secondary.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            if !store.mcpSecrets.isEmpty {
+                                Menu {
+                                    ForEach(store.mcpSecrets) { secret in
+                                        Button("${secret:\(secret.name)}") {
+                                            insertSecretIntoEnv(secret.name)
+                                        }
+                                    }
+                                } label: {
+                                    Label(
+                                        L10n.t("插入 Secret 占位符", "Insert Secret Placeholder", locale: locale),
+                                        systemImage: "key.fill"
+                                    )
+                                    .font(.system(size: 11.5, weight: .medium))
+                                }
+                                .menuStyle(.borderlessButton)
+                                .fixedSize()
+                                .pointingHand()
+                            }
+                        }
                         TextEditor(text: $envText)
                             .font(.system(size: 12, design: .monospaced))
                             .frame(height: 68)
                             .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.primary.opacity(0.16), lineWidth: 1))
+                        HStack(spacing: 6) {
+                            Image(systemName: "key.fill")
+                                .font(.system(size: 10.5))
+                                .foregroundStyle(.purple)
+                            Text(L10n.t(
+                                "支持使用 ${secret:KEY_NAME} 引用 0600 保险库密钥（适用于 Env、Headers、Args、URL，主库存不落明文）。",
+                                "Use ${secret:KEY_NAME} to reference 0600 Vault secrets in Env, Headers, Args, or URL (no plaintext in registry).",
+                                locale: locale
+                            ))
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        }
+                        if !store.mcpSecrets.isEmpty {
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 6) {
+                                    ForEach(store.mcpSecrets) { secret in
+                                        Button {
+                                            if transport == "http" {
+                                                insertSecretIntoHeaders(secret.name)
+                                            } else {
+                                                insertSecretIntoEnv(secret.name)
+                                            }
+                                        } label: {
+                                            Text("+ ${secret:\(secret.name)}")
+                                                .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                                                .padding(.horizontal, 8)
+                                                .padding(.vertical, 3)
+                                                .background(Color.purple.opacity(0.12), in: Capsule())
+                                                .foregroundStyle(.purple)
+                                        }
+                                        .buttonStyle(.plain)
+                                        .pointingHand()
+                                        .help(L10n.t("点击插入到下方配置", "Click to insert placeholder", locale: locale))
+                                    }
+                                }
+                            }
+                        }
                     }
 
                     VStack(alignment: .leading, spacing: 8) {
@@ -1851,6 +2086,9 @@ private struct MCPUpsertSheet: View {
         }
         .frame(width: 580, height: 540)
         .onAppear {
+            if store.mcpSecrets.isEmpty {
+                Task { await store.loadMCPSecrets() }
+            }
             guard let editingServer else { return }
             name = editingServer.name
             transport = editingServer.transport == "http" ? "http" : "stdio"
@@ -1894,6 +2132,18 @@ private struct MCPUpsertSheet: View {
         }
     }
 
+    private func insertSecretIntoEnv(_ key: String) {
+        let line = "\(key)=${secret:\(key)}"
+        let trimmed = envText.trimmingCharacters(in: .whitespacesAndNewlines)
+        envText = trimmed.isEmpty ? line : "\(trimmed)\n\(line)"
+    }
+
+    private func insertSecretIntoHeaders(_ key: String) {
+        let line = "Authorization=Bearer ${secret:\(key)}"
+        let trimmed = headersText.trimmingCharacters(in: .whitespacesAndNewlines)
+        headersText = trimmed.isEmpty ? line : "\(trimmed)\n\(line)"
+    }
+
     private func parseKeyValueLines(_ text: String) -> [String: String] {
         var result: [String: String] = [:]
         for line in text.split(separator: "\n") {
@@ -1906,5 +2156,591 @@ private struct MCPUpsertSheet: View {
             }
         }
         return result
+    }
+}
+
+// MARK: - Phase 2: Protocol Probe Result Card & Tools Sheet
+
+private struct MCPProbeResultDetailCard: View {
+    let probe: MCPProbeResultDTO
+    let locale: AppLocale
+    @Binding var toolSearch: String
+    @Binding var toolsExpanded: Bool
+
+    private var filteredTools: [MCPProbeToolSummaryDTO] {
+        let q = toolSearch.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !q.isEmpty else { return probe.tools }
+        return probe.tools.filter { tool in
+            tool.name.lowercased().contains(q)
+                || (tool.description?.lowercased().contains(q) ?? false)
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: probe.isHealthy ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
+                    .foregroundStyle(probe.isHealthy ? .green : .red)
+                Text(L10n.t("协议级探测结果", "Protocol Probe Result", locale: locale))
+                    .font(SKFont.secondary.weight(.semibold))
+                StatusTag(
+                    text: L10n.mcpProbeStatus(probe.status, locale: locale),
+                    color: probe.isHealthy ? .green : .red
+                )
+                StatusTag(text: "\(probe.latencyMs)ms", color: .secondary)
+                if let proto = probe.protocolVersion, !proto.isEmpty {
+                    StatusTag(text: "MCP \(proto)", color: .blue)
+                }
+                if let srvName = probe.serverName, !srvName.isEmpty {
+                    let versionSuffix = probe.serverVersion.map { $0.isEmpty ? "" : " v\($0)" } ?? ""
+                    StatusTag(text: "\(srvName)\(versionSuffix)", color: .secondary)
+                }
+                Spacer()
+                if probe.isHealthy {
+                    StatusTag(
+                        text: L10n.t("\(probe.toolCount) 工具", "\(probe.toolCount) tools", locale: locale),
+                        color: .accentColor
+                    )
+                }
+            }
+
+            if let errMsg = probe.errorMessage, !errMsg.isEmpty {
+                Text(errMsg)
+                    .font(SKFont.secondary)
+                    .foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+            }
+
+            if let stderr = probe.stderrSnippet, !stderr.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(L10n.t("脱敏诊断输出 (stderr)", "Redacted Diagnostics (stderr)", locale: locale))
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                    ScrollView {
+                        Text(stderr)
+                            .font(.system(size: 11.5, design: .monospaced))
+                            .foregroundStyle(.primary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .textSelection(.enabled)
+                    }
+                    .frame(maxHeight: 110)
+                    .padding(10)
+                    .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.primary.opacity(0.12), lineWidth: 1))
+                }
+            }
+
+            if probe.isHealthy {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 8) {
+                        Button {
+                            toolsExpanded.toggle()
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: toolsExpanded ? "chevron.down" : "chevron.right")
+                                    .font(.system(size: 10.5, weight: .bold))
+                                Text(L10n.t(
+                                    "工具清单（共 \(probe.toolCount) 项\(probe.toolsTruncated ? "，已展示前 \(probe.tools.count) 项" : "")）",
+                                    "Tools (\(probe.toolCount) total\(probe.toolsTruncated ? ", showing first \(probe.tools.count)" : ""))",
+                                    locale: locale
+                                ))
+                                .font(SKFont.secondary.weight(.semibold))
+                            }
+                            .foregroundStyle(.primary)
+                        }
+                        .buttonStyle(.plain)
+                        .pointingHand()
+
+                        Spacer()
+
+                        if toolsExpanded && !probe.tools.isEmpty {
+                            HStack(spacing: 5) {
+                                Image(systemName: "magnifyingglass")
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(.secondary)
+                                TextField(L10n.t("筛选工具…", "Filter tools…", locale: locale), text: $toolSearch)
+                                    .textFieldStyle(.plain)
+                                    .font(.system(size: 11.5))
+                                    .frame(width: 150)
+                                if !toolSearch.isEmpty {
+                                    Button {
+                                        toolSearch = ""
+                                    } label: {
+                                        Image(systemName: "xmark.circle.fill")
+                                            .font(.system(size: 11))
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .pointingHand()
+                                }
+                            }
+                            .padding(.horizontal, 8)
+                            .frame(height: 24)
+                            .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
+                            .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.primary.opacity(0.14), lineWidth: 1))
+                        }
+                    }
+
+                    if toolsExpanded {
+                        if filteredTools.isEmpty {
+                            Text(probe.tools.isEmpty
+                                 ? L10n.t("该服务未暴露任何 MCP 工具。", "This server did not expose any tools.", locale: locale)
+                                 : L10n.t("没有匹配筛选条件的工具。", "No tools match your search query.", locale: locale))
+                                .font(SKFont.secondary)
+                                .foregroundStyle(.secondary)
+                                .padding(.vertical, 6)
+                        } else {
+                            VStack(spacing: 0) {
+                                ForEach(Array(filteredTools.enumerated()), id: \.offset) { idx, tool in
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(tool.name)
+                                            .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                                            .foregroundStyle(.primary)
+                                            .textSelection(.enabled)
+                                        if let desc = tool.description, !desc.isEmpty {
+                                            Text(desc)
+                                                .font(SKFont.secondary)
+                                                .foregroundStyle(.secondary)
+                                                .fixedSize(horizontal: false, vertical: true)
+                                        }
+                                    }
+                                    .padding(.horizontal, 11)
+                                    .padding(.vertical, 7)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    if idx < filteredTools.count - 1 {
+                                        Divider().opacity(0.45)
+                                    }
+                                }
+                            }
+                            .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+                            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.primary.opacity(0.12), lineWidth: 1))
+                        }
+                    }
+                }
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10)
+                .stroke((probe.isHealthy ? Color.green : Color.red).opacity(0.28), lineWidth: 1)
+        )
+    }
+}
+
+private struct MCPProbeToolsSheet: View {
+    @Bindable var store: AppStore
+    let server: MCPServerItemDTO
+    let onClose: () -> Void
+
+    @State private var toolSearch = ""
+    @State private var toolsExpanded = true
+
+    private var locale: AppLocale { store.locale }
+    private var isProbing: Bool { store.probingMCPServerIDs.contains(server.id) }
+    private var probe: MCPProbeResultDTO? { store.probeResult(for: server) }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(L10n.t("MCP 协议探测 · \(server.name)", "MCP Protocol Probe · \(server.name)", locale: locale))
+                        .font(.title3.bold())
+                    Text(server.displayCommandLine)
+                        .font(SKFont.mono)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                Spacer()
+                Button {
+                    Task { _ = await store.probeMCPServer(id: server.id) }
+                } label: {
+                    HStack(spacing: 5) {
+                        if isProbing {
+                            ProgressView().controlSize(.mini)
+                        } else {
+                            Image(systemName: "arrow.clockwise")
+                                .font(.system(size: 11.5, weight: .semibold))
+                        }
+                        Text(L10n.t("重新探测", "Re-probe", locale: locale))
+                    }
+                }
+                .buttonStyle(.bordered)
+                .disabled(isProbing)
+                .pointingHand(!isProbing)
+            }
+            .padding(16)
+
+            Divider()
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    if let probe {
+                        MCPProbeResultDetailCard(
+                            probe: probe,
+                            locale: locale,
+                            toolSearch: $toolSearch,
+                            toolsExpanded: $toolsExpanded
+                        )
+                    } else if isProbing {
+                        HStack(spacing: 8) {
+                            ProgressView().controlSize(.small)
+                            Text(L10n.t("正在执行 JSON-RPC initialize 与 tools/list 握手…", "Running JSON-RPC initialize & tools/list handshake…", locale: locale))
+                                .font(SKFont.body)
+                                .foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 160)
+                    } else {
+                        ContentUnavailableView(
+                            L10n.t("尚未执行探测", "No Probe Result Yet", locale: locale),
+                            systemImage: "waveform.path.ecg",
+                            description: Text(L10n.t("点击右上角「重新探测」发起真实 MCP 协议连通性测试。", "Click \"Re-probe\" to test real MCP protocol connectivity.", locale: locale))
+                        )
+                        .frame(maxWidth: .infinity, minHeight: 220)
+                    }
+                }
+                .padding(16)
+            }
+
+            Divider()
+
+            HStack {
+                if let probedAt = probe?.probedAt, !probedAt.isEmpty {
+                    Text(L10n.t("探测时间：\(probedAt)", "Probed at: \(probedAt)", locale: locale))
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button(L10n.t("关闭", "Close", locale: locale), action: onClose)
+                    .keyboardShortcut(.cancelAction)
+                    .pointingHand()
+            }
+            .padding(14)
+        }
+        .frame(width: 660, height: 520)
+    }
+}
+
+// MARK: - Phase 2: 0600 Local Secret Vault Management Sheet
+
+private struct MCPSecretsVaultSheet: View {
+    @Bindable var store: AppStore
+    let onClose: () -> Void
+
+    @State private var secretName = ""
+    @State private var secretValue = ""
+    @State private var secretDescription = ""
+    @State private var pendingDeleteSecretName: String?
+
+    private var locale: AppLocale { store.locale }
+
+    private var isSaveEnabled: Bool {
+        !secretName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && !secretValue.isEmpty
+            && !store.isSavingMCPSecret
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            // Header
+            HStack(alignment: .top, spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 8) {
+                        Text(L10n.t("MCP Secret 保险库", "MCP Secret Vault", locale: locale))
+                            .font(.title3.bold())
+                        StatusTag(
+                            text: store.mcpSecretsPermissionsOK
+                                ? L10n.t("0600 权限安全", "0600 Permissions OK", locale: locale)
+                                : L10n.t("⚠ 权限异常", "⚠ Insecure Permissions", locale: locale),
+                            color: store.mcpSecretsPermissionsOK ? .green : .red
+                        )
+                    }
+                    Text(L10n.t(
+                        "本机独立 0600 密钥文件，接口永不回显明文；在 MCP 配置中用 ${secret:KEY_NAME} 占位引用。",
+                        "Local 0600 secret vault with zero plaintext API responses. Reference keys with ${secret:KEY_NAME}.",
+                        locale: locale
+                    ))
+                    .font(SKFont.secondary)
+                    .foregroundStyle(.secondary)
+                    if !store.mcpSecretsVaultPath.isEmpty {
+                        Text(store.mcpSecretsVaultPath)
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundStyle(.tertiary)
+                            .textSelection(.enabled)
+                    }
+                }
+                Spacer()
+                Button {
+                    Task { await store.loadMCPSecrets() }
+                } label: {
+                    if store.isLoadingMCPSecrets {
+                        ProgressView().controlSize(.mini)
+                    } else {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 12, weight: .semibold))
+                    }
+                }
+                .buttonStyle(.bordered)
+                .disabled(store.isLoadingMCPSecrets)
+                .pointingHand(!store.isLoadingMCPSecrets)
+                .help(L10n.t("刷新保险库列表", "Refresh Vault", locale: locale))
+            }
+            .padding(16)
+
+            Divider()
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    if let error = store.mcpSecretsError, !error.isEmpty {
+                        HStack(alignment: .top, spacing: 8) {
+                            Image(systemName: "exclamationmark.octagon.fill")
+                                .foregroundStyle(.red)
+                                .padding(.top, 2)
+                            Text(error)
+                                .font(SKFont.secondary)
+                                .foregroundStyle(.red)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer()
+                            Button {
+                                store.mcpSecretsError = nil
+                            } label: {
+                                Image(systemName: "xmark")
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.plain)
+                            .pointingHand()
+                        }
+                        .padding(12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color.red.opacity(0.09), in: RoundedRectangle(cornerRadius: 10))
+                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.red.opacity(0.32), lineWidth: 1))
+                    }
+
+                    // Add / Rotate Secret Form (SecureField, zero plaintext display)
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text(L10n.t("新增或更新 Secret", "Add or Update Secret", locale: locale))
+                            .font(SKFont.cardTitle)
+
+                        HStack(spacing: 10) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(L10n.t("键名（大写字母/数字/下划线）", "Key Name (UPPER_SNAKE_CASE)", locale: locale))
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .foregroundStyle(.secondary)
+                                TextField("GITHUB_TOKEN", text: $secretName)
+                                    .textFieldStyle(.roundedBorder)
+                                    .font(.system(size: 12, design: .monospaced))
+                            }
+
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(L10n.t("密钥值（仅写入，不回显）", "Secret Value (write-only)", locale: locale))
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .foregroundStyle(.secondary)
+                                SecureField(L10n.t("输入密钥或 Token…", "Enter secret or token…", locale: locale), text: $secretValue)
+                                    .textFieldStyle(.roundedBorder)
+                            }
+                        }
+
+                        HStack(spacing: 10) {
+                            TextField(L10n.t("备注说明（可选，例如：GitHub MCP 访问令牌）", "Description (optional)", locale: locale), text: $secretDescription)
+                                .textFieldStyle(.roundedBorder)
+
+                            Button {
+                                saveSecret()
+                            } label: {
+                                HStack(spacing: 5) {
+                                    if store.isSavingMCPSecret {
+                                        ProgressView().controlSize(.mini)
+                                    }
+                                    Text(L10n.t("保存 Secret", "Save Secret", locale: locale))
+                                }
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .disabled(!isSaveEnabled)
+                            .pointingHand(isSaveEnabled)
+                        }
+                    }
+                    .padding(14)
+                    .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
+                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.primary.opacity(0.12), lineWidth: 1))
+
+                    // Stored Secrets List
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Text(L10n.t("已保存密钥（\(store.mcpSecrets.count)）", "Stored Secrets (\(store.mcpSecrets.count))", locale: locale))
+                                .font(SKFont.cardTitle)
+                            Spacer()
+                            StatusTag(text: L10n.t("永不显示明文", "No Plaintext Echo", locale: locale), color: .secondary)
+                        }
+
+                        if store.mcpSecrets.isEmpty {
+                            Text(L10n.t("保险库中暂无密钥，可在上方新增并在 MCP 表单中以 ${secret:KEY_NAME} 引用。", "No secrets stored yet. Add one above and reference it with ${secret:KEY_NAME}.", locale: locale))
+                                .font(SKFont.secondary)
+                                .foregroundStyle(.secondary)
+                                .padding(14)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
+                                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.primary.opacity(0.10), lineWidth: 1))
+                        } else {
+                            VStack(spacing: 0) {
+                                ForEach(Array(store.mcpSecrets.enumerated()), id: \.element.id) { idx, item in
+                                    secretRow(item)
+                                    if idx < store.mcpSecrets.count - 1 {
+                                        Divider().opacity(0.45)
+                                    }
+                                }
+                            }
+                            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
+                            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.primary.opacity(0.12), lineWidth: 1))
+                        }
+                    }
+                }
+                .padding(16)
+            }
+
+            Divider()
+
+            HStack {
+                Spacer()
+                Button(L10n.t("关闭", "Close", locale: locale), action: onClose)
+                    .keyboardShortcut(.cancelAction)
+                    .pointingHand()
+            }
+            .padding(14)
+        }
+        .frame(width: 700, height: 560)
+        .alert(
+            L10n.t("确认删除 Secret「\(pendingDeleteSecretName ?? "")」？", "Delete Secret \"\(pendingDeleteSecretName ?? "")\"?", locale: locale),
+            isPresented: Binding(
+                get: { pendingDeleteSecretName != nil },
+                set: { if !$0 { pendingDeleteSecretName = nil } }
+            )
+        ) {
+            Button(L10n.t("删除", "Delete", locale: locale), role: .destructive) {
+                if let name = pendingDeleteSecretName {
+                    pendingDeleteSecretName = nil
+                    Task { _ = await store.deleteMCPSecret(name: name) }
+                }
+            }
+            Button(L10n.t("取消", "Cancel", locale: locale), role: .cancel) {
+                pendingDeleteSecretName = nil
+            }
+        } message: {
+            Text(L10n.t(
+                "若该 Secret 仍被受管 MCP 引用，后端将返回 409 冲突并阻止删除。",
+                "If this secret is still referenced by any managed MCP server, deletion will be blocked with HTTP 409.",
+                locale: locale
+            ))
+        }
+    }
+
+    private func secretRow(_ item: MCPSecretMetadataDTO) -> some View {
+        let isDeleting = store.deletingMCPSecretNames.contains(item.name)
+        return HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 8) {
+                    Text(item.name)
+                        .font(.system(size: 12.5, weight: .bold, design: .monospaced))
+                        .textSelection(.enabled)
+                    Text("••••••••")
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(.tertiary)
+                    if !item.updatedAt.isEmpty {
+                        Text(formatUpdatedAt(item.updatedAt))
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                if let desc = item.description, !desc.isEmpty {
+                    Text(desc)
+                        .font(SKFont.secondary)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+
+                HStack(spacing: 5) {
+                    if item.referencedBy.isEmpty {
+                        StatusTag(text: L10n.t("未被引用", "Unreferenced", locale: locale), color: .secondary)
+                    } else {
+                        Text(L10n.t("引用方：", "Referenced by:", locale: locale))
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                        ForEach(item.referencedBy, id: \.self) { srvId in
+                            StatusTag(text: srvId, color: .purple)
+                        }
+                    }
+                }
+            }
+
+            Spacer()
+
+            Button {
+                let placeholder = "${secret:\(item.name)}"
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(placeholder, forType: .string)
+                store.notify(L10n.t("已复制占位符 \(placeholder)", "Copied \(placeholder)", locale: locale))
+            } label: {
+                Label(L10n.t("复制占位符", "Copy Ref", locale: locale), systemImage: "doc.on.doc")
+                    .font(.system(size: 11.5))
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .pointingHand()
+
+            Button(L10n.t("更新值", "Rotate", locale: locale)) {
+                secretName = item.name
+                secretDescription = item.description ?? ""
+                secretValue = ""
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .pointingHand()
+
+            Button(role: .destructive) {
+                pendingDeleteSecretName = item.name
+            } label: {
+                if isDeleting {
+                    ProgressView().controlSize(.mini)
+                } else {
+                    Image(systemName: "trash")
+                }
+            }
+            .buttonStyle(.bordered)
+            .tint(.red)
+            .controlSize(.small)
+            .disabled(isDeleting)
+            .pointingHand(!isDeleting)
+            .help(item.referencedBy.isEmpty
+                  ? L10n.t("删除此 Secret", "Delete secret", locale: locale)
+                  : L10n.t("仍被 \(item.referencedBy.joined(separator: ", ")) 引用（删除将触发 409 拦截）", "Still referenced by \(item.referencedBy.joined(separator: ", ")) (409 protected)", locale: locale))
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+    }
+
+    private func saveSecret() {
+        let nameToSave = secretName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let valueToSave = secretValue
+        let descToSave = secretDescription
+        Task {
+            let ok = await store.saveMCPSecret(name: nameToSave, value: valueToSave, description: descToSave)
+            if ok {
+                secretName = ""
+                secretValue = ""
+                secretDescription = ""
+            }
+        }
+    }
+
+    private func formatUpdatedAt(_ raw: String) -> String {
+        let cleaned = raw.replacingOccurrences(of: "T", with: " ").replacingOccurrences(of: "Z", with: "")
+        if let dotIdx = cleaned.firstIndex(of: ".") {
+            return String(cleaned[..<dotIdx])
+        }
+        return cleaned
     }
 }

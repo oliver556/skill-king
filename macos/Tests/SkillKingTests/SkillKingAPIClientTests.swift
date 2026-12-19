@@ -1367,4 +1367,243 @@ final class SkillKingAPIClientTests: XCTestCase {
             XCTFail("Unexpected error: \(error)")
         }
     }
+
+    // MARK: - Stage 3-B Phase 2 MCP Protocol Probe & 0600 Secret Vault
+
+    func testDecodeMCPProbeSuccessFailureAndNullToolsArray() async throws {
+        let recorder = RequestRecorder()
+        MockURLProtocol.register(host: testHost) { request in
+            recorder.record(request)
+            switch (request.httpMethod, request.url?.path) {
+            case ("POST", "/api/mcp/servers/github/probe"):
+                return Self.jsonResponse(
+                    for: request,
+                    json: """
+                    {
+                      "serverId": "github",
+                      "harness": "codex",
+                      "ok": true,
+                      "reachable": true,
+                      "status": "ok",
+                      "latencyMs": 120,
+                      "protocolVersion": "2025-03-26",
+                      "serverName": "github-mcp-server",
+                      "serverVersion": "1.4.2",
+                      "toolCount": 229,
+                      "tools": [
+                        {"name": "create_issue", "description": "Create a GitHub issue"},
+                        {"name": "list_pull_requests", "description": "List repository PRs"}
+                      ],
+                      "toolsTruncated": true,
+                      "probedAt": "2026-12-19T11:00:00Z"
+                    }
+                    """
+                )
+            case ("POST", "/api/mcp/servers/slow-mcp/probe"):
+                return Self.jsonResponse(
+                    for: request,
+                    json: """
+                    {
+                      "serverId": "slow-mcp",
+                      "ok": false,
+                      "reachable": false,
+                      "status": "timeout",
+                      "latencyMs": 5000,
+                      "toolCount": 0,
+                      "tools": null,
+                      "errorMessage": "probe timed out after 5s",
+                      "stderrSnippet": "token=•••••••• connection refused",
+                      "probedAt": "2026-12-19T11:01:00Z"
+                    }
+                    """
+                )
+            case ("GET", "/api/mcp/servers/github"):
+                return Self.jsonResponse(
+                    for: request,
+                    json: """
+                    {
+                      "id": "github",
+                      "name": "github",
+                      "transport": "stdio",
+                      "command": "npx",
+                      "args": ["-y", "@modelcontextprotocol/server-github"],
+                      "managementState": "managed",
+                      "ownershipClass": "portable",
+                      "secretRefs": ["GITHUB_TOKEN"],
+                      "bindings": {"codex": true, "gemini": true},
+                      "harnessStates": {"codex": "synced", "gemini": "synced"},
+                      "health": "healthy",
+                      "healthNote": "ok",
+                      "issues": [],
+                      "lastProbe": {
+                        "serverId": "github",
+                        "ok": true,
+                        "reachable": true,
+                        "status": "ok",
+                        "latencyMs": 120,
+                        "toolCount": 229,
+                        "tools": null,
+                        "probedAt": "2026-12-19T11:00:00Z"
+                      }
+                    }
+                    """
+                )
+            default:
+                return Self.jsonResponse(for: request, status: 404, json: "{}")
+            }
+        }
+
+        let client = makeClient()
+
+        let okProbe = try await client.probeMCPServer(id: "github", harness: "codex", timeoutMs: 8000)
+        XCTAssertTrue(okProbe.ok)
+        XCTAssertTrue(okProbe.reachable)
+        XCTAssertTrue(okProbe.isHealthy)
+        XCTAssertEqual(okProbe.status, "ok")
+        XCTAssertEqual(okProbe.latencyMs, 120)
+        XCTAssertEqual(okProbe.protocolVersion, "2025-03-26")
+        XCTAssertEqual(okProbe.serverName, "github-mcp-server")
+        XCTAssertEqual(okProbe.serverVersion, "1.4.2")
+        XCTAssertEqual(okProbe.toolCount, 229)
+        XCTAssertTrue(okProbe.toolsTruncated)
+        XCTAssertEqual(okProbe.tools.count, 2)
+        XCTAssertEqual(okProbe.tools[0].name, "create_issue")
+        XCTAssertEqual(okProbe.tools[0].description, "Create a GitHub issue")
+
+        let failProbe = try await client.probeMCPServer(id: "slow-mcp")
+        XCTAssertFalse(failProbe.ok)
+        XCTAssertFalse(failProbe.isHealthy)
+        XCTAssertEqual(failProbe.status, "timeout")
+        XCTAssertEqual(failProbe.tools, [], "Go null tools slice must decode safely as empty array")
+        XCTAssertEqual(failProbe.errorMessage, "probe timed out after 5s")
+        XCTAssertEqual(failProbe.stderrSnippet, "token=•••••••• connection refused")
+
+        let detail = try await client.getMCPServer(id: "github")
+        XCTAssertEqual(detail.secretRefs, ["GITHUB_TOKEN"])
+        XCTAssertEqual(detail.lastProbe?.toolCount, 229)
+        XCTAssertEqual(detail.lastProbe?.tools, [])
+
+        let calls = recorder.all
+        XCTAssertEqual(calls[0].method, "POST")
+        XCTAssertEqual(calls[0].path, "/api/mcp/servers/github/probe")
+        let probeBody = try JSONSerialization.jsonObject(with: try XCTUnwrap(calls[0].body)) as? [String: Any]
+        XCTAssertEqual(probeBody?["harness"] as? String, "codex")
+        XCTAssertEqual(probeBody?["timeoutMs"] as? Int, 8000)
+    }
+
+    func testMCPSecretsListPutDeleteNullSlicesAnd409SecretInUse() async throws {
+        final class CounterBox: @unchecked Sendable {
+            private let lock = NSLock()
+            private var value = 0
+            func next() -> Int {
+                lock.lock()
+                defer { lock.unlock() }
+                value += 1
+                return value
+            }
+        }
+        let recorder = RequestRecorder()
+        let listCounter = CounterBox()
+        MockURLProtocol.register(host: testHost) { request in
+            recorder.record(request)
+            switch (request.httpMethod, request.url?.path) {
+            case ("GET", "/api/mcp/secrets"):
+                let callIndex = listCounter.next()
+                if callIndex == 1 {
+                    return Self.jsonResponse(
+                        for: request,
+                        json: """
+                        {
+                          "vaultPath": "/sandbox/sk/secrets/mcp_secrets.json",
+                          "permissionsOk": true,
+                          "secrets": [
+                            {
+                              "name": "GITHUB_TOKEN",
+                              "description": "GitHub PAT",
+                              "referencedBy": ["github"],
+                              "updatedAt": "2026-12-19T11:05:00Z"
+                            },
+                            {
+                              "name": "UNUSED_KEY",
+                              "referencedBy": null,
+                              "updatedAt": "2026-12-19T11:06:00Z"
+                            }
+                          ]
+                        }
+                        """
+                    )
+                }
+                return Self.jsonResponse(
+                    for: request,
+                    json: """
+                    {
+                      "vaultPath": "/sandbox/sk/secrets/mcp_secrets.json",
+                      "permissionsOk": true,
+                      "secrets": null
+                    }
+                    """
+                )
+            case ("PUT", "/api/mcp/secrets/GITHUB_TOKEN"):
+                return Self.jsonResponse(
+                    for: request,
+                    json: """
+                    {
+                      "name": "GITHUB_TOKEN",
+                      "description": "Rotated PAT",
+                      "referencedBy": ["github"],
+                      "updatedAt": "2026-12-19T11:10:00Z"
+                    }
+                    """
+                )
+            case ("DELETE", "/api/mcp/secrets/UNUSED_KEY"):
+                return Self.jsonResponse(for: request, json: #"{"deleted":true,"name":"UNUSED_KEY"}"#)
+            case ("DELETE", "/api/mcp/secrets/GITHUB_TOKEN"):
+                return Self.jsonResponse(
+                    for: request,
+                    status: 409,
+                    json: #"{"error":{"code":"secret_in_use","message":"Secret is still referenced by managed MCP servers and cannot be deleted","detail":"referenced by: github"}}"#
+                )
+            default:
+                return Self.jsonResponse(for: request, status: 404, json: "{}")
+            }
+        }
+
+        let client = makeClient()
+
+        let list1 = try await client.listMCPSecrets()
+        XCTAssertEqual(list1.vaultPath, "/sandbox/sk/secrets/mcp_secrets.json")
+        XCTAssertTrue(list1.permissionsOk)
+        XCTAssertEqual(list1.secrets.count, 2)
+        XCTAssertEqual(list1.secrets[0].name, "GITHUB_TOKEN")
+        XCTAssertEqual(list1.secrets[0].referencedBy, ["github"])
+        XCTAssertEqual(list1.secrets[1].referencedBy, [], "Go null referencedBy slice must decode safely as []")
+
+        // Second GET returns secrets: null
+        let list2 = try await client.listMCPSecrets()
+        XCTAssertEqual(list2.secrets, [], "Go null secrets slice must decode safely as []")
+
+        let saved = try await client.upsertMCPSecret(name: "GITHUB_TOKEN", value: "ghp_super_secret", description: "Rotated PAT")
+        XCTAssertEqual(saved.name, "GITHUB_TOKEN")
+        XCTAssertEqual(saved.description, "Rotated PAT")
+        XCTAssertEqual(saved.referencedBy, ["github"])
+
+        let deleted = try await client.deleteMCPSecret(name: "UNUSED_KEY")
+        XCTAssertTrue(deleted.deleted)
+        XCTAssertEqual(deleted.name, "UNUSED_KEY")
+
+        do {
+            _ = try await client.deleteMCPSecret(name: "GITHUB_TOKEN")
+            XCTFail("Expected 409 secret_in_use APIError")
+        } catch let err as APIError {
+            XCTAssertEqual(err.statusCode, 409)
+            XCTAssertEqual(err.apiErrorCode, "secret_in_use")
+            XCTAssertTrue(err.readableMessage.contains("referenced by: github"))
+        }
+
+        let putCall = try XCTUnwrap(recorder.all.first(where: { $0.method == "PUT" }))
+        XCTAssertEqual(putCall.path, "/api/mcp/secrets/GITHUB_TOKEN")
+        let putBody = try JSONSerialization.jsonObject(with: try XCTUnwrap(putCall.body)) as? [String: Any]
+        XCTAssertEqual(putBody?["value"] as? String, "ghp_super_secret")
+        XCTAssertEqual(putBody?["description"] as? String, "Rotated PAT")
+    }
 }

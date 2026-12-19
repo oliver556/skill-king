@@ -228,6 +228,15 @@ public final class AppStore {
     public var isApplyingMCPPlan: Bool = false
     public var pendingMCPDriftAdoptServer: MCPServerItemDTO?
     public var pendingMCPDriftAdoptBindTargets: [String] = []
+    public var probingMCPServerIDs: Set<String> = []
+    public var mcpProbeResults: [String: MCPProbeResultDTO] = [:]
+    public var mcpSecretsVaultPath: String = ""
+    public var mcpSecretsPermissionsOK: Bool = true
+    public var mcpSecrets: [MCPSecretMetadataDTO] = []
+    public var isLoadingMCPSecrets: Bool = false
+    public var isSavingMCPSecret: Bool = false
+    public var deletingMCPSecretNames: Set<String> = []
+    public var mcpSecretsError: String?
     private var lastMCPPlanRetrySpec: MCPPlanRetrySpec?
 
     private enum MCPPlanRetrySpec {
@@ -1225,6 +1234,7 @@ public final class AppStore {
             let res = try await client.listMCPServers()
             mcpServers = res.servers
             mcpSummary = res.summary
+            syncLastProbeResults(from: res.servers)
             mcpError = nil
         } catch {
             mcpError = readableMCPError(error)
@@ -1240,6 +1250,7 @@ public final class AppStore {
             let res = try await client.scanMCPServers()
             mcpServers = res.servers
             mcpSummary = res.summary
+            syncLastProbeResults(from: res.servers)
             notify(L10n.t(
                 "已扫描 6 端 MCP 配置，共发现 \(res.summary.total) 项",
                 "Scanned 6 harnesses: \(res.summary.total) MCP servers found",
@@ -1260,12 +1271,157 @@ public final class AppStore {
         do {
             let detail = try await client.getMCPServer(id: id)
             selectedMCPDetail = detail
+            if let lastProbe = detail.lastProbe {
+                mcpProbeResults[detail.id] = lastProbe
+            }
             return detail
         } catch {
             mcpError = readableMCPError(error)
             let fallback = mcpServers.first(where: { $0.id == id })
             selectedMCPDetail = fallback
             return fallback
+        }
+    }
+
+    public func probeResult(for server: MCPServerItemDTO) -> MCPProbeResultDTO? {
+        mcpProbeResults[server.id] ?? server.lastProbe
+    }
+
+    @discardableResult
+    public func probeMCPServer(id: String, harness: String? = nil, timeoutMs: Int? = nil) async -> MCPProbeResultDTO? {
+        guard let client = apiClient else { return nil }
+        guard !probingMCPServerIDs.contains(id) else { return nil }
+        probingMCPServerIDs.insert(id)
+        mcpError = nil
+        defer { probingMCPServerIDs.remove(id) }
+        do {
+            let result = try await client.probeMCPServer(id: id, harness: harness, timeoutMs: timeoutMs)
+            mcpProbeResults[id] = result
+            if result.isHealthy {
+                notify(L10n.t(
+                    "探测成功：\(id) · \(result.latencyMs)ms · \(result.toolCount) 个工具",
+                    "Probe succeeded: \(id) · \(result.latencyMs)ms · \(result.toolCount) tools",
+                    locale: locale
+                ))
+            } else {
+                let statusText = L10n.mcpProbeStatus(result.status, locale: locale)
+                let detail = result.errorMessage.map { "（\($0)）" } ?? ""
+                notify(L10n.t(
+                    "探测未通过：\(id) · \(statusText)\(detail)",
+                    "Probe failed: \(id) · \(statusText)\(detail)",
+                    locale: locale
+                ))
+            }
+            return result
+        } catch {
+            let message = readableMCPError(error)
+            mcpError = message
+            notify(L10n.t("探测 MCP 失败：\(message)", "MCP probe failed: \(message)", locale: locale))
+            return nil
+        }
+    }
+
+    public func loadMCPSecrets() async {
+        guard let client = apiClient else { return }
+        isLoadingMCPSecrets = true
+        mcpSecretsError = nil
+        defer { isLoadingMCPSecrets = false }
+        do {
+            let res = try await client.listMCPSecrets()
+            mcpSecretsVaultPath = res.vaultPath
+            mcpSecretsPermissionsOK = res.permissionsOk
+            mcpSecrets = res.secrets
+        } catch {
+            if let apiErr = error as? APIError, apiErr.apiErrorCode == "secret_vault_insecure_permissions" {
+                mcpSecretsPermissionsOK = false
+            }
+            mcpSecretsError = readableMCPError(error)
+        }
+    }
+
+    @discardableResult
+    public func saveMCPSecret(name: String, value: String, description: String? = nil) async -> Bool {
+        guard let client = apiClient else { return false }
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedDesc = description?.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedName.isEmpty, !value.isEmpty else {
+            mcpSecretsError = L10n.t(
+                "Secret 名称和值不能为空",
+                "Secret name and value are required",
+                locale: locale
+            )
+            return false
+        }
+        isSavingMCPSecret = true
+        mcpSecretsError = nil
+        defer { isSavingMCPSecret = false }
+        do {
+            let saved = try await client.upsertMCPSecret(
+                name: trimmedName,
+                value: value,
+                description: (trimmedDesc?.isEmpty == false) ? trimmedDesc : nil
+            )
+            await loadMCPSecrets()
+            if saved.referencedBy.isEmpty {
+                notify(L10n.t(
+                    "已保存 Secret「\(saved.name)」至 0600 保险库",
+                    "Saved secret \"\(saved.name)\" to 0600 vault",
+                    locale: locale
+                ))
+            } else {
+                let refs = saved.referencedBy.joined(separator: ", ")
+                notify(L10n.t(
+                    "已更新 Secret「\(saved.name)」（被 \(refs) 引用，如需刷新宿主配置请执行同步）",
+                    "Updated secret \"\(saved.name)\" (referenced by \(refs); sync to refresh harness configs)",
+                    locale: locale
+                ))
+            }
+            return true
+        } catch {
+            let message = readableMCPError(error)
+            mcpSecretsError = message
+            notify(L10n.t("保存 Secret 失败：\(message)", "Failed to save secret: \(message)", locale: locale))
+            return false
+        }
+    }
+
+    @discardableResult
+    public func deleteMCPSecret(name: String) async -> Bool {
+        guard let client = apiClient else { return false }
+        guard !deletingMCPSecretNames.contains(name) else { return false }
+        deletingMCPSecretNames.insert(name)
+        mcpSecretsError = nil
+        defer { deletingMCPSecretNames.remove(name) }
+        do {
+            _ = try await client.deleteMCPSecret(name: name)
+            mcpSecrets.removeAll { $0.name == name }
+            await loadMCPSecrets()
+            notify(L10n.t("已删除 Secret「\(name)」", "Deleted secret \"\(name)\"", locale: locale))
+            return true
+        } catch {
+            let message: String
+            if let apiErr = error as? APIError, apiErr.apiErrorCode == "secret_in_use" {
+                let detail = apiErr.parsedErrorBody?.detail ?? ""
+                let refsHint = detail.isEmpty ? "" : "（\(detail)）"
+                message = L10n.t(
+                    "无法删除 Secret「\(name)」：仍被受管 MCP 引用\(refsHint)，请先移除对应的 ${secret:\(name)} 引用后再删除。",
+                    "Cannot delete secret \"\(name)\": still referenced by managed MCP servers\(refsHint). Remove ${secret:\(name)} references first.",
+                    locale: locale
+                )
+            } else {
+                message = readableMCPError(error)
+            }
+            mcpSecretsError = message
+            notify(message)
+            return false
+        }
+    }
+
+    private func syncLastProbeResults(from servers: [MCPServerItemDTO]) {
+        for srv in servers {
+            if let probe = srv.lastProbe {
+                mcpProbeResults[srv.id] = probe
+            }
         }
     }
 
