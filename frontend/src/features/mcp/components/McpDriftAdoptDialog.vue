@@ -14,7 +14,7 @@ import {
   type MCPSyncPlanRequest,
 } from "../api";
 import { useMcpCopy } from "../i18n";
-import { formatCommandLine, harnessLabel, listOrderedVariants } from "../utils";
+import { formatCommandLine, harnessLabel, isServerAdopted, listOrderedVariants } from "../utils";
 
 const props = withDefaults(defineProps<{
   open: boolean;
@@ -22,11 +22,13 @@ const props = withDefaults(defineProps<{
   server: MCPServerItem | null;
   initialSourceHarness?: MCPHarnessKind | null;
   initialBindTargets?: MCPHarnessKind[];
+  guidance?: string;
   pending?: boolean;
   error?: string;
 }>(), {
   initialSourceHarness: null,
   initialBindTargets: () => [],
+  guidance: "",
   pending: false,
   error: "",
 });
@@ -39,6 +41,13 @@ const emit = defineEmits<{
 
 const copy = useMcpCopy();
 
+const effectiveMode = computed<"adopt" | "sync">(() => {
+  if (props.mode === "sync" && props.server && !isServerAdopted(props.server)) {
+    return "adopt";
+  }
+  return props.mode;
+});
+
 const variants = computed(() => (props.server ? listOrderedVariants(props.server) : []));
 const direction = shallowRef<"push_canonical" | "pull_harness">("push_canonical");
 const selectedSource = shallowRef<MCPHarnessKind | null>(null);
@@ -46,7 +55,7 @@ const alignOtherHarnesses = shallowRef(false);
 const targetSelection = ref<Record<string, boolean>>({});
 
 watch(
-  () => [props.open, props.mode, props.server?.id, props.initialSourceHarness] as const,
+  () => [props.open, effectiveMode.value, props.server?.id, props.initialSourceHarness] as const,
   ([isOpen]) => {
     if (!isOpen || !props.server) return;
     const list = listOrderedVariants(props.server);
@@ -63,13 +72,13 @@ watch(
 
     const nextTargets: Record<string, boolean> = {};
     for (const variant of list) {
-      if (props.mode === "sync") {
+      if (effectiveMode.value === "sync") {
         nextTargets[variant.harness] = variant.bindingState === "drifted";
       } else {
         nextTargets[variant.harness] = false;
       }
     }
-    if (props.mode === "sync" && !Object.values(nextTargets).some(Boolean)) {
+    if (effectiveMode.value === "sync" && !Object.values(nextTargets).some(Boolean)) {
       for (const variant of list) {
         nextTargets[variant.harness] = true;
       }
@@ -81,13 +90,13 @@ watch(
 
 const title = computed(() => {
   const name = props.server?.name ?? "";
-  return props.mode === "adopt"
+  return effectiveMode.value === "adopt"
     ? copy.value.driftAdopt.adoptTitle(name)
     : copy.value.driftAdopt.syncTitle(name);
 });
 
 const description = computed(() =>
-  props.mode === "adopt"
+  effectiveMode.value === "adopt"
     ? copy.value.driftAdopt.adoptDescription
     : copy.value.driftAdopt.syncDescription,
 );
@@ -104,7 +113,7 @@ const bindTargetsSummary = computed(() =>
 
 const canSubmit = computed(() => {
   if (!props.server || props.pending) return false;
-  if (props.mode === "adopt") {
+  if (effectiveMode.value === "adopt") {
     return variants.value.length === 0 || selectedSource.value !== null;
   }
   if (direction.value === "pull_harness") {
@@ -115,7 +124,7 @@ const canSubmit = computed(() => {
 
 function handleSubmit() {
   if (!props.server || !canSubmit.value) return;
-  if (props.mode === "adopt") {
+  if (effectiveMode.value === "adopt") {
     const payload: MCPAdoptPlanRequest = {
       alignOtherHarnesses: alignOtherHarnesses.value,
     };
@@ -165,7 +174,7 @@ function handleSubmit() {
       </div>
 
       <!-- Sync mode: direction switcher + canonical summary -->
-      <section v-if="mode === 'sync'" class="grid gap-3">
+      <section v-if="effectiveMode === 'sync'" class="grid gap-3">
         <div class="grid gap-1.5">
           <span class="text-xs font-bold text-[var(--muted)]">{{ copy.driftAdopt.directionLabel }}</span>
           <div class="flex flex-wrap gap-2">
@@ -208,9 +217,17 @@ function handleSubmit() {
         </div>
       </section>
 
-      <!-- Adopt mode: bindTargets notice -->
+      <!-- Adopt mode: guidance & bindTargets notice -->
       <div
-        v-if="mode === 'adopt' && bindTargetsSummary"
+        v-if="effectiveMode === 'adopt' && guidance"
+        role="status"
+        class="rounded-[var(--radius-sm)] border border-[color-mix(in_srgb,var(--warning)_40%,var(--border))] bg-[var(--warning-soft)] px-3.5 py-2.5 text-xs text-[var(--ink)]"
+      >
+        {{ guidance }}
+      </div>
+
+      <div
+        v-if="effectiveMode === 'adopt' && bindTargetsSummary"
         class="rounded-[var(--radius-sm)] border border-[var(--accent-line)] bg-[var(--accent-soft)] px-3.5 py-2.5 text-xs text-[var(--ink)]"
       >
         {{ copy.driftAdopt.bindTargetsNotice(bindTargetsSummary) }}
@@ -221,7 +238,7 @@ function handleSubmit() {
         <div class="flex items-center justify-between gap-2">
           <span class="text-xs font-bold text-[var(--muted)]">
             {{
-              mode === "adopt" || direction === "pull_harness"
+              effectiveMode === "adopt" || direction === "pull_harness"
                 ? copy.driftAdopt.selectSource
                 : copy.driftAdopt.selectTargetHarnesses
             }}
@@ -239,7 +256,7 @@ function handleSubmit() {
             :key="variant.harness"
             class="grid min-w-0 gap-2 rounded-[var(--radius-sm)] border p-3 text-xs transition-colors"
             :class="
-              (mode === 'adopt' || direction === 'pull_harness') && selectedSource === variant.harness
+              (effectiveMode === 'adopt' || direction === 'pull_harness') && selectedSource === variant.harness
                 ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
                 : 'border-[var(--border)] bg-[var(--panel-2)]'
             "
@@ -253,7 +270,7 @@ function handleSubmit() {
               </div>
 
               <Button
-                v-if="mode === 'adopt' || direction === 'pull_harness'"
+                v-if="effectiveMode === 'adopt' || direction === 'pull_harness'"
                 size="sm"
                 :variant="selectedSource === variant.harness ? 'primary' : 'outline'"
                 :aria-pressed="selectedSource === variant.harness"
@@ -302,7 +319,7 @@ function handleSubmit() {
 
       <!-- Adopt mode: align other harnesses toggle -->
       <label
-        v-if="mode === 'adopt' && variants.length > 1"
+        v-if="effectiveMode === 'adopt' && variants.length > 1"
         class="flex cursor-pointer items-center gap-2.5 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--panel-2)] px-3.5 py-2.5 text-xs text-[var(--ink)]"
       >
         <Checkbox v-model="alignOtherHarnesses" />
@@ -311,7 +328,7 @@ function handleSubmit() {
 
       <!-- Pull mode: optional align other harnesses -->
       <section
-        v-if="mode === 'sync' && direction === 'pull_harness' && variants.length > 1"
+        v-if="effectiveMode === 'sync' && direction === 'pull_harness' && variants.length > 1"
         class="grid gap-2 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--panel-2)] p-3"
       >
         <span class="text-xs font-bold text-[var(--muted)]">{{ copy.driftAdopt.selectTargetHarnesses }}</span>

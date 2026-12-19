@@ -4,6 +4,9 @@
 
 ## [Unreleased]
 
+### 修复
+- [BUG-002] 修复 MCP 统一管理 4 项实机缺陷：在 `MCPServerItem` 新增 `adopted` 显式标识彻底区分未纳管多端差异与已纳管漂移并解除采纳死锁；规范后端 `mcp_not_adopted` / `missing_secret` / `plan_expired` 等稳定错误码并在 Web 与 macOS 建立完整中英文错误映射及清除中英混杂文案；为 macOS 底部 Toast 引入 `success` / `error` / `info` 语义级别并消除顶部红条与底部 Toast 重复堆叠报错；点击未纳管或未纳管漂移 MCP 的 6 端胶囊自动弹出带中英文引导的「选主源并采纳」流程。
+
 ### 变更
 - [CR-001][BUG-001] 补齐 Rules、Hooks、MCP、Commands 四个治理模块（14 条路径 / 17 个操作）的 `api/openapi.yaml` 契约定义，重新生成 `internal/httpserver/openapi/types.gen.go` 与 `frontend/src/api/generated.ts`，并新增 `TestOpenAPIDeclaresGovernanceModules` 契约守护测试。
 

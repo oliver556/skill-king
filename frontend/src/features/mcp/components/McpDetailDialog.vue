@@ -13,6 +13,7 @@ import {
   formatRedactionLabel,
   formatSecretRef,
   harnessLabel,
+  isUnadoptedDrifted,
   listOrderedVariants,
 } from "../utils";
 import McpProbeResultPanel from "./McpProbeResultPanel.vue";
@@ -276,7 +277,16 @@ const canUnbindOnly = computed(() =>
             {{ copy.actions.adopt }}
           </Button>
           <Button
-            v-if="server && !isReadonly && server.managementState === 'drifted'"
+            v-if="server && !isReadonly && isUnadoptedDrifted(server)"
+            size="sm"
+            variant="primary"
+            :disabled="busy"
+            @click="emit('adopt', server)"
+          >
+            {{ copy.actions.chooseSourceAdopt }}
+          </Button>
+          <Button
+            v-else-if="server && !isReadonly && server.managementState === 'drifted'"
             size="sm"
             variant="primary"
             :disabled="busy"

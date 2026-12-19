@@ -420,14 +420,25 @@ describe("McpWorkspace", () => {
     });
   });
 
-  it("supports one-click adopt and adopt+bind when clicking disabled capsule on observed MCP", async () => {
+  it("opens guided adopt chooser when clicking disabled capsule on observed MCP and submits adopt+bind", async () => {
     renderWorkspace("zh-CN");
     const reaRow = (await screen.findByText("rea")).closest("article")!;
 
-    // Click disabled Codex capsule on observed rea -> adopt with bindTargets: ["codex"]
-    await fireEvent.click(within(reaRow).getByRole("button", { name: /Codex：未启用，点击一键采纳并投影到该端/ }));
+    // Click disabled Codex capsule on observed rea -> opens guided adopt chooser (never bind!)
+    await fireEvent.click(within(reaRow).getByRole("button", { name: /Codex：未启用/ }));
+    expect(apiMocks.createMCPBindPlan).not.toHaveBeenCalled();
+
+    const adoptChooser = await screen.findByRole("dialog", { name: "采纳 MCP 至统一主库存 · rea" });
+    expect(within(adoptChooser).getByText("跨端同步前，请先选定主源并采纳到统一库存")).toBeInTheDocument();
+    expect(within(adoptChooser).queryByText("推送主库存覆盖漂移端")).not.toBeInTheDocument();
+
+    await fireEvent.click(within(adoptChooser).getByRole("button", { name: "生成 Diff 预览" }));
     await waitFor(() => {
-      expect(apiMocks.createMCPAdoptPlan).toHaveBeenCalledWith("rea", { bindTargets: ["codex"] });
+      expect(apiMocks.createMCPAdoptPlan).toHaveBeenCalledWith("rea", {
+        sourceHarness: "antigravity",
+        alignOtherHarnesses: false,
+        bindTargets: ["codex"],
+      });
     });
 
     const dialog = await screen.findByRole("dialog", { name: "采纳 MCP 变更预览 · rea" });
@@ -435,6 +446,90 @@ describe("McpWorkspace", () => {
     await waitFor(() => {
       expect(apiMocks.applyMCPPlan).toHaveBeenCalledWith("plan-mcp_adopt-rea");
     });
+  });
+
+  it("treats unadopted drifted MCP as adopt-with-source-chooser on both button and capsules (never sync/bind)", async () => {
+    const unadoptedDrifted: MCPServerItem = {
+      id: "rea-drift",
+      name: "rea-drift",
+      transport: "stdio",
+      command: "npx",
+      args: ["-y", "rea-mcp@1.0"],
+      sourceType: "global_cli",
+      sourceLabel: "按需运行 · npx",
+      adopted: false,
+      managementState: "drifted",
+      ownershipClass: "portable",
+      bindings: { codex: true, antigravity: true, claude: false, cursor: false, opencode: false, gemini: false },
+      harnessStates: {
+        codex: "unmanaged",
+        antigravity: "unmanaged",
+        claude: "disabled",
+        cursor: "disabled",
+        opencode: "disabled",
+        gemini: "disabled",
+      },
+      variants: {
+        codex: {
+          harness: "codex",
+          configPath: "/Users/test/.codex/config.toml",
+          transport: "stdio",
+          command: "npx",
+          args: ["-y", "rea-mcp@1.0"],
+          bindingState: "unmanaged",
+          fingerprint: "sha256:codex111",
+        },
+        antigravity: {
+          harness: "antigravity",
+          configPath: "/Users/test/.gemini/config/mcp_config.json",
+          transport: "stdio",
+          command: "npx",
+          args: ["-y", "rea-mcp@2.0"],
+          bindingState: "unmanaged",
+          fingerprint: "sha256:agy222",
+          diffSummary: "差异字段：args",
+        },
+      },
+      health: "drift",
+      healthNote: "多端同名配置存在差异，采纳时请显式选择主源",
+      issues: [],
+    };
+    apiMocks.listMCPServers.mockResolvedValue({
+      servers: [unadoptedDrifted],
+      summary: { total: 1, healthy: 0, issues: 1, managed: 0, observed: 0, drifted: 1, readonly: 0 },
+    });
+    apiMocks.createMCPAdoptPlan.mockResolvedValue(makePlan("mcp_adopt", "rea-drift"));
+
+    renderWorkspace("zh-CN");
+    const row = (await screen.findByText("rea-drift")).closest("article")!;
+
+    // Row button must say "选主源并采纳", NOT "解决漂移"
+    const chooseBtn = within(row).getByRole("button", { name: "选主源并采纳" });
+    expect(within(row).queryByRole("button", { name: "解决漂移" })).not.toBeInTheDocument();
+
+    // Clicking button opens adopt mode (no push_canonical), submitting calls plans/adopt
+    await fireEvent.click(chooseBtn);
+    const chooser = await screen.findByRole("dialog", { name: "采纳 MCP 至统一主库存 · rea-drift" });
+    expect(within(chooser).queryByText("推送主库存覆盖漂移端")).not.toBeInTheDocument();
+    await fireEvent.click(within(chooser).getByRole("button", { name: "Antigravity" }));
+    await fireEvent.click(within(chooser).getByRole("button", { name: "生成 Diff 预览" }));
+    await waitFor(() => {
+      expect(apiMocks.createMCPAdoptPlan).toHaveBeenCalledWith("rea-drift", {
+        sourceHarness: "antigravity",
+        alignOtherHarnesses: false,
+      });
+    });
+    expect(apiMocks.createMCPSyncPlan).not.toHaveBeenCalled();
+
+    // Close preview dialog and click disabled Gemini CLI capsule -> opens guided adopt chooser, never bind!
+    const previewDialog = await screen.findByRole("dialog", { name: "采纳 MCP 变更预览 · rea-drift" });
+    await fireEvent.click(within(previewDialog).getByRole("button", { name: "取消" }));
+
+    await fireEvent.click(within(row).getByRole("button", { name: /Gemini CLI：未启用/ }));
+    expect(apiMocks.createMCPBindPlan).not.toHaveBeenCalled();
+    const guidedChooser = await screen.findByRole("dialog", { name: "采纳 MCP 至统一主库存 · rea-drift" });
+    expect(within(guidedChooser).getByText("跨端同步前，请先选定主源并采纳到统一库存")).toBeInTheDocument();
+    expect(within(guidedChooser).getByText(/Gemini CLI/)).toBeInTheDocument();
   });
 
   it("opens drift/source chooser on drifted server and creates sync Plan then applies", async () => {
@@ -517,7 +612,9 @@ describe("McpWorkspace", () => {
     const retryDialog = await screen.findByRole("dialog", { name: "启用 MCP 绑定预览 · codegraph" });
     await fireEvent.click(within(retryDialog).getByRole("button", { name: "备份并确认执行" }));
 
-    expect(await within(retryDialog).findByRole("alert")).toHaveTextContent("Host file changed concurrently");
+    expect(await within(retryDialog).findByRole("alert")).toHaveTextContent(
+      "目标配置文件在计划生成后已被外部修改，请重新扫描并生成新计划。",
+    );
   });
 
   it("routes create, fix, and delete flows through Plan Diff preview without skipBackup", async () => {

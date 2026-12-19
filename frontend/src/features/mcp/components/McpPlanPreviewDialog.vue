@@ -95,6 +95,14 @@ const dialogTitle = computed(() => {
 const fileDiffs = computed<readonly MCPFileDiff[]>(() => props.plan?.mcp?.fileDiffs ?? []);
 const affectedHarnesses = computed(() => props.plan?.mcp?.affectedHarnesses ?? []);
 
+function conflictDisplayMessage(conflict: { code: string; message: string }): string {
+  const errors = copy.value.errors as Record<string, string>;
+  if (conflict.code && conflict.code in errors) {
+    return errors[conflict.code]!;
+  }
+  return conflict.message;
+}
+
 function diffKindVariant(kind: MCPFileDiff["kind"]): "success" | "warning" | "destructive" | "default" {
   if (kind === "created") return "success";
   if (kind === "deleted") return "destructive";
@@ -214,7 +222,7 @@ function diffLineClass(line: string): string {
             class="rounded-[var(--radius-sm)] border border-[var(--destructive-line)] bg-[var(--panel)] px-3 py-2 text-xs"
           >
             <div class="flex flex-wrap items-center gap-2">
-              <strong class="text-[var(--destructive)]">{{ conflict.message }}</strong>
+              <strong class="text-[var(--destructive)]">{{ conflictDisplayMessage(conflict) }}</strong>
               <Badge variant="destructive">{{ conflict.code }}</Badge>
             </div>
             <code v-if="conflict.path" class="mt-1 block break-all font-[var(--font-mono)] text-[11px] text-[var(--muted)]">

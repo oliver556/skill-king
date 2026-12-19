@@ -66,7 +66,7 @@ const vaultData = computed(() => secretsQuery.data.value);
 const secrets = computed<readonly MCPSecretMeta[]>(() => vaultData.value?.secrets ?? []);
 const loadError = computed(() => {
   const err = secretsQuery.error.value;
-  return err ? formatMcpError(err, copy.value.secrets.loadFailed) : "";
+  return err ? formatMcpError(err, copy.value.secrets.loadFailed, copy.value) : "";
 });
 const isEditing = computed(() => editingName.value !== null);
 
@@ -118,7 +118,7 @@ async function handleSave() {
     }
     notice.value = copy.value.secrets.savedNotice(trimmedName);
   } catch (err) {
-    errorMessage.value = formatMcpError(err, copy.value.secrets.saveFailed);
+    errorMessage.value = formatMcpError(err, copy.value.secrets.saveFailed, copy.value);
   }
 }
 
@@ -136,7 +136,7 @@ async function handleDelete(secret: MCPSecretMeta) {
     if (isApiErrorCode(err, "secret_in_use")) {
       errorMessage.value = copy.value.secrets.inUseError(secret.name, secret.referencedBy);
     } else {
-      errorMessage.value = formatMcpError(err, copy.value.secrets.deleteFailed);
+      errorMessage.value = formatMcpError(err, copy.value.secrets.deleteFailed, copy.value);
     }
   } finally {
     deletingName.value = null;

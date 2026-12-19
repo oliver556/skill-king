@@ -31,7 +31,12 @@ struct MCPWorkspaceView: View {
             topActionBar
             Divider()
 
-            if let errorMessage = store.mcpError, !errorMessage.isEmpty {
+            if let errorMessage = store.mcpError,
+               !errorMessage.isEmpty,
+               store.pendingMCPPlan == nil,
+               store.pendingMCPDriftAdoptServer == nil,
+               upsertSheetServer == nil,
+               !secretsSheetPresented {
                 mcpErrorBanner(errorMessage)
                 Divider()
             }
@@ -67,7 +72,7 @@ struct MCPWorkspaceView: View {
                                     probeSheetServer = srv
                                 },
                                 onAdopt: {
-                                    if srv.hasMultiVariantConflict {
+                                    if srv.hasMultiVariantConflict || srv.isUnadoptedDrifted {
                                         store.openMCPDriftAdoptSheet(server: srv)
                                     } else {
                                         Task { await store.requestMCPAdoptPlan(server: srv) }
@@ -107,7 +112,7 @@ struct MCPWorkspaceView: View {
                 },
                 onAdopt: { latest in
                     activeDetailServer = nil
-                    if latest.hasMultiVariantConflict {
+                    if latest.hasMultiVariantConflict || latest.isUnadoptedDrifted {
                         store.openMCPDriftAdoptSheet(server: latest)
                     } else {
                         Task { await store.requestMCPAdoptPlan(server: latest) }
@@ -139,10 +144,11 @@ struct MCPWorkspaceView: View {
             MCPDriftAdoptSheet(
                 store: store,
                 server: srv,
-                initialBindTargets: store.pendingMCPDriftAdoptBindTargets
+                initialSourceHarness: store.pendingMCPDriftAdoptSourceHarness,
+                initialBindTargets: store.pendingMCPDriftAdoptBindTargets,
+                guidanceMessage: store.pendingMCPDriftAdoptGuidance
             ) {
-                store.pendingMCPDriftAdoptServer = nil
-                store.pendingMCPDriftAdoptBindTargets = []
+                store.dismissMCPDriftAdoptSheet()
             }
         }
         .sheet(item: $store.pendingMCPPlan) { plan in
@@ -592,18 +598,24 @@ private struct MCPRowCard: View {
         HStack(spacing: 8) {
             if !isReadonly {
                 if hasIssue {
-                    Button(L10n.t("修复 Diff…", "Fix Diff…", locale: locale), action: onFix)
+                    Button(L10n.t("修复路径…", "Fix Path…", locale: locale), action: onFix)
                         .buttonStyle(.borderedProminent)
                         .tint(.orange)
                         .controlSize(.regular)
                         .pointingHand()
-                } else if server.isDrifted {
+                } else if server.isUnadoptedDrifted {
+                    Button(L10n.t("选主源并采纳", "Choose Source & Adopt", locale: locale), action: onAdopt)
+                        .buttonStyle(.borderedProminent)
+                        .tint(.orange)
+                        .controlSize(.regular)
+                        .pointingHand()
+                } else if server.isManagedDrifted {
                     Button(L10n.t("解决漂移", "Resolve Drift", locale: locale), action: onResolveDrift)
                         .buttonStyle(.borderedProminent)
                         .tint(.orange)
                         .controlSize(.regular)
                         .pointingHand()
-                } else if server.effectiveManagementState == "observed" {
+                } else if !server.isAdopted {
                     Button(L10n.t("采纳", "Adopt", locale: locale), action: onAdopt)
                         .buttonStyle(.borderedProminent)
                         .controlSize(.regular)
@@ -958,7 +970,7 @@ struct MCPPlanPreviewSheet: View {
                                             .foregroundStyle(.primary)
                                             .textSelection(.enabled)
                                     }
-                                    if let msg = conflict.message ?? conflict.reason, !msg.isEmpty {
+                                    if let msg = L10n.mcpErrorMessage(code: conflict.code, detail: nil, locale: locale) ?? conflict.message ?? conflict.reason, !msg.isEmpty {
                                         Text(msg)
                                             .font(SKFont.secondary)
                                             .foregroundStyle(.secondary)
@@ -1044,7 +1056,7 @@ struct MCPPlanPreviewSheet: View {
                         }
                     }
 
-                    if let err = store.mcpError, !err.isEmpty {
+                    if let err = store.mcpPlanError ?? store.mcpError, !err.isEmpty {
                         HStack(spacing: 8) {
                             Image(systemName: "xmark.octagon.fill").foregroundStyle(.red)
                             Text(err)
@@ -1243,7 +1255,9 @@ private struct MCPFileDiffCard: View {
 private struct MCPDriftAdoptSheet: View {
     @Bindable var store: AppStore
     let server: MCPServerItemDTO
+    let initialSourceHarness: String?
     let initialBindTargets: [String]
+    let guidanceMessage: String?
     let onClose: () -> Void
 
     @State private var syncDirection: String = "push_canonical" // push_canonical | pull_harness
@@ -1253,7 +1267,7 @@ private struct MCPDriftAdoptSheet: View {
     @State private var submitting = false
 
     private var locale: AppLocale { store.locale }
-    private var isManagedDrift: Bool { server.isManaged }
+    private var isManagedDrift: Bool { server.isAdopted }
 
     private var orderedVariants: [MCPVariantSnapshotDTO] {
         guard let variants = server.variants else { return [] }
@@ -1274,7 +1288,7 @@ private struct MCPDriftAdoptSheet: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(isManagedDrift
                          ? L10n.t("解决跨端漂移 · \(server.name)", "Resolve Drift · \(server.name)", locale: locale)
-                         : L10n.t("选择采纳主源 · \(server.name)", "Choose Canonical Source · \(server.name)", locale: locale))
+                         : L10n.t("选主源并采纳 · \(server.name)", "Choose Source & Adopt · \(server.name)", locale: locale))
                         .font(.title3.bold())
                     Text(isManagedDrift
                          ? L10n.t(
@@ -1283,8 +1297,8 @@ private struct MCPDriftAdoptSheet: View {
                             locale: locale
                          )
                          : L10n.t(
-                            "该 MCP 在多个客户端存在不同定义，请明确选择其中一个作为 Canonical 主源。",
-                            "This MCP server has differing definitions across harnesses. Select one as the canonical source.",
+                            "该 MCP 尚未进入统一主库存，请明确选择一份配置作为权威主源。",
+                            "This MCP server is not yet in the canonical store. Choose one harness as the primary source.",
                             locale: locale
                          ))
                         .font(SKFont.secondary)
@@ -1302,15 +1316,57 @@ private struct MCPDriftAdoptSheet: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
+                    if let error = store.mcpDriftAdoptError, !error.isEmpty {
+                        HStack(alignment: .top, spacing: 8) {
+                            Image(systemName: "exclamationmark.octagon.fill")
+                                .foregroundStyle(.red)
+                                .padding(.top, 1)
+                            Text(error)
+                                .font(SKFont.secondary)
+                                .foregroundStyle(.red)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer()
+                            Button {
+                                store.mcpDriftAdoptError = nil
+                            } label: {
+                                Image(systemName: "xmark")
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.plain)
+                            .pointingHand()
+                        }
+                        .padding(10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color.red.opacity(0.09), in: RoundedRectangle(cornerRadius: 8))
+                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.red.opacity(0.32), lineWidth: 1))
+                    }
+
+                    if !isManagedDrift, let guidance = guidanceMessage, !guidance.isEmpty {
+                        HStack(alignment: .top, spacing: 8) {
+                            Image(systemName: "info.circle.fill")
+                                .foregroundStyle(.orange)
+                                .padding(.top, 1)
+                            Text(guidance)
+                                .font(SKFont.secondary)
+                                .foregroundStyle(.primary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .padding(10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color.orange.opacity(0.09), in: RoundedRectangle(cornerRadius: 8))
+                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.orange.opacity(0.30), lineWidth: 1))
+                    }
+
                     if isManagedDrift {
                         VStack(alignment: .leading, spacing: 8) {
                             Text(L10n.t("同步方向", "Sync Direction", locale: locale))
                                 .font(SKFont.secondary.weight(.semibold))
                                 .foregroundStyle(.secondary)
                             Picker("", selection: $syncDirection) {
-                                Text(L10n.t("推送主库存覆盖漂移端 (Push Canonical)", "Push Canonical to Drifted Harnesses", locale: locale))
+                                Text(L10n.t("推送主库存覆盖漂移端", "Push Canonical to Drifted Harnesses", locale: locale))
                                     .tag("push_canonical")
-                                Text(L10n.t("拉取某端配置更新主库存 (Pull Harness)", "Pull Harness into Canonical Store", locale: locale))
+                                Text(L10n.t("拉取某端配置更新主库存", "Pull Harness into Canonical Store", locale: locale))
                                     .tag("pull_harness")
                             }
                             .pickerStyle(.radioGroup)
@@ -1383,7 +1439,11 @@ private struct MCPDriftAdoptSheet: View {
         .frame(width: 700, height: 540)
         .onAppear {
             if selectedSourceHarness.isEmpty {
-                selectedSourceHarness = server.originHarness ?? candidateHarnesses.first ?? ""
+                if let initial = initialSourceHarness, candidateHarnesses.contains(initial) {
+                    selectedSourceHarness = initial
+                } else {
+                    selectedSourceHarness = server.originHarness ?? candidateHarnesses.first ?? ""
+                }
             }
             if selectedPushTargets.isEmpty {
                 let drifted = server.effectiveDriftedHarnesses
@@ -1810,20 +1870,27 @@ private struct MCPDetailSheet: View {
                     .pointingHand()
 
                     if let firstIssue = server.issues.first {
-                        Button(L10n.t("生成修复 Plan…", "Create Fix Plan…", locale: locale)) {
+                        Button(L10n.t("修复路径…", "Fix Path…", locale: locale)) {
                             onFix(server, firstIssue.harness)
                         }
                         .buttonStyle(.borderedProminent)
                         .tint(.orange)
                         .pointingHand()
-                    } else if server.isDrifted {
+                    } else if server.isUnadoptedDrifted {
+                        Button(L10n.t("选主源并采纳…", "Choose Source & Adopt…", locale: locale)) {
+                            onAdopt(server)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(.orange)
+                        .pointingHand()
+                    } else if server.isManagedDrifted {
                         Button(L10n.t("解决漂移…", "Resolve Drift…", locale: locale)) {
                             onResolveDrift(server)
                         }
                         .buttonStyle(.borderedProminent)
                         .tint(.orange)
                         .pointingHand()
-                    } else if server.effectiveManagementState == "observed" {
+                    } else if !server.isAdopted {
                         Button(L10n.t("采纳入主库存…", "Adopt…", locale: locale)) {
                             onAdopt(server)
                         }
@@ -1903,6 +1970,32 @@ private struct MCPUpsertSheet: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
+                    if let err = store.mcpUpsertError, !err.isEmpty {
+                        HStack(alignment: .top, spacing: 8) {
+                            Image(systemName: "exclamationmark.octagon.fill")
+                                .foregroundStyle(.red)
+                                .padding(.top, 1)
+                            Text(err)
+                                .font(SKFont.secondary)
+                                .foregroundStyle(.red)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer()
+                            Button {
+                                store.mcpUpsertError = nil
+                            } label: {
+                                Image(systemName: "xmark")
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.plain)
+                            .pointingHand()
+                        }
+                        .padding(10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color.red.opacity(0.09), in: RoundedRectangle(cornerRadius: 8))
+                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.red.opacity(0.32), lineWidth: 1))
+                    }
+
                     VStack(alignment: .leading, spacing: 5) {
                         Text(L10n.t("服务名称", "Server Name", locale: locale))
                             .font(SKFont.secondary.weight(.semibold))
@@ -2086,6 +2179,7 @@ private struct MCPUpsertSheet: View {
         }
         .frame(width: 580, height: 540)
         .onAppear {
+            store.mcpUpsertError = nil
             if store.mcpSecrets.isEmpty {
                 Task { await store.loadMCPSecrets() }
             }

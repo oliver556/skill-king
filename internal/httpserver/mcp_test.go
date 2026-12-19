@@ -291,7 +291,10 @@ func TestMCPPlanRoutesAndErrorStatusMapping(t *testing.T) {
 		{name: "not found -> 404", err: appmcp.ErrServerNotFound, wantStatus: http.StatusNotFound, wantCode: "not_found"},
 		{name: "external readonly -> 409", err: appmcp.ErrExternalReadonly, wantStatus: http.StatusConflict, wantCode: "mcp_external_readonly"},
 		{name: "adopt conflict -> 409", err: appmcp.ErrAdoptConflict, wantStatus: http.StatusConflict, wantCode: "mcp_adopt_conflict"},
-		{name: "not managed -> 409", err: appmcp.ErrNotManaged, wantStatus: http.StatusConflict, wantCode: "mcp_not_managed"},
+		{name: "not adopted -> 409", err: appmcp.ErrNotManaged, wantStatus: http.StatusConflict, wantCode: "mcp_not_adopted"},
+		{name: "missing secret -> 409", err: appmcp.ErrMissingSecret, wantStatus: http.StatusConflict, wantCode: "missing_secret"},
+		{name: "opencode jsonc -> 409", err: appmcp.ErrOpenCodeJSONC, wantStatus: http.StatusConflict, wantCode: "opencode_jsonc_migration_required"},
+		{name: "backup required -> 400", err: appmcp.ErrBackupRequired, wantStatus: http.StatusBadRequest, wantCode: "backup_required"},
 		{name: "invalid request -> 400", err: appmcp.ErrInvalidRequest, wantStatus: http.StatusBadRequest, wantCode: "invalid_request"},
 	}
 	for _, tc := range errorCases {
@@ -577,5 +580,41 @@ func TestMCPPhase2ProbeAndSecretsHTTPStatusMapping(t *testing.T) {
 	router.ServeHTTP(rec, httptest.NewRequest(http.MethodDelete, "/api/mcp/secrets/MISSING", nil))
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("delete missing secret status=%d want 404 body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestMCPApplyPlanErrorCodeMapping(t *testing.T) {
+	cases := []struct {
+		name       string
+		err        error
+		wantStatus int
+		wantCode   string
+	}{
+		{name: "plan expired", err: appmcp.ErrPlanExpired, wantStatus: http.StatusConflict, wantCode: "plan_expired"},
+		{name: "external readonly", err: appmcp.ErrExternalReadonly, wantStatus: http.StatusConflict, wantCode: "mcp_external_readonly"},
+		{name: "not adopted", err: appmcp.ErrNotManaged, wantStatus: http.StatusConflict, wantCode: "mcp_not_adopted"},
+		{name: "missing secret", err: appmcp.ErrMissingSecret, wantStatus: http.StatusConflict, wantCode: "missing_secret"},
+		{name: "opencode jsonc", err: appmcp.ErrOpenCodeJSONC, wantStatus: http.StatusConflict, wantCode: "opencode_jsonc_migration_required"},
+		{name: "backup required", err: appmcp.ErrBackupRequired, wantStatus: http.StatusBadRequest, wantCode: "backup_required"},
+		{name: "plan conflict", err: appmcp.ErrPlanCannotApply, wantStatus: http.StatusConflict, wantCode: "plan_conflict"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			svc := &fakeMCPService{
+				planResp: domain.Plan{ID: "mcp-plan-1", Kind: domain.PlanKindMCPAdopt, MCPServerID: "rea"},
+				applyErr: tc.err,
+			}
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodPost, "/api/plans/mcp-plan-1/apply", nil)
+			newMCPRouter(svc).ServeHTTP(rec, req)
+			if rec.Code != tc.wantStatus {
+				t.Fatalf("status=%d want=%d body=%s", rec.Code, tc.wantStatus, rec.Body.String())
+			}
+			code, _ := decodeErrorCode(t, rec.Body.Bytes())
+			if code != tc.wantCode {
+				t.Fatalf("code=%q want=%q body=%s", code, tc.wantCode, rec.Body.String())
+			}
+		})
 	}
 }

@@ -101,8 +101,15 @@ public final class AppStore {
             }
         }
     }
+    public enum ToastTone: String, Sendable, Equatable {
+        case success
+        case error
+        case info
+    }
+
     public var commandPalettePresented: Bool = false
     public var toastMessage: String?
+    public var toastTone: ToastTone = .success
     public var busyMessage: String?
 
     // Engine & Core Data
@@ -223,11 +230,16 @@ public final class AppStore {
     public var isScanningMCP: Bool = false
     public var isLoadingMCPDetail: Bool = false
     public var mcpError: String?
+    public var mcpDriftAdoptError: String?
+    public var mcpPlanError: String?
+    public var mcpUpsertError: String?
     public var selectedMCPDetail: MCPServerItemDTO?
     public var pendingMCPPlan: SkillPlanDTO?
     public var isApplyingMCPPlan: Bool = false
     public var pendingMCPDriftAdoptServer: MCPServerItemDTO?
+    public var pendingMCPDriftAdoptSourceHarness: String?
     public var pendingMCPDriftAdoptBindTargets: [String] = []
+    public var pendingMCPDriftAdoptGuidance: String?
     public var probingMCPServerIDs: Set<String> = []
     public var mcpProbeResults: [String: MCPProbeResultDTO] = [:]
     public var mcpSecretsVaultPath: String = ""
@@ -360,10 +372,11 @@ public final class AppStore {
         return false
     }
 
-    public func notify(_ msg: String) {
+    public func notify(_ msg: String, tone: ToastTone = .success) {
         toastMessage = msg
+        toastTone = tone
         Task {
-            try? await Task.sleep(for: .seconds(2.8))
+            try? await Task.sleep(for: .seconds(tone == .error ? 4.2 : 2.8))
             if toastMessage == msg { toastMessage = nil }
         }
     }
@@ -665,7 +678,7 @@ public final class AppStore {
 
     public func requestSkillBinding(skill: SkillItemDTO, harness: String, enable: Bool) async {
         guard let client = apiClient, let hash = skill.contentHash else {
-            notify("缺少内容校验 Hash，请先刷新资产")
+            notify("缺少内容校验 Hash，请先刷新资产", tone: .error)
             return
         }
         do {
@@ -674,7 +687,7 @@ public final class AppStore {
                 : try await client.createUnbindPlan(skillId: skill.id, harness: harness, expectedHash: hash)
             pendingPlan = plan
         } catch {
-            notify("生成绑定 Plan 失败：\(error.localizedDescription)")
+            notify("生成绑定 Plan 失败：\(error.localizedDescription)", tone: .error)
         }
     }
 
@@ -683,7 +696,7 @@ public final class AppStore {
         do {
             pendingPlan = try await client.createAdoptPlan(skillId: skill.id, expectedHash: hash)
         } catch {
-            notify("生成接管 Plan 失败：\(error.localizedDescription)")
+            notify("生成接管 Plan 失败：\(error.localizedDescription)", tone: .error)
         }
     }
 
@@ -692,7 +705,7 @@ public final class AppStore {
         do {
             pendingPlan = try await client.createCopyPlan(skillId: skill.id, expectedHash: hash)
         } catch {
-            notify("生成复制 Plan 失败：\(error.localizedDescription)")
+            notify("生成复制 Plan 失败：\(error.localizedDescription)", tone: .error)
         }
     }
 
@@ -701,7 +714,7 @@ public final class AppStore {
         do {
             pendingPlan = try await client.createEditPlan(skillId: skill.id, expectedHash: hash, raw: raw)
         } catch {
-            notify("生成编辑 Plan 失败：\(error.localizedDescription)")
+            notify("生成编辑 Plan 失败：\(error.localizedDescription)", tone: .error)
         }
     }
 
@@ -710,7 +723,7 @@ public final class AppStore {
         do {
             pendingPlan = try await client.createUpdatePlan(skillId: skill.id, expectedHash: hash, strategy: strategy)
         } catch {
-            notify("检查更新失败：\(error.localizedDescription)")
+            notify("检查更新失败：\(error.localizedDescription)", tone: .error)
         }
     }
 
@@ -745,7 +758,7 @@ public final class AppStore {
             notify(successMessage)
             return true
         } catch {
-            notify("更新来源失败：\(error.localizedDescription)")
+            notify("更新来源失败：\(error.localizedDescription)", tone: .error)
             return false
         }
     }
@@ -755,7 +768,7 @@ public final class AppStore {
         do {
             pendingPlan = try await client.createDeletePlan(skillId: skill.id, expectedHash: hash)
         } catch {
-            notify("生成删除 Plan 失败：\(error.localizedDescription)")
+            notify("生成删除 Plan 失败：\(error.localizedDescription)", tone: .error)
         }
     }
 
@@ -802,7 +815,7 @@ public final class AppStore {
                 notify(effectiveSkipBackup ? "已直接应用变更 Plan" : "已备份并成功应用变更 Plan")
             }
         } catch {
-            notify("应用 Plan 失败：\(error.localizedDescription)")
+            notify("应用 Plan 失败：\(error.localizedDescription)", tone: .error)
         }
     }
 
@@ -824,7 +837,7 @@ public final class AppStore {
         do {
             pendingPlan = try await client.createPluginPlan(id: plugin.id, action: action, expectedHash: plugin.contentHash ?? "")
         } catch {
-            notify("生成 Plugin Plan 失败：\(error.localizedDescription)")
+            notify("生成 Plugin Plan 失败：\(error.localizedDescription)", tone: .error)
         }
     }
 
@@ -891,7 +904,7 @@ public final class AppStore {
             return true
         } catch {
             settingsError = error.localizedDescription
-            notify("保存设置失败：\(error.localizedDescription)")
+            notify("保存设置失败：\(error.localizedDescription)", tone: .error)
             return false
         }
     }
@@ -919,7 +932,7 @@ public final class AppStore {
             notify("环境诊断完成：\(report.summary.healthy) 项健康，\(report.summary.warnings) 项警告，\(report.summary.errors) 项异常")
         } catch {
             doctorError = error.localizedDescription
-            notify("环境诊断失败：\(error.localizedDescription)")
+            notify("环境诊断失败：\(error.localizedDescription)", tone: .error)
         }
     }
 
@@ -954,7 +967,7 @@ public final class AppStore {
             tools = (try? await client.listTools())?.tools ?? tools
             return true
         } catch {
-            notify("保存工具更新源失败：\(error.localizedDescription)")
+            notify("保存工具更新源失败：\(error.localizedDescription)", tone: .error)
             return false
         }
     }
@@ -1036,7 +1049,7 @@ public final class AppStore {
                 }
             }
         } catch {
-            notify("启动工具操作失败：\(error.localizedDescription)")
+            notify("启动工具操作失败：\(error.localizedDescription)", tone: .error)
         }
     }
 
@@ -1092,7 +1105,7 @@ public final class AppStore {
             }
         } catch {
             if !Task.isCancelled && (error as? URLError)?.code != .cancelled {
-                notify("加载商城失败：\(error.localizedDescription)")
+                notify("加载商城失败：\(error.localizedDescription)", tone: .error)
             }
         }
     }
@@ -1108,7 +1121,7 @@ public final class AppStore {
                 marketplaceDetail = try await client.getMarketplaceSkill(id: id)
             } catch {
                 marketplaceDetailError = error.localizedDescription
-                notify("加载源码证据失败：\(error.localizedDescription)")
+                notify("加载源码证据失败：\(error.localizedDescription)", tone: .error)
             }
         }
     }
@@ -1119,7 +1132,7 @@ public final class AppStore {
             let intent = try await client.createMarketplaceInstallIntent(itemId: itemId)
             pendingPlan = try await client.createMarketplaceInstallPlan(intentId: intent.id)
         } catch {
-            notify("生成商城安装 Plan 失败：\(error.localizedDescription)")
+            notify("生成商城安装 Plan 失败：\(error.localizedDescription)", tone: .error)
         }
     }
 
@@ -1155,7 +1168,7 @@ public final class AppStore {
             await loadRules()
             notify("已保存规则「\(rule.title)」")
         } catch {
-            notify("保存规则失败：\(error.localizedDescription)")
+            notify("保存规则失败：\(error.localizedDescription)", tone: .error)
         }
     }
 
@@ -1166,7 +1179,7 @@ public final class AppStore {
             await loadRules()
             notify("已删除规则")
         } catch {
-            notify("删除规则失败：\(error.localizedDescription)")
+            notify("删除规则失败：\(error.localizedDescription)", tone: .error)
         }
     }
 
@@ -1177,7 +1190,7 @@ public final class AppStore {
             rules = snap.rules
             ruleTargets = snap.targets
         } catch {
-            notify("调整规则顺序失败：\(error.localizedDescription)")
+            notify("调整规则顺序失败：\(error.localizedDescription)", tone: .error)
         }
     }
 
@@ -1190,7 +1203,7 @@ public final class AppStore {
             notify(ids.isEmpty ? "已恢复默认规则顺序" : "已保存该端规则生效顺序")
             return true
         } catch {
-            notify("保存生效顺序失败：\(error.localizedDescription)")
+            notify("保存生效顺序失败：\(error.localizedDescription)", tone: .error)
             return false
         }
     }
@@ -1203,7 +1216,7 @@ public final class AppStore {
             ruleTargets = snap.targets
             return true
         } catch {
-            notify("收编失败：\(error.localizedDescription)")
+            notify("收编失败：\(error.localizedDescription)", tone: .error)
             return false
         }
     }
@@ -1222,7 +1235,7 @@ public final class AppStore {
             await loadRules()
             notify("已备份并同步 \(res.syncedTargets.count) 个客户端规则文件")
         } catch {
-            notify("同步规则失败：\(error.localizedDescription)")
+            notify("同步规则失败：\(error.localizedDescription)", tone: .error)
         }
     }
 
@@ -1257,9 +1270,7 @@ public final class AppStore {
                 locale: locale
             ))
         } catch {
-            let message = readableMCPError(error)
-            mcpError = message
-            notify(L10n.t("扫描 MCP 失败：\(message)", "MCP scan failed: \(message)", locale: locale))
+            mcpError = readableMCPError(error, fallback: L10n.t("扫描 MCP 配置失败。", "Failed to scan MCP configurations.", locale: locale))
         }
     }
 
@@ -1310,13 +1321,11 @@ public final class AppStore {
                     "探测未通过：\(id) · \(statusText)\(detail)",
                     "Probe failed: \(id) · \(statusText)\(detail)",
                     locale: locale
-                ))
+                ), tone: .error)
             }
             return result
         } catch {
-            let message = readableMCPError(error)
-            mcpError = message
-            notify(L10n.t("探测 MCP 失败：\(message)", "MCP probe failed: \(message)", locale: locale))
+            mcpError = readableMCPError(error, fallback: L10n.t("MCP 协议探测失败。", "MCP protocol probe failed.", locale: locale))
             return nil
         }
     }
@@ -1378,9 +1387,7 @@ public final class AppStore {
             }
             return true
         } catch {
-            let message = readableMCPError(error)
-            mcpSecretsError = message
-            notify(L10n.t("保存 Secret 失败：\(message)", "Failed to save secret: \(message)", locale: locale))
+            mcpSecretsError = readableMCPError(error, fallback: L10n.t("保存 Secret 失败。", "Failed to save secret.", locale: locale))
             return false
         }
     }
@@ -1412,7 +1419,6 @@ public final class AppStore {
                 message = readableMCPError(error)
             }
             mcpSecretsError = message
-            notify(message)
             return false
         }
     }
@@ -1425,44 +1431,63 @@ public final class AppStore {
         }
     }
 
-    public func openMCPDriftAdoptSheet(server: MCPServerItemDTO, bindTargets: [String] = []) {
+    public func openMCPDriftAdoptSheet(
+        server: MCPServerItemDTO,
+        sourceHarness: String? = nil,
+        bindTargets: [String] = [],
+        guidance: String? = nil
+    ) {
         guard guardMutableMCP(server) else { return }
+        mcpError = nil
+        mcpDriftAdoptError = nil
+        pendingMCPDriftAdoptSourceHarness = sourceHarness
         pendingMCPDriftAdoptBindTargets = bindTargets
+        pendingMCPDriftAdoptGuidance = guidance
         pendingMCPDriftAdoptServer = server
+    }
+
+    public func dismissMCPDriftAdoptSheet() {
+        pendingMCPDriftAdoptServer = nil
+        pendingMCPDriftAdoptSourceHarness = nil
+        pendingMCPDriftAdoptBindTargets = []
+        pendingMCPDriftAdoptGuidance = nil
+        mcpDriftAdoptError = nil
     }
 
     public func dismissPendingMCPPlan() {
         pendingMCPPlan = nil
+        mcpPlanError = nil
+        mcpError = nil
         lastMCPPlanRetrySpec = nil
     }
 
     public func handleMCPHarnessCapsuleTap(server: MCPServerItemDTO, harness: String) async {
         guard guardMutableMCP(server) else { return }
         let state = server.bindingState(for: harness)
-        switch state {
-        case "readonly_external":
+        if state == "readonly_external" {
             _ = guardMutableMCP(server)
+            return
+        }
+        if state == "broken_path" {
+            await requestMCPFixPlan(server: server, harness: harness)
+            return
+        }
+        if !server.isAdopted {
+            openMCPDriftAdoptSheet(
+                server: server,
+                sourceHarness: state == "unmanaged" ? harness : nil,
+                bindTargets: state == "disabled" ? [harness] : [],
+                guidance: L10n.mcpAdoptGuidance(locale: locale)
+            )
+            return
+        }
+        switch state {
         case "synced":
             await requestMCPUnbindPlan(server: server, harnesses: [harness])
         case "drifted":
-            openMCPDriftAdoptSheet(server: server)
-        case "broken_path":
-            await requestMCPFixPlan(server: server, harness: harness)
-        case "unmanaged":
-            if server.hasMultiVariantConflict {
-                openMCPDriftAdoptSheet(server: server)
-            } else {
-                await requestMCPAdoptPlan(server: server)
-            }
+            openMCPDriftAdoptSheet(server: server, sourceHarness: harness)
         default:
-            // "disabled" or not yet configured on this harness
-            if server.isManaged {
-                await requestMCPBindPlan(server: server, harnesses: [harness])
-            } else if server.hasMultiVariantConflict {
-                openMCPDriftAdoptSheet(server: server, bindTargets: [harness])
-            } else {
-                await requestMCPAdoptPlan(server: server, bindTargets: [harness])
-            }
+            await requestMCPBindPlan(server: server, harnesses: [harness])
         }
     }
 
@@ -1476,6 +1501,7 @@ public final class AppStore {
         guard let client = apiClient else { return false }
         guard guardMutableMCP(server) else { return false }
         mcpError = nil
+        mcpDriftAdoptError = nil
         let spec = MCPPlanRetrySpec.adopt(
             serverId: server.id,
             sourceHarness: sourceHarness,
@@ -1490,8 +1516,8 @@ public final class AppStore {
             )
             let plan = try await client.createMCPAdoptPlan(id: server.id, body: body)
             lastMCPPlanRetrySpec = spec
-            pendingMCPDriftAdoptServer = nil
-            pendingMCPDriftAdoptBindTargets = []
+            dismissMCPDriftAdoptSheet()
+            mcpPlanError = nil
             pendingMCPPlan = plan
             return true
         } catch {
@@ -1500,9 +1526,12 @@ public final class AppStore {
                 pendingMCPDriftAdoptServer = server
                 return false
             }
-            let message = readableMCPError(error)
-            mcpError = message
-            notify(L10n.t("生成 MCP 采纳计划失败：\(message)", "Failed to create MCP adopt plan: \(message)", locale: locale))
+            let message = readableMCPError(error, fallback: L10n.t("生成 MCP 采纳计划失败。", "Failed to create MCP adopt plan.", locale: locale))
+            if pendingMCPDriftAdoptServer != nil {
+                mcpDriftAdoptError = message
+            } else {
+                mcpError = message
+            }
             return false
         }
     }
@@ -1515,12 +1544,11 @@ public final class AppStore {
         do {
             let plan = try await client.createMCPBindPlan(id: server.id, harnesses: harnesses)
             lastMCPPlanRetrySpec = .bind(serverId: server.id, harnesses: harnesses)
+            mcpPlanError = nil
             pendingMCPPlan = plan
             return true
         } catch {
-            let message = readableMCPError(error)
-            mcpError = message
-            notify(L10n.t("生成 MCP 启用计划失败：\(message)", "Failed to create MCP bind plan: \(message)", locale: locale))
+            mcpError = readableMCPError(error, fallback: L10n.t("生成 MCP 启用计划失败。", "Failed to create MCP bind plan.", locale: locale))
             return false
         }
     }
@@ -1533,12 +1561,11 @@ public final class AppStore {
         do {
             let plan = try await client.createMCPUnbindPlan(id: server.id, harnesses: harnesses)
             lastMCPPlanRetrySpec = .unbind(serverId: server.id, harnesses: harnesses)
+            mcpPlanError = nil
             pendingMCPPlan = plan
             return true
         } catch {
-            let message = readableMCPError(error)
-            mcpError = message
-            notify(L10n.t("生成 MCP 停用计划失败：\(message)", "Failed to create MCP unbind plan: \(message)", locale: locale))
+            mcpError = readableMCPError(error, fallback: L10n.t("生成 MCP 停用计划失败。", "Failed to create MCP unbind plan.", locale: locale))
             return false
         }
     }
@@ -1553,6 +1580,7 @@ public final class AppStore {
         guard let client = apiClient else { return false }
         guard guardMutableMCP(server) else { return false }
         mcpError = nil
+        mcpDriftAdoptError = nil
         do {
             let body = MCPSyncPlanRequestBody(
                 direction: direction,
@@ -1566,14 +1594,17 @@ public final class AppStore {
                 sourceHarness: sourceHarness,
                 targetHarnesses: targetHarnesses
             )
-            pendingMCPDriftAdoptServer = nil
-            pendingMCPDriftAdoptBindTargets = []
+            dismissMCPDriftAdoptSheet()
+            mcpPlanError = nil
             pendingMCPPlan = plan
             return true
         } catch {
-            let message = readableMCPError(error)
-            mcpError = message
-            notify(L10n.t("生成 MCP 漂移同步计划失败：\(message)", "Failed to create MCP sync plan: \(message)", locale: locale))
+            let message = readableMCPError(error, fallback: L10n.t("生成 MCP 漂移同步计划失败。", "Failed to create MCP sync plan.", locale: locale))
+            if pendingMCPDriftAdoptServer != nil {
+                mcpDriftAdoptError = message
+            } else {
+                mcpError = message
+            }
             return false
         }
     }
@@ -1586,12 +1617,11 @@ public final class AppStore {
         do {
             let plan = try await client.createMCPFixPlan(id: server.id, harness: harness)
             lastMCPPlanRetrySpec = .fix(serverId: server.id, harness: harness)
+            mcpPlanError = nil
             pendingMCPPlan = plan
             return true
         } catch {
-            let message = readableMCPError(error)
-            mcpError = message
-            notify(L10n.t("生成 MCP 修复计划失败：\(message)", "Failed to create MCP fix plan: \(message)", locale: locale))
+            mcpError = readableMCPError(error, fallback: L10n.t("生成 MCP 修复计划失败。", "Failed to create MCP fix plan.", locale: locale))
             return false
         }
     }
@@ -1612,12 +1642,11 @@ public final class AppStore {
             )
             let plan = try await client.createMCPDeletePlan(id: server.id, body: body)
             lastMCPPlanRetrySpec = .delete(serverId: server.id, scope: scope, harnesses: harnesses)
+            mcpPlanError = nil
             pendingMCPPlan = plan
             return true
         } catch {
-            let message = readableMCPError(error)
-            mcpError = message
-            notify(L10n.t("生成 MCP 删除计划失败：\(message)", "Failed to create MCP delete plan: \(message)", locale: locale))
+            mcpError = readableMCPError(error, fallback: L10n.t("生成 MCP 删除计划失败。", "Failed to create MCP delete plan.", locale: locale))
             return false
         }
     }
@@ -1629,15 +1658,16 @@ public final class AppStore {
             return false
         }
         mcpError = nil
+        mcpUpsertError = nil
         do {
             let plan = try await client.createMCPUpsertPlan(body)
             lastMCPPlanRetrySpec = .upsert(body)
+            mcpPlanError = nil
             pendingMCPPlan = plan
             return true
         } catch {
-            let message = readableMCPError(error)
-            mcpError = message
-            notify(L10n.t("生成 MCP 写入计划失败：\(message)", "Failed to create MCP save plan: \(message)", locale: locale))
+            let message = readableMCPError(error, fallback: L10n.t("生成 MCP 写入计划失败。", "Failed to create MCP save plan.", locale: locale))
+            mcpUpsertError = message
             return false
         }
     }
@@ -1697,8 +1727,8 @@ public final class AppStore {
                 "This plan has blocking conflicts and cannot be applied. Resolve conflicts or rescan to create a new plan.",
                 locale: locale
             )
+            mcpPlanError = message
             mcpError = message
-            notify(message)
             return false
         }
         if plan.isExpired() {
@@ -1707,12 +1737,13 @@ public final class AppStore {
                 "This plan has expired (15-minute TTL). Rescan and generate a fresh plan.",
                 locale: locale
             )
+            mcpPlanError = message
             mcpError = message
-            notify(message)
             return false
         }
 
         isApplyingMCPPlan = true
+        mcpPlanError = nil
         mcpError = nil
         busyMessage = L10n.t("正在自动备份并执行 MCP 变更…", "Backing up and applying MCP plan…", locale: locale)
         defer {
@@ -1724,6 +1755,7 @@ public final class AppStore {
             // Mandatory backup invariant: never pass skipBackup=true for MCP operations.
             let result = try await client.applyPlan(planId: plan.id, skipBackup: false)
             pendingMCPPlan = nil
+            mcpPlanError = nil
             lastMCPPlanRetrySpec = nil
 
             if let snap = result.mcpSnapshot {
@@ -1753,12 +1785,12 @@ public final class AppStore {
                 "已自动备份并应用：\(L10n.mcpPlanKind(plan.kind, locale: locale))（可在日志页一键回滚）",
                 "Backed up & applied: \(L10n.mcpPlanKind(plan.kind, locale: locale)) (rollback available in Logs)",
                 locale: locale
-            ))
+            ), tone: .success)
             return true
         } catch {
-            let message = readableMCPError(error)
+            let message = readableMCPError(error, fallback: L10n.t("执行 MCP 变更计划失败。", "Failed to apply MCP plan.", locale: locale))
+            mcpPlanError = message
             mcpError = message
-            notify(L10n.t("执行 MCP 计划失败：\(message)", "Failed to apply MCP plan: \(message)", locale: locale))
             return false
         }
     }
@@ -1771,17 +1803,20 @@ public final class AppStore {
                 locale: locale
             )
             mcpError = reason
-            notify(reason)
             return false
         }
         return true
     }
 
-    private func readableMCPError(_ error: Error) -> String {
+    private func readableMCPError(_ error: Error, fallback: String? = nil) -> String {
         if let apiErr = error as? APIError {
-            return apiErr.readableMessage
+            return apiErr.localizedMessage(locale: locale, fallback: fallback)
         }
-        return error.localizedDescription
+        let desc = error.localizedDescription.trimmingCharacters(in: .whitespacesAndNewlines)
+        if locale == .zh && !desc.isEmpty && !L10n.containsCJK(desc), let fallback {
+            return fallback
+        }
+        return desc.isEmpty ? (fallback ?? L10n.t("操作失败，请重试。", "Operation failed. Please try again.", locale: locale)) : desc
     }
 
     // MARK: - Hooks
@@ -1804,7 +1839,7 @@ public final class AppStore {
             hooksSummary = res.snapshot.summary
             notify(backup ? "已备份并清理 \(res.cleanedIds.count) 处 Hook 配置" : "已直接清理 \(res.cleanedIds.count) 处 Hook 配置")
         } catch {
-            notify("清理 Hook 失败：\(error.localizedDescription)")
+            notify("清理 Hook 失败：\(error.localizedDescription)", tone: .error)
         }
     }
 
@@ -1827,7 +1862,7 @@ public final class AppStore {
             notify("已备份并同步保存 /\(name)")
             return true
         } catch {
-            notify("保存斜杠命令失败：\(error.localizedDescription)")
+            notify("保存斜杠命令失败：\(error.localizedDescription)", tone: .error)
             return false
         }
     }
@@ -1842,7 +1877,7 @@ public final class AppStore {
             commandsSummary = res.summary
             notify(skipBackup ? "已直接从所有客户端删除 /\(name)" : "已备份并从所有客户端删除 /\(name)")
         } catch {
-            notify("删除斜杠命令失败：\(error.localizedDescription)")
+            notify("删除斜杠命令失败：\(error.localizedDescription)", tone: .error)
         }
     }
 }

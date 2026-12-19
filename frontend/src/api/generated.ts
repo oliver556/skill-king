@@ -2187,6 +2187,7 @@ export interface components {
             sourceType: string;
             sourceLabel: string;
             sourceDetail?: string;
+            adopted?: boolean;
             managementState: components["schemas"]["MCPManagementState"];
             ownershipClass: components["schemas"]["MCPOwnershipClass"];
             readonlyReason?: string;

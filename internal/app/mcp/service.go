@@ -510,6 +510,7 @@ func (s *Service) buildServerItemLocked(agg *aggregatedServer, vault SecretVault
 		URL:              redactedURL,
 		Cwd:              primaryDef.Cwd,
 		TimeoutMs:        primaryDef.TimeoutMs,
+		Adopted:          agg.canonical != nil,
 		ManagementState:  managementState,
 		OwnershipClass:   agg.verdict.OwnershipClass,
 		ReadonlyReason:   agg.verdict.Reason,

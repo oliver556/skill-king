@@ -1606,4 +1606,63 @@ final class SkillKingAPIClientTests: XCTestCase {
         XCTAssertEqual(putBody?["value"] as? String, "ghp_super_secret")
         XCTAssertEqual(putBody?["description"] as? String, "Rotated PAT")
     }
+
+    func testMCPAdoptedFieldDecodingAndAPIErrorLocalizedMessages() throws {
+        let unadoptedJSON = """
+        {
+          "id": "rea",
+          "name": "rea",
+          "transport": "stdio",
+          "command": "npx",
+          "args": ["-y", "rea"],
+          "adopted": false,
+          "managementState": "drifted",
+          "ownershipClass": "portable",
+          "bindings": {"codex": true, "antigravity": true},
+          "harnessStates": {"codex": "unmanaged", "antigravity": "unmanaged"},
+          "health": "drift",
+          "healthNote": "conflict",
+          "issues": []
+        }
+        """
+        let unadopted = try JSONDecoder().decode(MCPServerItemDTO.self, from: Data(unadoptedJSON.utf8))
+        XCTAssertEqual(unadopted.adopted, false)
+        XCTAssertFalse(unadopted.isAdopted)
+        XCTAssertFalse(unadopted.isManaged)
+        XCTAssertTrue(unadopted.isUnadoptedDrifted)
+        XCTAssertFalse(unadopted.isManagedDrifted)
+
+        let adoptedJSON = unadoptedJSON
+            .replacingOccurrences(of: #""adopted": false"#, with: #""adopted": true"#)
+            .replacingOccurrences(of: #""codex": "unmanaged""#, with: #""codex": "synced""#)
+            .replacingOccurrences(of: #""antigravity": "unmanaged""#, with: #""antigravity": "drifted""#)
+        let adopted = try JSONDecoder().decode(MCPServerItemDTO.self, from: Data(adoptedJSON.utf8))
+        XCTAssertEqual(adopted.adopted, true)
+        XCTAssertTrue(adopted.isAdopted)
+        XCTAssertTrue(adopted.isManaged)
+        XCTAssertFalse(adopted.isUnadoptedDrifted)
+        XCTAssertTrue(adopted.isManagedDrifted)
+
+        let codes = [
+            "mcp_not_adopted",
+            "mcp_external_readonly",
+            "backup_required",
+            "secret_in_use",
+            "missing_secret",
+            "opencode_jsonc_migration_required",
+            "plan_expired",
+            "plan_conflict",
+        ]
+        for code in codes {
+            let err = APIError.httpStatus(
+                409,
+                #"{"error":{"code":"\#(code)","message":"MCP server must be adopted into canonical registry before binding"}}"#
+            )
+            let zh = err.localizedMessage(locale: .zh)
+            let en = err.localizedMessage(locale: .en)
+            XCTAssertTrue(L10n.containsCJK(zh), "Expected Chinese localized text for \(code), got: \(zh)")
+            XCTAssertFalse(zh.contains("MCP server must be adopted"), "Raw backend English leaked for \(code): \(zh)")
+            XCTAssertFalse(L10n.containsCJK(en), "Expected English localized text for \(code), got: \(en)")
+        }
+    }
 }

@@ -1353,6 +1353,7 @@ public struct MCPServerItemDTO: Decodable, Identifiable, Sendable, Equatable {
     public let sourceType: String?
     public let sourceLabel: String?
     public let sourceDetail: String?
+    public let adopted: Bool?
     public let managementState: String?
     public let ownershipClass: String?
     public let readonlyReason: String?
@@ -1381,9 +1382,36 @@ public struct MCPServerItemDTO: Decodable, Identifiable, Sendable, Equatable {
         effectiveManagementState == "external_readonly"
     }
 
-    public var isManaged: Bool {
+    public var isAdopted: Bool {
+        if let adopted {
+            return adopted
+        }
         let state = effectiveManagementState
-        return state == "managed" || state == "drifted" || state == "disabled"
+        if state == "managed" || state == "disabled" {
+            return true
+        }
+        if state == "observed" || state == "external_readonly" {
+            return false
+        }
+        if let originHarness, !originHarness.isEmpty {
+            return true
+        }
+        if let harnessStates, harnessStates.values.contains(where: { $0 == "synced" || $0 == "drifted" }) {
+            return true
+        }
+        return false
+    }
+
+    public var isManaged: Bool {
+        isAdopted
+    }
+
+    public var isUnadoptedDrifted: Bool {
+        !isExternalReadonly && !isAdopted && isDrifted
+    }
+
+    public var isManagedDrifted: Bool {
+        !isExternalReadonly && isAdopted && isDrifted
     }
 
     public var effectiveCommand: String? {
@@ -1475,6 +1503,7 @@ public struct MCPServerItemDTO: Decodable, Identifiable, Sendable, Equatable {
         sourceType: String? = nil,
         sourceLabel: String? = nil,
         sourceDetail: String? = nil,
+        adopted: Bool? = nil,
         managementState: String? = nil,
         ownershipClass: String? = nil,
         readonlyReason: String? = nil,
@@ -1508,6 +1537,7 @@ public struct MCPServerItemDTO: Decodable, Identifiable, Sendable, Equatable {
         self.sourceType = sourceType
         self.sourceLabel = sourceLabel
         self.sourceDetail = sourceDetail
+        self.adopted = adopted
         self.managementState = managementState
         self.ownershipClass = ownershipClass
         self.readonlyReason = readonlyReason
@@ -1531,7 +1561,7 @@ public struct MCPServerItemDTO: Decodable, Identifiable, Sendable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case id, name, transport, command, args, redactedCommand, redactedArgs, url, cwd, timeoutMs
-        case sourceType, sourceLabel, sourceDetail, managementState, ownershipClass, readonlyReason
+        case sourceType, sourceLabel, sourceDetail, adopted, managementState, ownershipClass, readonlyReason
         case originPluginId, originHarness, contentHash, configPaths, maskedEnv, maskedHeaders, secretRefs
         case redactionSummary, bindings, harnessStates, driftedHarnesses, variants, health, healthNote, issues, lastProbe
     }
@@ -1551,6 +1581,7 @@ public struct MCPServerItemDTO: Decodable, Identifiable, Sendable, Equatable {
         self.sourceType = try c.decodeIfPresent(String.self, forKey: .sourceType)
         self.sourceLabel = try c.decodeIfPresent(String.self, forKey: .sourceLabel)
         self.sourceDetail = try c.decodeIfPresent(String.self, forKey: .sourceDetail)
+        self.adopted = try c.decodeIfPresent(Bool.self, forKey: .adopted)
         self.managementState = try c.decodeIfPresent(String.self, forKey: .managementState)
         self.ownershipClass = try c.decodeIfPresent(String.self, forKey: .ownershipClass)
         self.readonlyReason = try c.decodeIfPresent(String.self, forKey: .readonlyReason)
@@ -2053,6 +2084,19 @@ public enum APIError: LocalizedError, Sendable, Equatable {
             }
         }
         return errorDescription ?? ""
+    }
+
+    public func localizedMessage(locale: AppLocale, fallback: String? = nil) -> String {
+        if let mapped = L10n.mcpErrorMessage(code: apiErrorCode, detail: parsedErrorBody?.detail, locale: locale) {
+            return mapped
+        }
+        if let parsed = parsedErrorBody, let message = parsed.message?.trimmingCharacters(in: .whitespacesAndNewlines), !message.isEmpty {
+            if locale == .zh && !L10n.containsCJK(message) {
+                return fallback ?? L10n.t("操作失败，请稍后重试。", "Operation failed. Please try again.", locale: locale)
+            }
+            return message
+        }
+        return fallback ?? L10n.t("请求失败，请稍后重试。", "Request failed. Please try again.", locale: locale)
     }
 
     public var errorDescription: String? {

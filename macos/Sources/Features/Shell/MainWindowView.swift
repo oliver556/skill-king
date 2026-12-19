@@ -387,15 +387,32 @@ struct DetailColumnView: View {
                 .padding(.bottom, store.bulkSelectedSkillIDs.isEmpty ? 18 : 78)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             } else if let toast = store.toastMessage {
+                let isError = store.toastTone == .error
+                let isInfo = store.toastTone == .info
                 HStack(spacing: 8) {
-                    Circle().fill(Color.green).frame(width: 8, height: 8)
-                    Text(toast).font(.callout.weight(.medium))
+                    if isError {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(.red)
+                    } else if isInfo {
+                        Image(systemName: "info.circle.fill")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Circle().fill(Color.green).frame(width: 8, height: 8)
+                    }
+                    Text(toast)
+                        .font(.callout.weight(.medium))
+                        .foregroundStyle(isError ? Color.red : Color.primary)
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
                 .background(.regularMaterial, in: Capsule())
                 .overlay(
-                    Capsule().stroke(Color.primary.opacity(0.12), lineWidth: 1)
+                    Capsule().fill(isError ? Color.red.opacity(0.08) : Color.clear)
+                )
+                .overlay(
+                    Capsule().stroke(isError ? Color.red.opacity(0.45) : Color.primary.opacity(0.12), lineWidth: 1)
                 )
                 .shadow(radius: 12)
                 .padding(.bottom, store.bulkSelectedSkillIDs.isEmpty ? 18 : 78)

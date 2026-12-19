@@ -4022,6 +4022,7 @@ components:
         sourceType: { type: string }
         sourceLabel: { type: string }
         sourceDetail: { type: string }
+        adopted: { type: boolean }
         managementState: { $ref: "#/components/schemas/MCPManagementState" }
         ownershipClass: { $ref: "#/components/schemas/MCPOwnershipClass" }
         readonlyReason: { type: string }

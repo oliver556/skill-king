@@ -370,3 +370,113 @@ func TestMCPForbidsSkipBackupAndBlocksStaleExternalEditAndExpiry(t *testing.T) {
 		t.Fatalf("ApplyPlan while locked error = %v, want ErrApplyLocked", err)
 	}
 }
+
+func TestMCPUnadoptedDriftedCodexAntigravityAdoptAlignAndBind(t *testing.T) {
+	home := t.TempDir()
+	data := t.TempDir()
+
+	codexPath := HarnessConfigPath(home, HarnessCodex)
+	agyPath := HarnessConfigPath(home, HarnessAntigravity)
+	_ = os.MkdirAll(filepath.Dir(codexPath), 0o755)
+	_ = os.MkdirAll(filepath.Dir(agyPath), 0o755)
+
+	_ = os.WriteFile(codexPath, []byte(`
+[mcp_servers.rea]
+command = "npx"
+args = ["-y", "rea-mcp@1.0"]
+`), 0o600)
+	_ = os.WriteFile(agyPath, []byte(`{
+  "mcpServers": {
+    "rea": {
+      "command": "npx",
+      "args": ["-y", "rea-mcp@2.0"]
+    }
+  }
+}`), 0o600)
+
+	svc := NewService(home, data)
+	svc.look = func(name string) (string, error) { return "/usr/local/bin/" + name, nil }
+
+	// 1. Before adoption: managementState=drifted, adopted=false, harnessStates=unmanaged
+	list, err := svc.List(context.Background())
+	if err != nil {
+		t.Fatalf("List() error = %v", err)
+	}
+	if len(list.Servers) != 1 {
+		t.Fatalf("len(servers) = %d, want 1", len(list.Servers))
+	}
+	rea := list.Servers[0]
+	if rea.ManagementState != ManagementDrifted {
+		t.Fatalf("managementState = %q, want %q", rea.ManagementState, ManagementDrifted)
+	}
+	if rea.Adopted {
+		t.Fatalf("expected Adopted=false for unadopted drifted MCP, got true")
+	}
+	if rea.HarnessStates[HarnessCodex] != BindingUnmanaged || rea.HarnessStates[HarnessAntigravity] != BindingUnmanaged {
+		t.Fatalf("harnessStates = %+v, want unmanaged on both", rea.HarnessStates)
+	}
+
+	// 2. Bind and Sync MUST fail with ErrNotManaged before adoption
+	if _, err := svc.CreateBindPlan(context.Background(), "rea", BindPlanRequest{Harnesses: []string{HarnessGemini}}); !errors.Is(err, ErrNotManaged) {
+		t.Fatalf("CreateBindPlan() error = %v, want ErrNotManaged", err)
+	}
+	if _, err := svc.CreateSyncPlan(context.Background(), "rea", SyncPlanRequest{Direction: "push_canonical", TargetHarnesses: []string{HarnessCodex}}); !errors.Is(err, ErrNotManaged) {
+		t.Fatalf("CreateSyncPlan() error = %v, want ErrNotManaged", err)
+	}
+
+	// 3. Adopt without sourceHarness returns ErrAdoptConflict
+	if _, err := svc.CreateAdoptPlan(context.Background(), "rea", AdoptPlanRequest{}); !errors.Is(err, ErrAdoptConflict) {
+		t.Fatalf("CreateAdoptPlan(empty source) error = %v, want ErrAdoptConflict", err)
+	}
+
+	// 4. Adopt with explicit sourceHarness=antigravity and alignOtherHarnesses=true succeeds
+	adoptPlan, err := svc.CreateAdoptPlan(context.Background(), "rea", AdoptPlanRequest{
+		SourceHarness:       HarnessAntigravity,
+		AlignOtherHarnesses: true,
+	})
+	if err != nil {
+		t.Fatalf("CreateAdoptPlan(source=antigravity) error = %v", err)
+	}
+	if !adoptPlan.CanApply {
+		t.Fatalf("expected adoptPlan.CanApply=true, conflicts=%+v", adoptPlan.Conflicts)
+	}
+	adoptRes, err := svc.ApplyPlan(context.Background(), adoptPlan.ID)
+	if err != nil {
+		t.Fatalf("ApplyPlan(adopt) error = %v", err)
+	}
+	if len(adoptRes.Snapshot.Servers) != 1 {
+		t.Fatalf("len(servers) after adopt = %d", len(adoptRes.Snapshot.Servers))
+	}
+	adoptedRea := adoptRes.Snapshot.Servers[0]
+	if !adoptedRea.Adopted {
+		t.Fatalf("expected Adopted=true after adopt")
+	}
+	if adoptedRea.ManagementState != ManagementManaged || adoptedRea.Health != HealthHealthy {
+		t.Fatalf("expected healthy managed after adopt+align, got state=%q health=%q", adoptedRea.ManagementState, adoptedRea.Health)
+	}
+	if adoptedRea.HarnessStates[HarnessCodex] != BindingSynced || adoptedRea.HarnessStates[HarnessAntigravity] != BindingSynced {
+		t.Fatalf("harnessStates after adopt+align = %+v", adoptedRea.HarnessStates)
+	}
+
+	// Verify Codex config.toml was aligned to rea-mcp@2.0
+	codexRaw, err := os.ReadFile(codexPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(codexRaw), "rea-mcp@2.0") {
+		t.Fatalf("codex config.toml not aligned to antigravity source: %s", string(codexRaw))
+	}
+
+	// 5. Subsequent bind to Gemini succeeds cleanly
+	bindPlan, err := svc.CreateBindPlan(context.Background(), "rea", BindPlanRequest{Harnesses: []string{HarnessGemini}})
+	if err != nil {
+		t.Fatalf("CreateBindPlan(gemini) after adopt error = %v", err)
+	}
+	bindRes, err := svc.ApplyPlan(context.Background(), bindPlan.ID)
+	if err != nil {
+		t.Fatalf("ApplyPlan(bind gemini) error = %v", err)
+	}
+	if bindRes.Snapshot.Servers[0].HarnessStates[HarnessGemini] != BindingSynced {
+		t.Fatalf("expected gemini synced after bind, got %+v", bindRes.Snapshot.Servers[0].HarnessStates)
+	}
+}

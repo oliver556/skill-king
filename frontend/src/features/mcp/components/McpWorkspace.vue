@@ -55,6 +55,8 @@ import {
   harnessLabel,
   hasVariantConflict,
   isApiErrorCode,
+  isServerAdopted,
+  isUnadoptedDrifted,
   resolveHarnessState,
 } from "../utils";
 import McpDetailDialog from "./McpDetailDialog.vue";
@@ -98,6 +100,7 @@ onScopeDispose(() => {
 });
 
 function flash(msg: string) {
+  errorMessage.value = "";
   notice.value = msg;
   if (noticeTimer !== undefined) {
     window.clearTimeout(noticeTimer);
@@ -203,9 +206,10 @@ async function openPlanFlow(
       options.onAdoptConflict();
       return false;
     }
-    const msg = formatMcpError(err, copy.value.planCreateFailed);
+    const msg = formatMcpError(err, copy.value.planCreateFailed, copy.value);
     if (options?.keepDialogClosedOnError) {
       planDialogOpen.value = false;
+      notice.value = "";
       errorMessage.value = msg;
     } else {
       planError.value = msg;
@@ -225,7 +229,7 @@ async function handleRetryPlan() {
     await scanMutation.mutateAsync();
     activePlan.value = await factory();
   } catch (err) {
-    planError.value = formatMcpError(err, copy.value.planCreateFailed);
+    planError.value = formatMcpError(err, copy.value.planCreateFailed, copy.value);
   } finally {
     planLoading.value = false;
   }
@@ -247,7 +251,7 @@ async function handleConfirmApply(planId: string) {
         : notices.default;
     flash(formatter(appliedName, res.operationId));
   } catch (err) {
-    planError.value = formatMcpError(err, copy.value.planApplyFailed);
+    planError.value = formatMcpError(err, copy.value.planApplyFailed, copy.value);
   }
 }
 
@@ -265,6 +269,7 @@ const driftAdoptMode = shallowRef<"adopt" | "sync">("adopt");
 const driftAdoptServer = shallowRef<MCPServerItem | null>(null);
 const driftAdoptSource = shallowRef<MCPHarnessKind | null>(null);
 const driftAdoptBindTargets = shallowRef<MCPHarnessKind[]>([]);
+const driftAdoptGuidance = shallowRef("");
 const driftAdoptError = shallowRef("");
 
 function openDriftAdoptDialog(
@@ -273,14 +278,16 @@ function openDriftAdoptDialog(
   options?: {
     sourceHarness?: MCPHarnessKind | null;
     bindTargets?: MCPHarnessKind[];
+    guidance?: string;
   },
 ) {
   errorMessage.value = "";
   driftAdoptError.value = "";
-  driftAdoptMode.value = mode;
+  driftAdoptMode.value = mode === "sync" && !isServerAdopted(server) ? "adopt" : mode;
   driftAdoptServer.value = server;
   driftAdoptSource.value = options?.sourceHarness ?? null;
   driftAdoptBindTargets.value = options?.bindTargets ?? [];
+  driftAdoptGuidance.value = options?.guidance ?? "";
   driftAdoptOpen.value = true;
 }
 
@@ -389,7 +396,7 @@ async function handleProbeServer(server: MCPServerItem) {
     probeResultsById.value = nextResults;
     probeErrorsById.value = {
       ...probeErrorsById.value,
-      [server.id]: formatMcpError(err, copy.value.probe.failedFallback),
+      [server.id]: formatMcpError(err, copy.value.probe.failedFallback, copy.value),
     };
   } finally {
     const nextProbing = { ...probingIds.value };
@@ -405,7 +412,8 @@ async function handleRescan() {
     const res = await scanMutation.mutateAsync();
     flash(copy.value.rescanDone(res.servers.length));
   } catch (err) {
-    errorMessage.value = formatMcpError(err, copy.value.scanFailed);
+    notice.value = "";
+    errorMessage.value = formatMcpError(err, copy.value.scanFailed, copy.value);
   }
 }
 
@@ -468,6 +476,18 @@ function handleCapsuleClick(server: MCPServerItem, harness: MCPHarnessKind) {
   if (state === "readonly_external" || server.managementState === "external_readonly") {
     return;
   }
+  if (state === "broken_path") {
+    triggerFix(server, harness);
+    return;
+  }
+  if (!isServerAdopted(server)) {
+    openDriftAdoptDialog("adopt", server, {
+      sourceHarness: state === "unmanaged" ? harness : null,
+      bindTargets: state === "disabled" ? [harness] : [],
+      guidance: copy.value.driftAdopt.adoptGuidance,
+    });
+    return;
+  }
   if (state === "synced") {
     void openPlanFlow(server.name, () =>
       createUnbindPlanMutation.mutateAsync({ id: server.id, payload: { harnesses: [harness] } }),
@@ -478,19 +498,7 @@ function handleCapsuleClick(server: MCPServerItem, harness: MCPHarnessKind) {
     openDriftAdoptDialog("sync", server, { sourceHarness: harness });
     return;
   }
-  if (state === "broken_path") {
-    triggerFix(server, harness);
-    return;
-  }
-  if (state === "unmanaged") {
-    triggerAdopt(server, { sourceHarness: harness });
-    return;
-  }
-  // state === "disabled"
-  if (server.managementState === "observed") {
-    triggerAdopt(server, { bindTargets: [harness] });
-    return;
-  }
+  // state === "disabled" on adopted server -> bind
   void openPlanFlow(server.name, () =>
     createBindPlanMutation.mutateAsync({ id: server.id, payload: { harnesses: [harness] } }),
   );
@@ -506,7 +514,7 @@ function capsuleTitle(server: MCPServerItem, harness: MCPHarnessKind): string {
   if (state === "drifted") return copy.value.capsuleAction.drifted(label);
   if (state === "unmanaged") return copy.value.capsuleAction.unmanaged(label);
   if (state === "broken_path") return copy.value.capsuleAction.broken_path(label);
-  return server.managementState === "observed"
+  return !isServerAdopted(server)
     ? copy.value.capsuleAction.disabledObserved(label)
     : copy.value.capsuleAction.disabledManaged(label);
 }
@@ -552,7 +560,7 @@ const filterTabs = computed<readonly { id: FilterKind; label: string }[]>(() => 
 
 const listLoadError = computed(() => {
   const err = serversQuery.error.value;
-  return err ? formatMcpError(err, copy.value.loadFailed) : "";
+  return err ? formatMcpError(err, copy.value.loadFailed, copy.value) : "";
 });
 </script>
 
@@ -827,7 +835,17 @@ const listLoadError = computed(() => {
                 {{ copy.actions.adopt }}
               </Button>
               <Button
-                v-if="srv.managementState === 'drifted'"
+                v-if="isUnadoptedDrifted(srv)"
+                size="sm"
+                variant="primary"
+                :disabled="isPlanBusy"
+                @click="openDriftAdoptDialog('adopt', srv)"
+              >
+                <GitCompare class="size-3.5" aria-hidden="true" />
+                {{ copy.actions.chooseSourceAdopt }}
+              </Button>
+              <Button
+                v-else-if="srv.managementState === 'drifted'"
                 size="sm"
                 variant="primary"
                 :disabled="isPlanBusy"
@@ -888,6 +906,7 @@ const listLoadError = computed(() => {
       :server="driftAdoptServer"
       :initial-source-harness="driftAdoptSource"
       :initial-bind-targets="driftAdoptBindTargets"
+      :guidance="driftAdoptGuidance"
       :pending="createAdoptPlanMutation.isPending.value || createSyncPlanMutation.isPending.value"
       :error="driftAdoptError"
       @update:open="driftAdoptOpen = $event"
@@ -920,7 +939,7 @@ const listLoadError = computed(() => {
       @probe="handleProbeServer"
       @edit="openEditDialog"
       @adopt="triggerAdopt"
-      @sync="openDriftAdoptDialog('sync', $event)"
+      @sync="openDriftAdoptDialog(isUnadoptedDrifted($event) ? 'adopt' : 'sync', $event)"
       @fix="triggerFix"
       @delete-bindings="triggerDelete($event, 'bindings_only')"
       @delete-all="triggerDelete($event, 'all')"

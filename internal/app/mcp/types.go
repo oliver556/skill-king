@@ -76,6 +76,7 @@ var (
 	ErrPlanHashMismatch  = errors.New("mcp plan integrity hash mismatch")
 	ErrStaleConfig       = errors.New("mcp target configuration changed externally since plan creation")
 	ErrInvalidHostConfig = errors.New("host mcp configuration file is invalid")
+	ErrMissingSecret     = errors.New("referenced mcp secret is missing from local vault")
 )
 
 type MCPIssue struct {
@@ -119,6 +120,7 @@ type MCPServerItem struct {
 	SourceType       string                        `json:"sourceType"`
 	SourceLabel      string                        `json:"sourceLabel"`
 	SourceDetail     string                        `json:"sourceDetail,omitempty"`
+	Adopted          bool                          `json:"adopted"`
 	ManagementState  string                        `json:"managementState"`
 	OwnershipClass   string                        `json:"ownershipClass"`
 	ReadonlyReason   string                        `json:"readonlyReason,omitempty"`

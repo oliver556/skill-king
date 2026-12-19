@@ -126,4 +126,31 @@ describe("McpDriftAdoptDialog", () => {
       },
     ]);
   });
+
+  it("defensively forces adopt mode and shows guidance for unadopted drifted MCP", async () => {
+    const unadoptedDrifted: MCPServerItem = {
+      ...driftedServer,
+      adopted: false,
+      managementState: "drifted",
+      harnessStates: { codex: "unmanaged", claude: "unmanaged" },
+    };
+    const { emitted } = render(McpDriftAdoptDialog, {
+      props: {
+        open: true,
+        mode: "sync",
+        server: unadoptedDrifted,
+        guidance: "跨端同步前，请先选定主源并采纳到统一库存",
+        initialBindTargets: ["gemini"],
+      },
+      global: { plugins: [createLocalePlugin()] },
+    });
+
+    const dialog = await screen.findByRole("dialog", { name: "采纳 MCP 至统一主库存 · context7" });
+    expect(within(dialog).getByText("跨端同步前，请先选定主源并采纳到统一库存")).toBeInTheDocument();
+    expect(within(dialog).queryByText("推送主库存覆盖漂移端")).not.toBeInTheDocument();
+
+    await fireEvent.click(within(dialog).getByRole("button", { name: "生成 Diff 预览" }));
+    expect(emitted().submitAdopt).toHaveLength(1);
+    expect(emitted().submitSync).toBeUndefined();
+  });
 });

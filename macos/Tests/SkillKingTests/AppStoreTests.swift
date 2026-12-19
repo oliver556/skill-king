@@ -1422,6 +1422,7 @@ final class AppStoreTests: XCTestCase {
 
     private func makeMCPServer(
         id: String,
+        adopted: Bool? = nil,
         managementState: String = "managed",
         ownershipClass: String = "portable",
         readonlyReason: String? = nil,
@@ -1436,6 +1437,7 @@ final class AppStoreTests: XCTestCase {
             transport: "stdio",
             command: "npx",
             args: ["-y", id],
+            adopted: adopted,
             managementState: managementState,
             ownershipClass: ownershipClass,
             readonlyReason: readonlyReason,
@@ -1572,8 +1574,14 @@ final class AppStoreTests: XCTestCase {
         XCTAssertEqual(store.pendingMCPPlan?.kind, "mcp_unbind")
         XCTAssertTrue(mockClient.recordedCalls.contains("createMCPUnbindPlan:codegraph:codex"))
 
-        // 3. Tap disabled gemini pill on observed single-harness server -> 1-step adopt + bindTargets
+        // 3. Tap disabled gemini pill on observed server -> opens guided adopt chooser, then adopt + bindTargets
         await store.handleMCPHarnessCapsuleTap(server: observed, harness: "gemini")
+        XCTAssertEqual(store.pendingMCPDriftAdoptServer?.id, "rea")
+        XCTAssertEqual(store.pendingMCPDriftAdoptBindTargets, ["gemini"])
+        XCTAssertEqual(store.pendingMCPDriftAdoptGuidance, L10n.mcpAdoptGuidance(locale: .zh))
+        XCTAssertFalse(mockClient.recordedCalls.contains("createMCPBindPlan:rea:gemini"))
+        let adoptOK = await store.requestMCPAdoptPlan(server: observed, sourceHarness: "antigravity", bindTargets: ["gemini"])
+        XCTAssertTrue(adoptOK)
         XCTAssertEqual(store.pendingMCPPlan?.kind, "mcp_adopt")
         XCTAssertTrue(mockClient.recordedCalls.contains("createMCPAdoptPlan:rea:targets=gemini"))
 
@@ -1706,7 +1714,12 @@ final class AppStoreTests: XCTestCase {
         )
         let applied = await store.applyPendingMCPPlan()
         XCTAssertFalse(applied)
-        XCTAssertEqual(store.mcpError, "Target config changed externally")
+        XCTAssertEqual(
+            store.mcpError,
+            L10n.mcpErrorMessage(code: "stale_content", locale: .zh)
+        )
+        XCTAssertEqual(store.mcpPlanError, store.mcpError)
+        XCTAssertNil(store.toastMessage, "Plan apply error inside sheet must not also spawn duplicate bottom toast")
         XCTAssertNotNil(store.pendingMCPPlan)
     }
 
@@ -1850,5 +1863,97 @@ final class AppStoreTests: XCTestCase {
         XCTAssertTrue(deleted)
         XCTAssertNil(store.mcpSecretsError)
         XCTAssertTrue(mockClient.recordedCalls.contains("deleteMCPSecret:TEMP_KEY"))
+    }
+
+    func testMCPUnadoptedDriftedGuidedAdoptErrorLocalizationAndToastTone() async {
+        let mockClient = MockAPIClient()
+        let unadoptedDrifted = makeMCPServer(
+            id: "rea",
+            adopted: false,
+            managementState: "drifted",
+            bindings: ["codex": true, "antigravity": true, "gemini": false],
+            harnessStates: ["codex": "unmanaged", "antigravity": "unmanaged", "gemini": "disabled"],
+            health: "drift"
+        )
+        XCTAssertFalse(unadoptedDrifted.isAdopted)
+        XCTAssertFalse(unadoptedDrifted.isManaged)
+        XCTAssertTrue(unadoptedDrifted.isUnadoptedDrifted)
+        XCTAssertFalse(unadoptedDrifted.isManagedDrifted)
+
+        let store = AppStore(apiClient: mockClient, userDefaults: defaults)
+        store.mcpServers = [unadoptedDrifted]
+
+        // 1. Tapping disabled Gemini pill on unadopted drifted MCP opens guided adopt chooser (never bind/sync)
+        await store.handleMCPHarnessCapsuleTap(server: unadoptedDrifted, harness: "gemini")
+        XCTAssertEqual(store.pendingMCPDriftAdoptServer?.id, "rea")
+        XCTAssertEqual(store.pendingMCPDriftAdoptBindTargets, ["gemini"])
+        XCTAssertEqual(store.pendingMCPDriftAdoptGuidance, "跨端同步前，请先选定主源并采纳到统一库存")
+        XCTAssertTrue(mockClient.recordedCalls.isEmpty)
+
+        // English locale guidance switches cleanly
+        store.locale = .en
+        await store.handleMCPHarnessCapsuleTap(server: unadoptedDrifted, harness: "gemini")
+        XCTAssertEqual(
+            store.pendingMCPDriftAdoptGuidance,
+            "Choose a primary source and adopt into the canonical store before syncing across harnesses."
+        )
+
+        // 2. Submitting adopt with chosen source calls plans/adopt (not plans/sync)
+        let adoptedOK = await store.requestMCPAdoptPlan(
+            server: unadoptedDrifted,
+            sourceHarness: "antigravity",
+            alignOtherHarnesses: true,
+            bindTargets: ["gemini"]
+        )
+        XCTAssertTrue(adoptedOK)
+        XCTAssertNil(store.pendingMCPDriftAdoptServer)
+        XCTAssertEqual(store.pendingMCPPlan?.kind, "mcp_adopt")
+        XCTAssertTrue(mockClient.recordedCalls.contains("createMCPAdoptPlan:rea:targets=gemini"))
+        XCTAssertFalse(mockClient.recordedCalls.contains(where: { $0.hasPrefix("createMCPSyncPlan:") }))
+
+        // 3. Error inside DriftAdoptSheet stays in sheet error (no background mcpError, no duplicate toast)
+        store.locale = .zh
+        store.openMCPDriftAdoptSheet(server: unadoptedDrifted)
+        mockClient.mcpSyncPlanHandler = { _, _ in
+            throw APIError.httpStatus(
+                409,
+                #"{"error":{"code":"mcp_not_adopted","message":"MCP server must be adopted into canonical registry before binding"}}"#
+            )
+        }
+        let syncFailed = await store.requestMCPSyncPlan(server: unadoptedDrifted, direction: "push_canonical", targetHarnesses: ["codex"])
+        XCTAssertFalse(syncFailed)
+        XCTAssertNotNil(store.mcpDriftAdoptError)
+        XCTAssertFalse(store.mcpDriftAdoptError?.contains("MCP server must be adopted") ?? true)
+        XCTAssertTrue(L10n.containsCJK(store.mcpDriftAdoptError ?? ""))
+        XCTAssertNil(store.mcpError, "Sheet error must not also duplicate into workspace top banner")
+        XCTAssertNil(store.toastMessage, "Sheet error must not also duplicate into bottom toast")
+
+        // 4. Error toast tone is strictly .error (never .success green dot)
+        mockClient.mcpProbeHandler = { id, _, _ in
+            MCPProbeResultDTO(
+                serverId: id,
+                ok: false,
+                reachable: false,
+                status: "timeout",
+                latencyMs: 5000,
+                toolCount: 0,
+                tools: [],
+                errorMessage: "timed out",
+                probedAt: "2026-12-19T12:00:00Z"
+            )
+        }
+        _ = await store.probeMCPServer(id: "rea")
+        XCTAssertNotNil(store.toastMessage)
+        XCTAssertEqual(store.toastTone, .error)
+        XCTAssertNotEqual(store.toastTone, .success)
+
+        // 5. Scan failure sets mcpError once without spawning duplicate bottom toast
+        store.toastMessage = nil
+        mockClient.mcpScanResult = .failure(
+            APIError.httpStatus(503, #"{"error":{"code":"service_unavailable","message":"MCP service unavailable"}}"#)
+        )
+        await store.scanMCPServers()
+        XCTAssertEqual(store.mcpError, L10n.mcpErrorMessage(code: "service_unavailable", locale: .zh))
+        XCTAssertNil(store.toastMessage)
     }
 }

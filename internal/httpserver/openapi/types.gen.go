@@ -2284,6 +2284,7 @@ type MCPSecretMeta struct {
 
 // MCPServerItem defines model for MCPServerItem.
 type MCPServerItem struct {
+	Adopted          *bool                             `json:"adopted,omitempty"`
 	Args             *[]string                         `json:"args,omitempty"`
 	Bindings         map[string]bool                   `json:"bindings"`
 	Command          *string                           `json:"command,omitempty"`

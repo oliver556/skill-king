@@ -423,15 +423,37 @@ func writeApplyError(w http.ResponseWriter, operationID string, err error) {
 		status = http.StatusLocked
 		code = "operation_locked"
 		message = "Another operation holds the apply lock"
+	case errors.Is(err, appmcp.ErrPlanExpired):
+		status = http.StatusConflict
+		code = "plan_expired"
+		message = "MCP Plan expired"
+	case errors.Is(err, appmcp.ErrExternalReadonly):
+		status = http.StatusConflict
+		code = "mcp_external_readonly"
+		message = "MCP server is managed by an external readonly host"
+	case errors.Is(err, appmcp.ErrNotManaged):
+		status = http.StatusConflict
+		code = "mcp_not_adopted"
+		message = "MCP server must be adopted into canonical registry before binding or syncing"
+	case errors.Is(err, appmcp.ErrMissingSecret):
+		status = http.StatusConflict
+		code = "missing_secret"
+		message = "Referenced secret is missing from local vault"
+	case errors.Is(err, appmcp.ErrOpenCodeJSONC):
+		status = http.StatusConflict
+		code = "opencode_jsonc_migration_required"
+		message = "OpenCode uses commented opencode.jsonc; migrate to opencode.json before syncing"
+	case errors.Is(err, appmcp.ErrBackupRequired):
+		status = http.StatusBadRequest
+		code = "backup_required"
+		message = "Backup is mandatory and cannot be skipped"
 	case errors.Is(err, appskills.ErrPlanNotPending),
 		errors.Is(err, appskills.ErrPlanExpired),
 		errors.Is(err, appskills.ErrPlanCannotApply),
 		errors.Is(err, appskills.ErrPlanHashMismatch),
 		errors.Is(err, appmcp.ErrPlanNotPending),
-		errors.Is(err, appmcp.ErrPlanExpired),
 		errors.Is(err, appmcp.ErrPlanCannotApply),
 		errors.Is(err, appmcp.ErrPlanHashMismatch),
-		errors.Is(err, appmcp.ErrExternalReadonly),
 		errors.Is(err, store.ErrPlanStatusMismatch):
 		status = http.StatusConflict
 		code = "plan_conflict"

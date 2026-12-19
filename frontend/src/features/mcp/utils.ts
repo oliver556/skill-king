@@ -9,11 +9,54 @@ import {
 } from "./api";
 import type { McpCopy } from "./i18n";
 
-export function formatMcpError(err: unknown, fallback: string): string {
-  if (err instanceof ApiError && err.message.trim()) return err.message;
-  if (err instanceof Error && err.message.trim()) return err.message;
+const CJK_RE = /[\u4e00-\u9fff]/;
+
+export function formatMcpError(err: unknown, fallback: string, copy?: McpCopy): string {
+  const isChineseCopy = Boolean(copy && CJK_RE.test(copy.cancel));
+  if (err instanceof ApiError) {
+    const code = err.code.trim();
+    if (copy && code && code in copy.errors) {
+      return copy.errors[code as keyof McpCopy["errors"]];
+    }
+    const msg = err.message.trim();
+    if (msg) {
+      if (isChineseCopy && !CJK_RE.test(msg)) {
+        return fallback;
+      }
+      return msg;
+    }
+    return fallback;
+  }
+  if (err instanceof Error && err.message.trim()) {
+    const msg = err.message.trim();
+    if (isChineseCopy && !CJK_RE.test(msg)) {
+      return fallback;
+    }
+    return msg;
+  }
   if (typeof err === "string" && err.trim()) return err;
   return fallback;
+}
+
+export function isServerAdopted(server: MCPServerItem): boolean {
+  if (typeof server.adopted === "boolean") {
+    return server.adopted;
+  }
+  if (server.managementState === "managed" || server.managementState === "disabled") {
+    return true;
+  }
+  if (server.managementState === "observed" || server.managementState === "external_readonly") {
+    return false;
+  }
+  if (server.originHarness) {
+    return true;
+  }
+  const states = Object.values(server.harnessStates ?? {});
+  return states.some((st) => st === "synced" || st === "drifted");
+}
+
+export function isUnadoptedDrifted(server: MCPServerItem): boolean {
+  return server.managementState === "drifted" && !isServerAdopted(server);
 }
 
 export function isApiErrorCode(err: unknown, code: string): boolean {

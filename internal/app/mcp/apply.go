@@ -556,7 +556,7 @@ func (s *Service) resolveForProjectionLocked(def ServerDefinition) (ServerDefini
 	}
 	resolved, missing := ResolveServerDefinitionSecrets(def, vault)
 	if len(missing) > 0 {
-		return ServerDefinition{}, fmt.Errorf("%w: missing referenced secret(s): %s", ErrPlanCannotApply, strings.Join(missing, ", "))
+		return ServerDefinition{}, fmt.Errorf("%w: %s", ErrMissingSecret, strings.Join(missing, ", "))
 	}
 	return resolved, nil
 }
@@ -627,6 +627,12 @@ func mcpApplyFailureCode(err error) string {
 		return "stale_content"
 	case errors.Is(err, ErrExternalReadonly):
 		return "mcp_external_readonly"
+	case errors.Is(err, ErrNotManaged):
+		return "mcp_not_adopted"
+	case errors.Is(err, ErrMissingSecret):
+		return "missing_secret"
+	case errors.Is(err, ErrOpenCodeJSONC):
+		return "opencode_jsonc_migration_required"
 	case errors.Is(err, ErrPlanCannotApply), errors.Is(err, ErrPlanNotPending), errors.Is(err, ErrPlanHashMismatch):
 		return "plan_conflict"
 	default:

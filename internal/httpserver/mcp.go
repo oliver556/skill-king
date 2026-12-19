@@ -352,7 +352,9 @@ func writeMCPPlanError(w http.ResponseWriter, err error, fallbackCode string) {
 	case errors.Is(err, appmcp.ErrAdoptConflict):
 		writeAPIError(w, http.StatusConflict, "mcp_adopt_conflict", "MCP server has conflicting definitions across harnesses; select sourceHarness explicitly", err.Error())
 	case errors.Is(err, appmcp.ErrNotManaged):
-		writeAPIError(w, http.StatusConflict, "mcp_not_managed", "MCP server must be adopted into canonical registry before binding", err.Error())
+		writeAPIError(w, http.StatusConflict, "mcp_not_adopted", "MCP server must be adopted into canonical registry before binding or syncing", err.Error())
+	case errors.Is(err, appmcp.ErrMissingSecret):
+		writeAPIError(w, http.StatusConflict, "missing_secret", "Referenced secret is missing from local vault", err.Error())
 	case errors.Is(err, appmcp.ErrOpenCodeJSONC):
 		writeAPIError(w, http.StatusConflict, "opencode_jsonc_migration_required", "OpenCode uses commented opencode.jsonc; migrate to opencode.json before syncing", err.Error())
 	case errors.Is(err, appmcp.ErrBackupRequired):
