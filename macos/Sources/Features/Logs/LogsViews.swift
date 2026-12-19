@@ -115,6 +115,7 @@ struct LogsWorkspaceView: View {
 
         for op in store.operations {
             let rawKind = (op.kind ?? "skill").lowercased()
+            let isMCPOp = rawKind.hasPrefix("mcp_") || (op.mcpServerId != nil && !(op.mcpServerId ?? "").isEmpty)
             let (sKey, sLabel, sColor) = normalizeOpStatus(op.status)
             let detailText: String? = {
                 var parts: [String] = []
@@ -133,12 +134,12 @@ struct LogsWorkspaceView: View {
             }()
             rows.append(UnifiedOpRow(
                 id: "op-\(op.id)",
-                typeKey: "skill",
-                typeLabel: "Skill",
-                typeColor: .accentColor,
+                typeKey: isMCPOp ? "mcp" : "skill",
+                typeLabel: isMCPOp ? "MCP" : "Skill",
+                typeColor: isMCPOp ? .teal : .accentColor,
                 actionKey: actionCategory(for: rawKind),
                 actionLabel: localizeAction(rawKind),
-                target: resolveSkillName(op.skillId, fallbackId: op.id),
+                target: isMCPOp ? (op.mcpServerId ?? String(op.id.prefix(12))) : resolveSkillName(op.skillId, fallbackId: op.id),
                 detail: detailText,
                 timestamp: op.startedAt ?? "-",
                 statusKey: sKey,
@@ -204,6 +205,7 @@ struct LogsWorkspaceView: View {
                 Picker("类型", selection: $opTypeFilter) {
                     Text("全部类型").tag("all")
                     Text("Skill").tag("skill")
+                    Text("MCP").tag("mcp")
                     Text("Plugin").tag("plugin")
                     Text("AI 工具").tag("tool")
                 }
@@ -574,6 +576,13 @@ struct LogsWorkspaceView: View {
         case "disable": return "停用"
         case "delete": return "删除 Skill"
         case "rollback": return "手动回滚"
+        case "mcp_adopt": return "采纳 MCP"
+        case "mcp_upsert": return "写入 MCP"
+        case "mcp_bind": return "启用 MCP"
+        case "mcp_unbind": return "停用 MCP"
+        case "mcp_sync": return "同步 MCP 漂移"
+        case "mcp_fix": return "修复 MCP"
+        case "mcp_delete": return "删除 MCP"
         default: return raw
         }
     }

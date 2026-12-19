@@ -22,7 +22,7 @@ struct HarnessLogoView: View {
 
     private var fallbackBrandBadge: (symbol: String, text: String?, color: Color) {
         switch harnessID {
-        case "gemini_cli":
+        case "gemini_cli", "gemini":
             return ("sparkles", nil, Color(red: 0.28, green: 0.56, blue: 0.98))
         case "qwen_code":
             return ("chevron.left.forwardslash.chevron.right", "Q", Color(red: 0.45, green: 0.36, blue: 0.96))

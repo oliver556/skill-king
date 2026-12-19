@@ -13,6 +13,9 @@ type Paths struct {
 	HomeDir                string
 	DataDir                string
 	SharedSkillsDir        string
+	SharedMCPDir           string
+	MCPRegistryFile        string
+	MCPSecretsFile         string
 	SkillSnapshotsDir      string
 	PluginPackagesDir      string
 	PluginInstallationsDir string
@@ -49,6 +52,9 @@ func ResolvePaths(frontendDist string) (Paths, error) {
 		HomeDir:                homeDir,
 		DataDir:                dataDir,
 		SharedSkillsDir:        filepath.Join(dataDir, "shared", "skills"),
+		SharedMCPDir:           filepath.Join(dataDir, "shared", "mcp"),
+		MCPRegistryFile:        filepath.Join(dataDir, "shared", "mcp", "mcp_registry.json"),
+		MCPSecretsFile:         filepath.Join(dataDir, "secrets", "mcp_secrets.json"),
 		SkillSnapshotsDir:      filepath.Join(dataDir, "snapshots", "skills"),
 		PluginPackagesDir:      filepath.Join(dataDir, "plugins", "packages"),
 		PluginInstallationsDir: filepath.Join(dataDir, "plugins", "installations"),
@@ -143,4 +149,21 @@ func resolveConfiguredDataDir(path string) (string, error) {
 		return "", fmt.Errorf("resolve SKILL_KING_DATA_DIR %q: %w", cleaned, err)
 	}
 	return filepath.Clean(resolved), nil
+}
+
+// MCPAllowedConfigFiles returns the exact 6 per-harness MCP config file paths under homeDir.
+// These paths are registered as exact file allowlist entries (never allowing all of $HOME).
+func MCPAllowedConfigFiles(homeDir string) []string {
+	homeDir = strings.TrimSpace(homeDir)
+	if homeDir == "" {
+		return nil
+	}
+	return []string{
+		filepath.Join(homeDir, ".codex", "config.toml"),
+		filepath.Join(homeDir, ".gemini", "config", "mcp_config.json"),
+		filepath.Join(homeDir, ".claude.json"),
+		filepath.Join(homeDir, ".cursor", "mcp.json"),
+		filepath.Join(homeDir, ".config", "opencode", "opencode.json"),
+		filepath.Join(homeDir, ".gemini", "settings.json"),
+	}
 }

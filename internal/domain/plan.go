@@ -23,6 +23,13 @@ const (
 	PlanKindPluginUpdate       PlanKind = "plugin_update"
 	PlanKindPluginUninstall    PlanKind = "plugin_uninstall"
 	PlanKindRollback           PlanKind = "rollback"
+	PlanKindMCPAdopt           PlanKind = "mcp_adopt"
+	PlanKindMCPUpsert          PlanKind = "mcp_upsert"
+	PlanKindMCPBind            PlanKind = "mcp_bind"
+	PlanKindMCPUnbind          PlanKind = "mcp_unbind"
+	PlanKindMCPSync            PlanKind = "mcp_sync"
+	PlanKindMCPFix             PlanKind = "mcp_fix"
+	PlanKindMCPDelete          PlanKind = "mcp_delete"
 )
 
 func (kind PlanKind) Plugin() bool {
@@ -32,6 +39,35 @@ func (kind PlanKind) Plugin() bool {
 	default:
 		return false
 	}
+}
+
+func (kind PlanKind) MCP() bool {
+	switch kind {
+	case PlanKindMCPAdopt, PlanKindMCPUpsert, PlanKindMCPBind, PlanKindMCPUnbind, PlanKindMCPSync, PlanKindMCPFix, PlanKindMCPDelete:
+		return true
+	default:
+		return false
+	}
+}
+
+type MCPFileDiff struct {
+	Harness     string `json:"harness,omitempty"`
+	Path        string `json:"path"`
+	Kind        string `json:"kind"` // "created" | "modified" | "deleted" | "unchanged"
+	UnifiedDiff string `json:"unifiedDiff"`
+}
+
+type MCPPlanContext struct {
+	ServerID            string            `json:"serverId"`
+	SourceHarness       string            `json:"sourceHarness,omitempty"`
+	Direction           string            `json:"direction,omitempty"`
+	Scope               string            `json:"scope,omitempty"`
+	AlignOtherHarnesses bool              `json:"alignOtherHarnesses,omitempty"`
+	AffectedHarnesses   []string          `json:"affectedHarnesses"`
+	BindTargets         []string          `json:"bindTargets,omitempty"`
+	FileDiffs           []MCPFileDiff     `json:"fileDiffs"`
+	ExpectedFileHashes  map[string]string `json:"expectedFileHashes,omitempty"`
+	ExpectedRegistryHash string           `json:"expectedRegistryHash,omitempty"`
 }
 
 type MarketplaceIdentity struct {
@@ -135,6 +171,7 @@ type Plan struct {
 	ID                  string               `json:"id"`
 	SkillID             string               `json:"skillId"`
 	PluginID            string               `json:"pluginId,omitempty"`
+	MCPServerID         string               `json:"mcpServerId,omitempty"`
 	Kind                PlanKind             `json:"kind"`
 	Status              PlanStatus           `json:"status"`
 	SnapshotID          string               `json:"snapshotId"`
@@ -145,6 +182,7 @@ type Plan struct {
 	Provenance          SkillProvenance      `json:"provenance,omitzero"`
 	Marketplace         *MarketplaceIdentity `json:"marketplace,omitempty"`
 	Plugin              *PluginPlanContext   `json:"plugin,omitempty"`
+	MCP                 *MCPPlanContext      `json:"mcp,omitempty"`
 	OriginPluginID      string               `json:"originPluginId,omitempty"`
 	RollbackOperationID string               `json:"rollbackOperationId,omitempty"`
 	BindingTargets      []SkillBindingTarget `json:"bindingTargets,omitempty"`

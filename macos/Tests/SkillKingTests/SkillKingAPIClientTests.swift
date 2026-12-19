@@ -633,7 +633,7 @@ final class SkillKingAPIClientTests: XCTestCase {
         }
 
         let client = makeClient()
-        _ = try await client.deleteMCPServer(id: "srv-1", skipBackup: true)
+        _ = try await client.deleteMCPServer(id: "srv-1")
         _ = try await client.deleteCommand(name: "review", skipBackup: true)
         let cleaned = try await client.cleanHooks(ids: ["hk-1"], backup: true)
         try await client.deleteRule(id: "rule-1")
@@ -644,7 +644,7 @@ final class SkillKingAPIClientTests: XCTestCase {
 
         let calls = recorder.all
         XCTAssertEqual(calls[0].method, "DELETE")
-        XCTAssertEqual(calls[0].query, "backup=false")
+        XCTAssertNil(calls[0].query, "MCP delete must never send backup=false / skipBackup=true")
         XCTAssertEqual(calls[1].method, "DELETE")
         XCTAssertEqual(calls[1].query, "backup=false")
         XCTAssertEqual(calls[2].method, "POST")
@@ -1080,5 +1080,530 @@ final class SkillKingAPIClientTests: XCTestCase {
         XCTAssertEqual(captured[0].path, "/api/doctor")
         XCTAssertEqual(captured[1].method, "POST")
         XCTAssertEqual(captured[1].path, "/api/doctor/run")
+    }
+
+    // MARK: - Stage 1 MCP 6-Harness Unified Management & Plan/Apply
+
+    func testDecodeStage1MCPListScanDetailAndAllPlanEndpoints() async throws {
+        let recorder = RequestRecorder()
+        let mcpListJSON = """
+        {
+          "servers": [
+            {
+              "id": "rea",
+              "name": "rea",
+              "transport": "stdio",
+              "command": "npx",
+              "args": ["-y", "reverse-engineer-anything-mcp"],
+              "sourceType": "npx_cache",
+              "sourceLabel": "npx 工具",
+              "sourceDetail": "Installed via npx",
+              "managementState": "observed",
+              "ownershipClass": "portable",
+              "originHarness": "antigravity",
+              "configPaths": {
+                "antigravity": "/sandbox/.gemini/config/mcp_config.json"
+              },
+              "bindings": {
+                "codex": false,
+                "antigravity": true,
+                "claude": false,
+                "cursor": false,
+                "opencode": false,
+                "gemini": false
+              },
+              "harnessStates": {
+                "codex": "disabled",
+                "antigravity": "unmanaged",
+                "claude": "disabled",
+                "cursor": "disabled",
+                "opencode": "disabled",
+                "gemini": "disabled"
+              },
+              "variants": {
+                "antigravity": {
+                  "harness": "antigravity",
+                  "configPath": "/sandbox/.gemini/config/mcp_config.json",
+                  "transport": "stdio",
+                  "command": "npx",
+                  "args": ["-y", "reverse-engineer-anything-mcp"],
+                  "bindingState": "unmanaged",
+                  "fingerprint": "sha256:aaa111"
+                }
+              },
+              "health": "healthy",
+              "healthNote": "ok",
+              "issues": []
+            },
+            {
+              "id": "Dimo-superagent-mcp",
+              "name": "Dimo-superagent-mcp",
+              "transport": "stdio",
+              "command": "/Applications/Dimo.app/Contents/MacOS/dimo-mcp",
+              "args": ["--parent-pid", "12345", "--server-token", "••••••••"],
+              "sourceType": "external_app",
+              "sourceLabel": "Dimo.app",
+              "managementState": "external_readonly",
+              "ownershipClass": "external_ephemeral",
+              "readonlyReason": "包含动态父进程参数（--parent-pid），禁止跨端同步",
+              "redactionSummary": {"envCount": 1, "argCount": 1, "headerCount": 0, "urlRedacted": false},
+              "maskedEnv": {"DIMO_SECRET": "••••••••"},
+              "bindings": {
+                "codex": false,
+                "antigravity": true,
+                "claude": false,
+                "cursor": false,
+                "opencode": false,
+                "gemini": false
+              },
+              "harnessStates": {
+                "codex": "disabled",
+                "antigravity": "readonly_external",
+                "claude": "disabled",
+                "cursor": "disabled",
+                "opencode": "disabled",
+                "gemini": "disabled"
+              },
+              "health": "healthy",
+              "healthNote": "external readonly",
+              "issues": []
+            }
+          ],
+          "summary": {
+            "total": 2,
+            "healthy": 2,
+            "issues": 0,
+            "managed": 0,
+            "observed": 1,
+            "drifted": 0,
+            "readonly": 1
+          }
+        }
+        """
+
+        let planJSON: @Sendable (String, String, Bool) -> String = { id, kind, canApply in
+            """
+            {
+              "id": "\(id)",
+              "mcpServerId": "rea",
+              "kind": "\(kind)",
+              "status": "draft",
+              "sourcePath": "/sandbox/sk/shared/mcp/mcp_registry.json",
+              "targetPath": "/sandbox/.gemini/settings.json",
+              "expectedContentHash": "sha256:abc",
+              "risks": ["Backup will be created automatically before writing."],
+              "conflicts": \(canApply ? "[]" : #"[{"code":"opencode_jsonc_migration_required","message":"OpenCode uses commented opencode.jsonc","path":"/sandbox/.config/opencode/opencode.jsonc"}]"#),
+              "actions": [{"kind": "project_mcp_config", "description": "Project rea to gemini", "targetPath": "/sandbox/.gemini/settings.json"}],
+              "mcp": {
+                "serverId": "rea",
+                "affectedHarnesses": \(kind == "mcp_adopt" ? "null" : #"["gemini"]"#),
+                "fileDiffs": [
+                  {
+                    "harness": "gemini",
+                    "path": "/sandbox/.gemini/settings.json",
+                    "kind": "modified",
+                    "unifiedDiff": "--- a/settings.json\\n+++ b/settings.json\\n@@ -1,2 +1,4 @@\\n+  \\"rea\\": { \\"command\\": \\"npx\\" }"
+                  }
+                ]
+              },
+              "canApply": \(canApply ? "true" : "false"),
+              "createdAt": "2026-12-19T10:00:00Z",
+              "expiresAt": "2099-12-19T10:15:00Z"
+            }
+            """
+        }
+
+        MockURLProtocol.register(host: testHost) { request in
+            recorder.record(request)
+            switch (request.httpMethod, request.url?.path) {
+            case ("POST", "/api/mcp/servers/scan"):
+                return Self.jsonResponse(for: request, json: mcpListJSON)
+            case ("GET", "/api/mcp/servers/rea"):
+                return Self.jsonResponse(
+                    for: request,
+                    json: """
+                    {
+                      "id": "rea",
+                      "name": "rea",
+                      "transport": "stdio",
+                      "command": "npx",
+                      "args": ["-y", "reverse-engineer-anything-mcp"],
+                      "managementState": "drifted",
+                      "ownershipClass": "portable",
+                      "driftedHarnesses": ["codex"],
+                      "bindings": {"codex": true, "gemini": true},
+                      "harnessStates": {"codex": "drifted", "gemini": "synced"},
+                      "health": "drift",
+                      "healthNote": "codex differs",
+                      "issues": []
+                    }
+                    """
+                )
+            case ("POST", "/api/mcp/servers/rea/plans/adopt"):
+                return Self.jsonResponse(for: request, status: 201, json: planJSON("p-adopt", "mcp_adopt", true))
+            case ("POST", "/api/mcp/servers/rea/plans/bind"):
+                return Self.jsonResponse(for: request, status: 201, json: planJSON("p-bind", "mcp_bind", true))
+            case ("POST", "/api/mcp/servers/rea/plans/unbind"):
+                return Self.jsonResponse(for: request, status: 201, json: planJSON("p-unbind", "mcp_unbind", true))
+            case ("POST", "/api/mcp/servers/rea/plans/sync"):
+                return Self.jsonResponse(for: request, status: 201, json: planJSON("p-sync", "mcp_sync", true))
+            case ("POST", "/api/mcp/servers/rea/plans/fix"):
+                return Self.jsonResponse(for: request, status: 201, json: planJSON("p-fix", "mcp_fix", true))
+            case ("POST", "/api/mcp/servers/rea/plans/delete"):
+                return Self.jsonResponse(for: request, status: 201, json: planJSON("p-delete", "mcp_delete", true))
+            case ("POST", "/api/mcp/plans/upsert"):
+                return Self.jsonResponse(for: request, status: 201, json: planJSON("p-upsert", "mcp_upsert", false))
+            case ("POST", "/api/plans/p-bind/apply"):
+                return Self.jsonResponse(
+                    for: request,
+                    json: """
+                    {
+                      "operationId": "op-mcp-1",
+                      "planId": "p-bind",
+                      "applied": true,
+                      "rolledBack": false,
+                      "completedAt": "2026-12-19T10:01:00Z",
+                      "mcpSnapshot": \(mcpListJSON)
+                    }
+                    """
+                )
+            default:
+                return Self.jsonResponse(for: request, status: 404, json: "{}")
+            }
+        }
+
+        let client = makeClient()
+
+        let scanned = try await client.scanMCPServers()
+        XCTAssertEqual(scanned.summary.total, 2)
+        XCTAssertEqual(scanned.summary.observed, 1)
+        XCTAssertEqual(scanned.summary.readonly, 1)
+        XCTAssertEqual(scanned.servers.count, 2)
+        XCTAssertEqual(scanned.servers[0].bindings["gemini"], false)
+        XCTAssertEqual(scanned.servers[0].bindingState(for: "antigravity"), "unmanaged")
+        XCTAssertTrue(scanned.servers[1].isExternalReadonly)
+        XCTAssertEqual(scanned.servers[1].redactionSummary?.argCount, 1)
+        XCTAssertEqual(scanned.servers[1].displayCommandLine, "/Applications/Dimo.app/Contents/MacOS/dimo-mcp --parent-pid 12345 --server-token ••••••••")
+
+        let detail = try await client.getMCPServer(id: "rea")
+        XCTAssertEqual(detail.effectiveManagementState, "drifted")
+        XCTAssertTrue(detail.isDrifted)
+        XCTAssertEqual(detail.effectiveDriftedHarnesses, ["codex"])
+
+        let adoptPlan = try await client.createMCPAdoptPlan(
+            id: "rea",
+            body: MCPAdoptPlanRequestBody(sourceHarness: "antigravity", alignOtherHarnesses: true, bindTargets: ["gemini"])
+        )
+        XCTAssertEqual(adoptPlan.kind, "mcp_adopt")
+        XCTAssertTrue(adoptPlan.isMCPPlan)
+        XCTAssertEqual(adoptPlan.mcp?.affectedHarnesses, []) // null decoded safely as []
+        XCTAssertEqual(adoptPlan.mcp?.fileDiffs.first?.harness, "gemini")
+
+        let bindPlan = try await client.createMCPBindPlan(id: "rea", harnesses: ["gemini"])
+        XCTAssertEqual(bindPlan.id, "p-bind")
+        XCTAssertTrue(bindPlan.canApply)
+        XCTAssertFalse(bindPlan.isExpired())
+
+        let unbindPlan = try await client.createMCPUnbindPlan(id: "rea", harnesses: ["codex"])
+        XCTAssertEqual(unbindPlan.kind, "mcp_unbind")
+
+        let syncPlan = try await client.createMCPSyncPlan(
+            id: "rea",
+            body: MCPSyncPlanRequestBody(direction: "push_canonical", targetHarnesses: ["codex"])
+        )
+        XCTAssertEqual(syncPlan.kind, "mcp_sync")
+
+        let fixPlan = try await client.createMCPFixPlan(id: "rea", harness: "codex")
+        XCTAssertEqual(fixPlan.kind, "mcp_fix")
+
+        let deletePlan = try await client.createMCPDeletePlan(id: "rea", body: MCPDeletePlanRequestBody(scope: "all"))
+        XCTAssertEqual(deletePlan.kind, "mcp_delete")
+
+        let upsertPlan = try await client.createMCPUpsertPlan(
+            UpsertMCPRequestBody(
+                name: "rea",
+                transport: "stdio",
+                command: "npx",
+                args: ["-y", "rea"],
+                url: "",
+                env: [:],
+                targets: ["opencode": true, "gemini": true]
+            )
+        )
+        XCTAssertFalse(upsertPlan.canApply)
+        XCTAssertEqual(upsertPlan.conflicts?.first?.code, "opencode_jsonc_migration_required")
+
+        let applyResp = try await client.applyPlan(planId: "p-bind")
+        XCTAssertEqual(applyResp.operationId, "op-mcp-1")
+        XCTAssertEqual(applyResp.applied, true)
+        XCTAssertEqual(applyResp.rolledBack, false)
+        XCTAssertEqual(applyResp.mcpSnapshot?.servers.count, 2)
+
+        let calls = recorder.all
+        XCTAssertEqual(calls.last?.method, "POST")
+        XCTAssertEqual(calls.last?.path, "/api/plans/p-bind/apply")
+        XCTAssertNil(calls.last?.body, "MCP apply must never send skipBackup=true payload")
+    }
+
+    func testAPIErrorParsesStructuredMCPErrorCodeAndMessage() async {
+        MockURLProtocol.register(host: testHost) { request in
+            Self.jsonResponse(
+                for: request,
+                status: 409,
+                json: #"{"error":{"code":"mcp_external_readonly","message":"MCP server is readonly","detail":"--parent-pid detected"}}"#
+            )
+        }
+
+        let client = makeClient()
+        do {
+            _ = try await client.createMCPBindPlan(id: "Dimo-superagent-mcp", harnesses: ["gemini"])
+            XCTFail("Expected 409 APIError")
+        } catch let err as APIError {
+            XCTAssertEqual(err.statusCode, 409)
+            XCTAssertEqual(err.apiErrorCode, "mcp_external_readonly")
+            XCTAssertTrue(err.readableMessage.contains("MCP server is readonly"))
+            XCTAssertTrue(err.readableMessage.contains("--parent-pid detected"))
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
+    }
+
+    // MARK: - Stage 3-B Phase 2 MCP Protocol Probe & 0600 Secret Vault
+
+    func testDecodeMCPProbeSuccessFailureAndNullToolsArray() async throws {
+        let recorder = RequestRecorder()
+        MockURLProtocol.register(host: testHost) { request in
+            recorder.record(request)
+            switch (request.httpMethod, request.url?.path) {
+            case ("POST", "/api/mcp/servers/github/probe"):
+                return Self.jsonResponse(
+                    for: request,
+                    json: """
+                    {
+                      "serverId": "github",
+                      "harness": "codex",
+                      "ok": true,
+                      "reachable": true,
+                      "status": "ok",
+                      "latencyMs": 120,
+                      "protocolVersion": "2025-03-26",
+                      "serverName": "github-mcp-server",
+                      "serverVersion": "1.4.2",
+                      "toolCount": 229,
+                      "tools": [
+                        {"name": "create_issue", "description": "Create a GitHub issue"},
+                        {"name": "list_pull_requests", "description": "List repository PRs"}
+                      ],
+                      "toolsTruncated": true,
+                      "probedAt": "2026-12-19T11:00:00Z"
+                    }
+                    """
+                )
+            case ("POST", "/api/mcp/servers/slow-mcp/probe"):
+                return Self.jsonResponse(
+                    for: request,
+                    json: """
+                    {
+                      "serverId": "slow-mcp",
+                      "ok": false,
+                      "reachable": false,
+                      "status": "timeout",
+                      "latencyMs": 5000,
+                      "toolCount": 0,
+                      "tools": null,
+                      "errorMessage": "probe timed out after 5s",
+                      "stderrSnippet": "token=•••••••• connection refused",
+                      "probedAt": "2026-12-19T11:01:00Z"
+                    }
+                    """
+                )
+            case ("GET", "/api/mcp/servers/github"):
+                return Self.jsonResponse(
+                    for: request,
+                    json: """
+                    {
+                      "id": "github",
+                      "name": "github",
+                      "transport": "stdio",
+                      "command": "npx",
+                      "args": ["-y", "@modelcontextprotocol/server-github"],
+                      "managementState": "managed",
+                      "ownershipClass": "portable",
+                      "secretRefs": ["GITHUB_TOKEN"],
+                      "bindings": {"codex": true, "gemini": true},
+                      "harnessStates": {"codex": "synced", "gemini": "synced"},
+                      "health": "healthy",
+                      "healthNote": "ok",
+                      "issues": [],
+                      "lastProbe": {
+                        "serverId": "github",
+                        "ok": true,
+                        "reachable": true,
+                        "status": "ok",
+                        "latencyMs": 120,
+                        "toolCount": 229,
+                        "tools": null,
+                        "probedAt": "2026-12-19T11:00:00Z"
+                      }
+                    }
+                    """
+                )
+            default:
+                return Self.jsonResponse(for: request, status: 404, json: "{}")
+            }
+        }
+
+        let client = makeClient()
+
+        let okProbe = try await client.probeMCPServer(id: "github", harness: "codex", timeoutMs: 8000)
+        XCTAssertTrue(okProbe.ok)
+        XCTAssertTrue(okProbe.reachable)
+        XCTAssertTrue(okProbe.isHealthy)
+        XCTAssertEqual(okProbe.status, "ok")
+        XCTAssertEqual(okProbe.latencyMs, 120)
+        XCTAssertEqual(okProbe.protocolVersion, "2025-03-26")
+        XCTAssertEqual(okProbe.serverName, "github-mcp-server")
+        XCTAssertEqual(okProbe.serverVersion, "1.4.2")
+        XCTAssertEqual(okProbe.toolCount, 229)
+        XCTAssertTrue(okProbe.toolsTruncated)
+        XCTAssertEqual(okProbe.tools.count, 2)
+        XCTAssertEqual(okProbe.tools[0].name, "create_issue")
+        XCTAssertEqual(okProbe.tools[0].description, "Create a GitHub issue")
+
+        let failProbe = try await client.probeMCPServer(id: "slow-mcp")
+        XCTAssertFalse(failProbe.ok)
+        XCTAssertFalse(failProbe.isHealthy)
+        XCTAssertEqual(failProbe.status, "timeout")
+        XCTAssertEqual(failProbe.tools, [], "Go null tools slice must decode safely as empty array")
+        XCTAssertEqual(failProbe.errorMessage, "probe timed out after 5s")
+        XCTAssertEqual(failProbe.stderrSnippet, "token=•••••••• connection refused")
+
+        let detail = try await client.getMCPServer(id: "github")
+        XCTAssertEqual(detail.secretRefs, ["GITHUB_TOKEN"])
+        XCTAssertEqual(detail.lastProbe?.toolCount, 229)
+        XCTAssertEqual(detail.lastProbe?.tools, [])
+
+        let calls = recorder.all
+        XCTAssertEqual(calls[0].method, "POST")
+        XCTAssertEqual(calls[0].path, "/api/mcp/servers/github/probe")
+        let probeBody = try JSONSerialization.jsonObject(with: try XCTUnwrap(calls[0].body)) as? [String: Any]
+        XCTAssertEqual(probeBody?["harness"] as? String, "codex")
+        XCTAssertEqual(probeBody?["timeoutMs"] as? Int, 8000)
+    }
+
+    func testMCPSecretsListPutDeleteNullSlicesAnd409SecretInUse() async throws {
+        final class CounterBox: @unchecked Sendable {
+            private let lock = NSLock()
+            private var value = 0
+            func next() -> Int {
+                lock.lock()
+                defer { lock.unlock() }
+                value += 1
+                return value
+            }
+        }
+        let recorder = RequestRecorder()
+        let listCounter = CounterBox()
+        MockURLProtocol.register(host: testHost) { request in
+            recorder.record(request)
+            switch (request.httpMethod, request.url?.path) {
+            case ("GET", "/api/mcp/secrets"):
+                let callIndex = listCounter.next()
+                if callIndex == 1 {
+                    return Self.jsonResponse(
+                        for: request,
+                        json: """
+                        {
+                          "vaultPath": "/sandbox/sk/secrets/mcp_secrets.json",
+                          "permissionsOk": true,
+                          "secrets": [
+                            {
+                              "name": "GITHUB_TOKEN",
+                              "description": "GitHub PAT",
+                              "referencedBy": ["github"],
+                              "updatedAt": "2026-12-19T11:05:00Z"
+                            },
+                            {
+                              "name": "UNUSED_KEY",
+                              "referencedBy": null,
+                              "updatedAt": "2026-12-19T11:06:00Z"
+                            }
+                          ]
+                        }
+                        """
+                    )
+                }
+                return Self.jsonResponse(
+                    for: request,
+                    json: """
+                    {
+                      "vaultPath": "/sandbox/sk/secrets/mcp_secrets.json",
+                      "permissionsOk": true,
+                      "secrets": null
+                    }
+                    """
+                )
+            case ("PUT", "/api/mcp/secrets/GITHUB_TOKEN"):
+                return Self.jsonResponse(
+                    for: request,
+                    json: """
+                    {
+                      "name": "GITHUB_TOKEN",
+                      "description": "Rotated PAT",
+                      "referencedBy": ["github"],
+                      "updatedAt": "2026-12-19T11:10:00Z"
+                    }
+                    """
+                )
+            case ("DELETE", "/api/mcp/secrets/UNUSED_KEY"):
+                return Self.jsonResponse(for: request, json: #"{"deleted":true,"name":"UNUSED_KEY"}"#)
+            case ("DELETE", "/api/mcp/secrets/GITHUB_TOKEN"):
+                return Self.jsonResponse(
+                    for: request,
+                    status: 409,
+                    json: #"{"error":{"code":"secret_in_use","message":"Secret is still referenced by managed MCP servers and cannot be deleted","detail":"referenced by: github"}}"#
+                )
+            default:
+                return Self.jsonResponse(for: request, status: 404, json: "{}")
+            }
+        }
+
+        let client = makeClient()
+
+        let list1 = try await client.listMCPSecrets()
+        XCTAssertEqual(list1.vaultPath, "/sandbox/sk/secrets/mcp_secrets.json")
+        XCTAssertTrue(list1.permissionsOk)
+        XCTAssertEqual(list1.secrets.count, 2)
+        XCTAssertEqual(list1.secrets[0].name, "GITHUB_TOKEN")
+        XCTAssertEqual(list1.secrets[0].referencedBy, ["github"])
+        XCTAssertEqual(list1.secrets[1].referencedBy, [], "Go null referencedBy slice must decode safely as []")
+
+        // Second GET returns secrets: null
+        let list2 = try await client.listMCPSecrets()
+        XCTAssertEqual(list2.secrets, [], "Go null secrets slice must decode safely as []")
+
+        let saved = try await client.upsertMCPSecret(name: "GITHUB_TOKEN", value: "ghp_super_secret", description: "Rotated PAT")
+        XCTAssertEqual(saved.name, "GITHUB_TOKEN")
+        XCTAssertEqual(saved.description, "Rotated PAT")
+        XCTAssertEqual(saved.referencedBy, ["github"])
+
+        let deleted = try await client.deleteMCPSecret(name: "UNUSED_KEY")
+        XCTAssertTrue(deleted.deleted)
+        XCTAssertEqual(deleted.name, "UNUSED_KEY")
+
+        do {
+            _ = try await client.deleteMCPSecret(name: "GITHUB_TOKEN")
+            XCTFail("Expected 409 secret_in_use APIError")
+        } catch let err as APIError {
+            XCTAssertEqual(err.statusCode, 409)
+            XCTAssertEqual(err.apiErrorCode, "secret_in_use")
+            XCTAssertTrue(err.readableMessage.contains("referenced by: github"))
+        }
+
+        let putCall = try XCTUnwrap(recorder.all.first(where: { $0.method == "PUT" }))
+        XCTAssertEqual(putCall.path, "/api/mcp/secrets/GITHUB_TOKEN")
+        let putBody = try JSONSerialization.jsonObject(with: try XCTUnwrap(putCall.body)) as? [String: Any]
+        XCTAssertEqual(putBody?["value"] as? String, "ghp_super_secret")
+        XCTAssertEqual(putBody?["description"] as? String, "Rotated PAT")
     }
 }

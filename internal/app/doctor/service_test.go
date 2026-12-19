@@ -182,3 +182,37 @@ func TestDoctorUnwritableStorageDirTriggersError(t *testing.T) {
 		t.Fatalf("backup_dir remediation = %q, want chmod hint", backup.Remediation)
 	}
 }
+
+func TestDoctorChecksMCPSecretVault0600Permissions(t *testing.T) {
+	paths := makeDoctorPaths(t)
+	paths.MCPSecretsFile = filepath.Join(paths.DataDir, "secrets", "mcp_secrets.json")
+	if err := os.MkdirAll(filepath.Dir(paths.MCPSecretsFile), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(paths.MCPSecretsFile, []byte(`{"schemaVersion":1,"secrets":{}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(paths.MCPSecretsFile, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	svc := NewService(Options{
+		Paths:    paths,
+		LookPath: func(string) (string, error) { return "", errors.New("not found") },
+	})
+	report := svc.Check(context.Background())
+
+	var vaultDiag *StorageDiagnostic
+	for i := range report.Storage {
+		if report.Storage[i].ID == "mcp_secret_vault" {
+			vaultDiag = &report.Storage[i]
+			break
+		}
+	}
+	if vaultDiag == nil {
+		t.Fatal("expected mcp_secret_vault diagnostic in Doctor report")
+	}
+	if vaultDiag.Status != StatusError || !strings.Contains(vaultDiag.Remediation, "chmod 600") {
+		t.Fatalf("vaultDiag = %+v, want error with chmod 600 remediation", vaultDiag)
+	}
+}

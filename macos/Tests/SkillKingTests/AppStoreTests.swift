@@ -87,8 +87,23 @@ private final class MockAPIClient: SkillKingAPIClientProtocol, @unchecked Sendab
     var logsResult: Result<ApplicationLogListResponse, Error> = .success(ApplicationLogListResponse(entries: []))
     var rulesResult: Result<RulesSnapshotDTO, Error> = .success(RulesSnapshotDTO(rules: [], targets: []))
     var mcpResult: Result<MCPListResponseDTO, Error> = .success(
-        MCPListResponseDTO(servers: [], summary: MCPSummaryDTO(total: 0, healthy: 0, issues: 0))
+        MCPListResponseDTO(servers: [], summary: MCPSummaryDTO())
     )
+    var mcpScanResult: Result<MCPListResponseDTO, Error>?
+    var mcpDetailByID: [String: Result<MCPServerItemDTO, Error>] = [:]
+    var mcpAdoptPlanHandler: ((String, MCPAdoptPlanRequestBody) throws -> SkillPlanDTO)?
+    var mcpBindPlanHandler: ((String, [String]) throws -> SkillPlanDTO)?
+    var mcpUnbindPlanHandler: ((String, [String]) throws -> SkillPlanDTO)?
+    var mcpSyncPlanHandler: ((String, MCPSyncPlanRequestBody) throws -> SkillPlanDTO)?
+    var mcpFixPlanHandler: ((String, String?) throws -> SkillPlanDTO)?
+    var mcpDeletePlanHandler: ((String, MCPDeletePlanRequestBody) throws -> SkillPlanDTO)?
+    var mcpUpsertPlanHandler: ((UpsertMCPRequestBody) throws -> SkillPlanDTO)?
+    var mcpProbeHandler: ((String, String?, Int?) throws -> MCPProbeResultDTO)?
+    var mcpSecretsResult: Result<MCPSecretsResponseDTO, Error> = .success(
+        MCPSecretsResponseDTO(vaultPath: "/sandbox/sk/secrets/mcp_secrets.json", permissionsOk: true, secrets: [])
+    )
+    var mcpUpsertSecretHandler: ((String, String, String?) throws -> MCPSecretMetadataDTO)?
+    var mcpDeleteSecretHandler: ((String) throws -> DeleteMCPSecretResponseDTO)?
     var hooksResult: Result<HooksListResponseDTO, Error> = .success(
         HooksListResponseDTO(items: [], summary: HooksSummaryDTO(total: 0, healthy: 0, zombie: 0, disabled: 0))
     )
@@ -441,6 +456,171 @@ private final class MockAPIClient: SkillKingAPIClientProtocol, @unchecked Sendab
         return try mcpResult.get()
     }
 
+    func scanMCPServers() async throws -> MCPListResponseDTO {
+        record("scanMCPServers")
+        if let custom = mcpScanResult {
+            return try custom.get()
+        }
+        return try mcpResult.get()
+    }
+
+    func getMCPServer(id: String) async throws -> MCPServerItemDTO {
+        record("getMCPServer:\(id)")
+        if let res = mcpDetailByID[id] {
+            return try res.get()
+        }
+        throw APIError.httpStatus(404, "not found")
+    }
+
+    func createMCPAdoptPlan(id: String, body: MCPAdoptPlanRequestBody) async throws -> SkillPlanDTO {
+        record("createMCPAdoptPlan:\(id):targets=\((body.bindTargets ?? []).joined(separator: ","))")
+        if let handler = mcpAdoptPlanHandler {
+            return try handler(id, body)
+        }
+        return SkillPlanDTO(
+            id: "plan-mcp-adopt-\(id)",
+            mcpServerId: id,
+            kind: "mcp_adopt",
+            status: "draft",
+            mcp: MCPPlanContextDTO(serverId: id, affectedHarnesses: body.bindTargets ?? [], fileDiffs: []),
+            canApply: true
+        )
+    }
+
+    func createMCPUpsertPlan(_ body: UpsertMCPRequestBody) async throws -> SkillPlanDTO {
+        record("createMCPUpsertPlan:\(body.name)")
+        if let handler = mcpUpsertPlanHandler {
+            return try handler(body)
+        }
+        return SkillPlanDTO(
+            id: "plan-mcp-upsert-\(body.name)",
+            mcpServerId: body.name,
+            kind: "mcp_upsert",
+            status: "draft",
+            mcp: MCPPlanContextDTO(serverId: body.name, affectedHarnesses: [], fileDiffs: []),
+            canApply: true
+        )
+    }
+
+    func createMCPBindPlan(id: String, harnesses: [String]) async throws -> SkillPlanDTO {
+        record("createMCPBindPlan:\(id):\(harnesses.joined(separator: ","))")
+        if let handler = mcpBindPlanHandler {
+            return try handler(id, harnesses)
+        }
+        return SkillPlanDTO(
+            id: "plan-mcp-bind-\(id)",
+            mcpServerId: id,
+            kind: "mcp_bind",
+            status: "draft",
+            mcp: MCPPlanContextDTO(serverId: id, affectedHarnesses: harnesses, fileDiffs: []),
+            canApply: true
+        )
+    }
+
+    func createMCPUnbindPlan(id: String, harnesses: [String]) async throws -> SkillPlanDTO {
+        record("createMCPUnbindPlan:\(id):\(harnesses.joined(separator: ","))")
+        if let handler = mcpUnbindPlanHandler {
+            return try handler(id, harnesses)
+        }
+        return SkillPlanDTO(
+            id: "plan-mcp-unbind-\(id)",
+            mcpServerId: id,
+            kind: "mcp_unbind",
+            status: "draft",
+            mcp: MCPPlanContextDTO(serverId: id, affectedHarnesses: harnesses, fileDiffs: []),
+            canApply: true
+        )
+    }
+
+    func createMCPSyncPlan(id: String, body: MCPSyncPlanRequestBody) async throws -> SkillPlanDTO {
+        record("createMCPSyncPlan:\(id):\(body.direction)")
+        if let handler = mcpSyncPlanHandler {
+            return try handler(id, body)
+        }
+        return SkillPlanDTO(
+            id: "plan-mcp-sync-\(id)",
+            mcpServerId: id,
+            kind: "mcp_sync",
+            status: "draft",
+            mcp: MCPPlanContextDTO(serverId: id, direction: body.direction, affectedHarnesses: body.targetHarnesses ?? [], fileDiffs: []),
+            canApply: true
+        )
+    }
+
+    func createMCPFixPlan(id: String, harness: String?) async throws -> SkillPlanDTO {
+        record("createMCPFixPlan:\(id):\(harness ?? "")")
+        if let handler = mcpFixPlanHandler {
+            return try handler(id, harness)
+        }
+        return SkillPlanDTO(
+            id: "plan-mcp-fix-\(id)",
+            mcpServerId: id,
+            kind: "mcp_fix",
+            status: "draft",
+            mcp: MCPPlanContextDTO(serverId: id, affectedHarnesses: harness.map { [$0] } ?? [], fileDiffs: []),
+            canApply: true
+        )
+    }
+
+    func createMCPDeletePlan(id: String, body: MCPDeletePlanRequestBody) async throws -> SkillPlanDTO {
+        record("createMCPDeletePlan:\(id):\(body.scope ?? "all")")
+        if let handler = mcpDeletePlanHandler {
+            return try handler(id, body)
+        }
+        return SkillPlanDTO(
+            id: "plan-mcp-delete-\(id)",
+            mcpServerId: id,
+            kind: "mcp_delete",
+            status: "draft",
+            mcp: MCPPlanContextDTO(serverId: id, scope: body.scope, affectedHarnesses: body.harnesses ?? [], fileDiffs: []),
+            canApply: true
+        )
+    }
+
+    func probeMCPServer(id: String, harness: String?, timeoutMs: Int?) async throws -> MCPProbeResultDTO {
+        record("probeMCPServer:\(id)")
+        if let handler = mcpProbeHandler {
+            return try handler(id, harness, timeoutMs)
+        }
+        return MCPProbeResultDTO(
+            serverId: id,
+            ok: true,
+            reachable: true,
+            status: "ok",
+            latencyMs: 95,
+            protocolVersion: "2025-03-26",
+            toolCount: 1,
+            tools: [MCPProbeToolSummaryDTO(name: "ping", description: "Ping tool")],
+            probedAt: "2026-12-19T12:00:00Z"
+        )
+    }
+
+    func listMCPSecrets() async throws -> MCPSecretsResponseDTO {
+        record("listMCPSecrets")
+        return try mcpSecretsResult.get()
+    }
+
+    func upsertMCPSecret(name: String, value: String, description: String?) async throws -> MCPSecretMetadataDTO {
+        record("upsertMCPSecret:\(name)")
+        if let handler = mcpUpsertSecretHandler {
+            return try handler(name, value, description)
+        }
+        return MCPSecretMetadataDTO(
+            name: name,
+            description: description,
+            referencedBy: [],
+            updatedAt: "2026-12-19T12:00:00Z"
+        )
+    }
+
+    func deleteMCPSecret(name: String) async throws -> DeleteMCPSecretResponseDTO {
+        record("deleteMCPSecret:\(name)")
+        if let handler = mcpDeleteSecretHandler {
+            return try handler(name)
+        }
+        return DeleteMCPSecretResponseDTO(deleted: true, name: name)
+    }
+
     func upsertMCPServer(_ body: UpsertMCPRequestBody) async throws -> MCPListResponseDTO {
         record("upsertMCPServer:\(body.name)")
         return try mcpResult.get()
@@ -451,7 +631,7 @@ private final class MockAPIClient: SkillKingAPIClientProtocol, @unchecked Sendab
         return try mcpResult.get()
     }
 
-    func deleteMCPServer(id: String, skipBackup: Bool) async throws -> MCPListResponseDTO {
+    func deleteMCPServer(id: String) async throws -> MCPListResponseDTO {
         record("deleteMCPServer:\(id)")
         return try mcpResult.get()
     }
@@ -1236,5 +1416,439 @@ final class AppStoreTests: XCTestCase {
         let failed = await store.saveAppSettings(AppSettingsUpdateBody(backup: BackupPolicyPatchBody(retentionDays: 0)))
         XCTAssertFalse(failed)
         XCTAssertNotNil(store.settingsError)
+    }
+
+    // MARK: - Stage 2-B MCP Unified Management Flows
+
+    private func makeMCPServer(
+        id: String,
+        managementState: String = "managed",
+        ownershipClass: String = "portable",
+        readonlyReason: String? = nil,
+        bindings: [String: Bool] = ["codex": true, "gemini": false],
+        harnessStates: [String: String]? = nil,
+        health: String = "healthy",
+        issues: [MCPIssueDTO] = []
+    ) -> MCPServerItemDTO {
+        MCPServerItemDTO(
+            id: id,
+            name: id,
+            transport: "stdio",
+            command: "npx",
+            args: ["-y", id],
+            managementState: managementState,
+            ownershipClass: ownershipClass,
+            readonlyReason: readonlyReason,
+            bindings: bindings,
+            harnessStates: harnessStates,
+            health: health,
+            healthNote: health,
+            issues: issues
+        )
+    }
+
+    func testMCPScanFilteringAndDetailLoad() async {
+        let mockClient = MockAPIClient()
+        let managed = makeMCPServer(id: "codegraph", managementState: "managed")
+        let observed = makeMCPServer(id: "rea", managementState: "observed", bindings: ["antigravity": true])
+        let drifted = makeMCPServer(
+            id: "context7",
+            managementState: "drifted",
+            bindings: ["codex": true, "claude": true],
+            harnessStates: ["codex": "drifted", "claude": "synced"],
+            health: "drift"
+        )
+        let readonly = makeMCPServer(
+            id: "Dimo-superagent-mcp",
+            managementState: "external_readonly",
+            ownershipClass: "external_ephemeral",
+            readonlyReason: "dynamic --parent-pid host",
+            bindings: ["antigravity": true],
+            harnessStates: ["antigravity": "readonly_external"]
+        )
+
+        mockClient.mcpScanResult = .success(
+            MCPListResponseDTO(
+                servers: [managed, observed, drifted, readonly],
+                summary: MCPSummaryDTO(total: 4, healthy: 3, issues: 1, managed: 1, observed: 1, drifted: 1, readonly: 1)
+            )
+        )
+        mockClient.mcpDetailByID["rea"] = .success(observed)
+
+        let store = AppStore(apiClient: mockClient, userDefaults: defaults)
+        await store.scanMCPServers()
+
+        XCTAssertFalse(store.isScanningMCP)
+        XCTAssertEqual(store.mcpSummary.total, 4)
+        XCTAssertEqual(store.filteredMCPServers.count, 4)
+
+        store.mcpFilter = "managed"
+        XCTAssertEqual(store.filteredMCPServers.map(\.id), ["codegraph"])
+
+        store.mcpFilter = "observed"
+        XCTAssertEqual(store.filteredMCPServers.map(\.id), ["rea"])
+
+        store.mcpFilter = "attention"
+        XCTAssertEqual(store.filteredMCPServers.map(\.id), ["context7"])
+
+        store.mcpFilter = "readonly"
+        XCTAssertEqual(store.filteredMCPServers.map(\.id), ["Dimo-superagent-mcp"])
+
+        store.mcpFilter = "all"
+        store.mcpSearch = "dimo"
+        XCTAssertEqual(store.filteredMCPServers.map(\.id), ["Dimo-superagent-mcp"])
+
+        let detail = await store.loadMCPServerDetail(id: "rea")
+        XCTAssertEqual(detail?.id, "rea")
+        XCTAssertEqual(store.selectedMCPDetail?.id, "rea")
+    }
+
+    func testMCPHarnessCapsuleFlowBindUnbindAdoptSyncDeleteAndApplyRefreshesState() async {
+        let mockClient = MockAPIClient()
+        let managed = makeMCPServer(
+            id: "codegraph",
+            managementState: "managed",
+            bindings: ["codex": true, "gemini": false],
+            harnessStates: ["codex": "synced", "gemini": "disabled"]
+        )
+        let observed = makeMCPServer(
+            id: "rea",
+            managementState: "observed",
+            bindings: ["antigravity": true, "gemini": false],
+            harnessStates: ["antigravity": "unmanaged", "gemini": "disabled"]
+        )
+        let drifted = makeMCPServer(
+            id: "ctx",
+            managementState: "drifted",
+            bindings: ["codex": true],
+            harnessStates: ["codex": "drifted"],
+            health: "drift"
+        )
+
+        let updatedAfterBind = makeMCPServer(
+            id: "codegraph",
+            managementState: "managed",
+            bindings: ["codex": true, "gemini": true],
+            harnessStates: ["codex": "synced", "gemini": "synced"]
+        )
+        mockClient.applyPlanHandler = { planId, skipBackup in
+            XCTAssertFalse(skipBackup, "MCP apply must never pass skipBackup=true")
+            return PlanApplyResponse(
+                operationId: "op-\(planId)",
+                planId: planId,
+                status: "succeeded",
+                applied: true,
+                rolledBack: false,
+                mcpSnapshot: MCPListResponseDTO(
+                    servers: [updatedAfterBind],
+                    summary: MCPSummaryDTO(total: 1, healthy: 1, issues: 0, managed: 1)
+                )
+            )
+        }
+        mockClient.operationsResult = .success(
+            OperationListResponse(operations: [
+                OperationRecordDTO(id: "op-plan-mcp-bind-codegraph", mcpServerId: "codegraph", kind: "mcp_bind", status: "succeeded")
+            ])
+        )
+
+        let store = AppStore(apiClient: mockClient, userDefaults: defaults)
+        store.mcpServers = [managed, observed, drifted]
+
+        // 1. Tap disabled gemini pill on managed server -> bind plan -> apply
+        await store.handleMCPHarnessCapsuleTap(server: managed, harness: "gemini")
+        XCTAssertEqual(store.pendingMCPPlan?.kind, "mcp_bind")
+        XCTAssertTrue(mockClient.recordedCalls.contains("createMCPBindPlan:codegraph:gemini"))
+
+        let applied = await store.applyPendingMCPPlan()
+        XCTAssertTrue(applied)
+        XCTAssertNil(store.pendingMCPPlan)
+        XCTAssertEqual(store.mcpServers.first?.bindings["gemini"], true)
+        XCTAssertTrue(mockClient.recordedCalls.contains("applyPlan:plan-mcp-bind-codegraph:skipBackup=false"))
+        XCTAssertTrue(mockClient.recordedCalls.contains("listOperations"))
+        XCTAssertEqual(store.operations.first?.mcpServerId, "codegraph")
+
+        // 2. Tap synced codex pill on managed server -> unbind plan
+        await store.handleMCPHarnessCapsuleTap(server: managed, harness: "codex")
+        XCTAssertEqual(store.pendingMCPPlan?.kind, "mcp_unbind")
+        XCTAssertTrue(mockClient.recordedCalls.contains("createMCPUnbindPlan:codegraph:codex"))
+
+        // 3. Tap disabled gemini pill on observed single-harness server -> 1-step adopt + bindTargets
+        await store.handleMCPHarnessCapsuleTap(server: observed, harness: "gemini")
+        XCTAssertEqual(store.pendingMCPPlan?.kind, "mcp_adopt")
+        XCTAssertTrue(mockClient.recordedCalls.contains("createMCPAdoptPlan:rea:targets=gemini"))
+
+        // 4. Tap drifted pill -> opens drift resolution sheet, then sync plan
+        await store.handleMCPHarnessCapsuleTap(server: drifted, harness: "codex")
+        XCTAssertEqual(store.pendingMCPDriftAdoptServer?.id, "ctx")
+        let syncOK = await store.requestMCPSyncPlan(server: drifted, direction: "push_canonical", targetHarnesses: ["codex"])
+        XCTAssertTrue(syncOK)
+        XCTAssertNil(store.pendingMCPDriftAdoptServer)
+        XCTAssertEqual(store.pendingMCPPlan?.kind, "mcp_sync")
+
+        // 5. Delete routes through Plan/Apply (no skipBackup)
+        let delOK = await store.requestMCPDeletePlan(server: managed, scope: "all")
+        XCTAssertTrue(delOK)
+        XCTAssertEqual(store.pendingMCPPlan?.kind, "mcp_delete")
+        XCTAssertTrue(mockClient.recordedCalls.contains("createMCPDeletePlan:codegraph:all"))
+    }
+
+    func testMCPConflictAndExpiredPlanBlockApply() async {
+        let mockClient = MockAPIClient()
+        let store = AppStore(apiClient: mockClient, userDefaults: defaults)
+
+        // Conflict plan (canApply == false, e.g. OpenCode .jsonc)
+        store.pendingMCPPlan = SkillPlanDTO(
+            id: "plan-blocked",
+            mcpServerId: "rea",
+            kind: "mcp_bind",
+            conflicts: [
+                SkillPlanConflictDTO(
+                    code: "opencode_jsonc_migration_required",
+                    message: "Migrate opencode.jsonc to opencode.json first",
+                    path: "/sandbox/.config/opencode/opencode.jsonc"
+                )
+            ],
+            mcp: MCPPlanContextDTO(serverId: "rea", affectedHarnesses: ["opencode"], fileDiffs: []),
+            canApply: false
+        )
+
+        let conflictApplied = await store.applyPendingMCPPlan()
+        XCTAssertFalse(conflictApplied)
+        XCTAssertNotNil(store.mcpError)
+        XCTAssertNotNil(store.pendingMCPPlan)
+        XCTAssertFalse(mockClient.recordedCalls.contains(where: { $0.hasPrefix("applyPlan:") }))
+
+        // Expired plan (TTL passed)
+        store.mcpError = nil
+        store.pendingMCPPlan = SkillPlanDTO(
+            id: "plan-expired",
+            mcpServerId: "rea",
+            kind: "mcp_bind",
+            mcp: MCPPlanContextDTO(serverId: "rea", affectedHarnesses: ["codex"], fileDiffs: []),
+            canApply: true,
+            expiresAt: "2020-01-01T00:00:00Z"
+        )
+
+        let expiredApplied = await store.applyPendingMCPPlan()
+        XCTAssertFalse(expiredApplied)
+        XCTAssertNotNil(store.mcpError)
+        XCTAssertFalse(mockClient.recordedCalls.contains(where: { $0.hasPrefix("applyPlan:") }))
+    }
+
+    func testMCPExternalReadonlyProtectionAdoptConflictAndApplyErrorPropagation() async {
+        let mockClient = MockAPIClient()
+        let dimo = makeMCPServer(
+            id: "Dimo-superagent-mcp",
+            managementState: "external_readonly",
+            ownershipClass: "external_ephemeral",
+            readonlyReason: "由 Dimo.app 动态注入，禁止跨端同步",
+            bindings: ["antigravity": true],
+            harnessStates: ["antigravity": "readonly_external"]
+        )
+        let observedConflict = makeMCPServer(
+            id: "shared-srv",
+            managementState: "observed",
+            bindings: ["codex": true, "claude": true]
+        )
+
+        mockClient.mcpAdoptPlanHandler = { _, _ in
+            throw APIError.httpStatus(
+                409,
+                #"{"error":{"code":"mcp_adopt_conflict","message":"Conflicting definitions across harnesses"}}"#
+            )
+        }
+        mockClient.applyPlanHandler = { _, _ in
+            throw APIError.httpStatus(
+                409,
+                #"{"error":{"code":"stale_content","message":"Target config changed externally"}}"#
+            )
+        }
+
+        let store = AppStore(apiClient: mockClient, userDefaults: defaults)
+        store.mcpServers = [dimo, observedConflict]
+
+        // 1. All write actions on external_readonly server must be blocked locally with zero API calls.
+        await store.handleMCPHarnessCapsuleTap(server: dimo, harness: "gemini")
+        let adoptBlocked = await store.requestMCPAdoptPlan(server: dimo)
+        let bindBlocked = await store.requestMCPBindPlan(server: dimo, harnesses: ["codex"])
+        let unbindBlocked = await store.requestMCPUnbindPlan(server: dimo, harnesses: ["antigravity"])
+        let syncBlocked = await store.requestMCPSyncPlan(server: dimo, direction: "push_canonical")
+        let fixBlocked = await store.requestMCPFixPlan(server: dimo)
+        let deleteBlocked = await store.requestMCPDeletePlan(server: dimo)
+        let upsertBlocked = await store.requestMCPUpsertPlan(
+            UpsertMCPRequestBody(name: dimo.id, transport: "stdio", command: "x", args: [], url: "", env: [:], targets: ["codex": true])
+        )
+
+        XCTAssertFalse(adoptBlocked)
+        XCTAssertFalse(bindBlocked)
+        XCTAssertFalse(unbindBlocked)
+        XCTAssertFalse(syncBlocked)
+        XCTAssertFalse(fixBlocked)
+        XCTAssertFalse(deleteBlocked)
+        XCTAssertFalse(upsertBlocked)
+        XCTAssertNil(store.pendingMCPPlan)
+        XCTAssertEqual(store.mcpError, "由 Dimo.app 动态注入，禁止跨端同步")
+        XCTAssertTrue(mockClient.recordedCalls.isEmpty)
+
+        // 2. 409 mcp_adopt_conflict opens drift/adopt source picker preserving bindTargets.
+        let adoptRes = await store.requestMCPAdoptPlan(server: observedConflict, bindTargets: ["gemini"])
+        XCTAssertFalse(adoptRes)
+        XCTAssertEqual(store.pendingMCPDriftAdoptServer?.id, "shared-srv")
+        XCTAssertEqual(store.pendingMCPDriftAdoptBindTargets, ["gemini"])
+
+        // 3. Apply failure propagates readable error message without dismissing plan.
+        store.pendingMCPPlan = SkillPlanDTO(
+            id: "plan-stale",
+            mcpServerId: "shared-srv",
+            kind: "mcp_bind",
+            mcp: MCPPlanContextDTO(serverId: "shared-srv", affectedHarnesses: ["gemini"], fileDiffs: []),
+            canApply: true
+        )
+        let applied = await store.applyPendingMCPPlan()
+        XCTAssertFalse(applied)
+        XCTAssertEqual(store.mcpError, "Target config changed externally")
+        XCTAssertNotNil(store.pendingMCPPlan)
+    }
+
+    // MARK: - Stage 3-B Phase 2 MCP Protocol Probe & 0600 Secret Vault Flows
+
+    func testMCPProbeSuccessFailureAndLastProbeSync() async {
+        let mockClient = MockAPIClient()
+        let initialProbe = MCPProbeResultDTO(
+            serverId: "codegraph",
+            ok: true,
+            reachable: true,
+            status: "ok",
+            latencyMs: 88,
+            protocolVersion: "2025-03-26",
+            toolCount: 12,
+            tools: [MCPProbeToolSummaryDTO(name: "codegraph_search", description: "Search symbols")],
+            probedAt: "2026-12-19T11:30:00Z"
+        )
+        let serverWithCachedProbe = MCPServerItemDTO(
+            id: "codegraph",
+            name: "codegraph",
+            transport: "stdio",
+            command: "codegraph",
+            args: ["serve"],
+            managementState: "managed",
+            ownershipClass: "portable",
+            bindings: ["codex": true],
+            health: "healthy",
+            healthNote: "ok",
+            issues: [],
+            lastProbe: initialProbe
+        )
+        mockClient.mcpResult = .success(
+            MCPListResponseDTO(servers: [serverWithCachedProbe], summary: MCPSummaryDTO(total: 1, healthy: 1, managed: 1))
+        )
+
+        mockClient.mcpProbeHandler = { id, _, _ in
+            if id == "codegraph" {
+                return MCPProbeResultDTO(
+                    serverId: id,
+                    ok: true,
+                    reachable: true,
+                    status: "ok",
+                    latencyMs: 120,
+                    protocolVersion: "2025-03-26",
+                    toolCount: 229,
+                    tools: [
+                        MCPProbeToolSummaryDTO(name: "search_nodes", description: "AST search"),
+                        MCPProbeToolSummaryDTO(name: "trace_callers", description: "Call graph trace"),
+                    ],
+                    toolsTruncated: true,
+                    probedAt: "2026-12-19T11:45:00Z"
+                )
+            }
+            return MCPProbeResultDTO(
+                serverId: id,
+                ok: false,
+                reachable: false,
+                status: "auth_error",
+                latencyMs: 42,
+                toolCount: 0,
+                tools: [],
+                errorMessage: "HTTP 401 unauthorized",
+                probedAt: "2026-12-19T11:46:00Z"
+            )
+        }
+
+        let store = AppStore(apiClient: mockClient, userDefaults: defaults)
+        await store.loadMCPServers()
+        XCTAssertEqual(store.probeResult(for: serverWithCachedProbe)?.latencyMs, 88)
+
+        let fresh = await store.probeMCPServer(id: "codegraph")
+        XCTAssertFalse(store.probingMCPServerIDs.contains("codegraph"))
+        XCTAssertEqual(fresh?.toolCount, 229)
+        XCTAssertEqual(store.mcpProbeResults["codegraph"]?.tools.count, 2)
+        XCTAssertTrue(store.toastMessage?.contains("229") == true)
+
+        let failed = await store.probeMCPServer(id: "remote-auth")
+        XCTAssertEqual(failed?.status, "auth_error")
+        XCTAssertFalse(failed?.isHealthy ?? true)
+        XCTAssertEqual(store.mcpProbeResults["remote-auth"]?.errorMessage, "HTTP 401 unauthorized")
+    }
+
+    func testMCPSecretVaultCRUDAnd409SecretInUseHandling() async {
+        let mockClient = MockAPIClient()
+        let githubSecret = MCPSecretMetadataDTO(
+            name: "GITHUB_TOKEN",
+            description: "GitHub MCP token",
+            referencedBy: ["github"],
+            updatedAt: "2026-12-19T12:00:00Z"
+        )
+        let tempSecret = MCPSecretMetadataDTO(
+            name: "TEMP_KEY",
+            description: nil,
+            referencedBy: [],
+            updatedAt: "2026-12-19T12:01:00Z"
+        )
+        mockClient.mcpSecretsResult = .success(
+            MCPSecretsResponseDTO(
+                vaultPath: "/sandbox/sk/secrets/mcp_secrets.json",
+                permissionsOk: true,
+                secrets: [githubSecret, tempSecret]
+            )
+        )
+        mockClient.mcpDeleteSecretHandler = { name in
+            if name == "GITHUB_TOKEN" {
+                throw APIError.httpStatus(
+                    409,
+                    #"{"error":{"code":"secret_in_use","message":"Secret is still referenced by managed MCP servers and cannot be deleted","detail":"github"}}"#
+                )
+            }
+            return DeleteMCPSecretResponseDTO(deleted: true, name: name)
+        }
+
+        let store = AppStore(apiClient: mockClient, userDefaults: defaults)
+        await store.loadMCPSecrets()
+        XCTAssertTrue(store.mcpSecretsPermissionsOK)
+        XCTAssertEqual(store.mcpSecrets.count, 2)
+
+        // Empty validation fails locally without calling API
+        let invalidSave = await store.saveMCPSecret(name: " ", value: "")
+        XCTAssertFalse(invalidSave)
+        XCTAssertNotNil(store.mcpSecretsError)
+        XCTAssertFalse(mockClient.recordedCalls.contains(where: { $0.hasPrefix("upsertMCPSecret:") }))
+
+        // Valid save calls PUT and refreshes vault
+        let saved = await store.saveMCPSecret(name: "LINEAR_KEY", value: "lin_api_123", description: "Linear")
+        XCTAssertTrue(saved)
+        XCTAssertNil(store.mcpSecretsError)
+        XCTAssertTrue(mockClient.recordedCalls.contains("upsertMCPSecret:LINEAR_KEY"))
+
+        // Deleting referenced secret surfaces 409 secret_in_use clearly
+        let blockedDelete = await store.deleteMCPSecret(name: "GITHUB_TOKEN")
+        XCTAssertFalse(blockedDelete)
+        XCTAssertFalse(store.deletingMCPSecretNames.contains("GITHUB_TOKEN"))
+        XCTAssertTrue(store.mcpSecretsError?.contains("GITHUB_TOKEN") == true)
+        XCTAssertTrue(store.mcpSecretsError?.contains("github") == true)
+
+        // Deleting unreferenced secret succeeds
+        let deleted = await store.deleteMCPSecret(name: "TEMP_KEY")
+        XCTAssertTrue(deleted)
+        XCTAssertNil(store.mcpSecretsError)
+        XCTAssertTrue(mockClient.recordedCalls.contains("deleteMCPSecret:TEMP_KEY"))
     }
 }

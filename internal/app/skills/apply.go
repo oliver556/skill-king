@@ -120,11 +120,12 @@ func ApplyPlan(ctx context.Context, options ApplyOptions, planID string) (PlanAp
 		return PlanApplyResult{}, err
 	}
 	operation := domain.Operation{
-		ID:        operationID,
-		PlanID:    plan.ID,
-		SkillID:   plan.SkillID,
-		PluginID:  plan.PluginID,
-		Kind:      plan.Kind,
+		ID:          operationID,
+		PlanID:      plan.ID,
+		SkillID:     plan.SkillID,
+		PluginID:    plan.PluginID,
+		MCPServerID: plan.MCPServerID,
+		Kind:        plan.Kind,
 		Status:    domain.OperationStatusRunning,
 		StartedAt: now(),
 		Events:    []domain.OperationEvent{},

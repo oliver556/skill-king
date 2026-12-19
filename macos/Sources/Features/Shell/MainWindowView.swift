@@ -66,10 +66,13 @@ struct ToolbarCenterSegmentView: View {
                 .frame(height: 36)
                 .glassEffect(.regular, in: .capsule)
             } else if store.selectedSection == .mcp {
-                Picker("MCP 筛选", selection: $store.mcpFilter) {
-                    Text("全部 (\(store.mcpSummary.total))").tag("all")
-                    Text("健康 (\(store.mcpSummary.healthy))").tag("healthy")
-                    Text("需修复 (\(store.mcpSummary.issues))").tag("issues")
+                let attentionCount = store.mcpServers.filter { $0.isDrifted || $0.health != "healthy" || !$0.issues.isEmpty }.count
+                Picker(L10n.t("MCP 筛选", "MCP Filter", locale: store.locale), selection: $store.mcpFilter) {
+                    Text(L10n.t("全部 (\(store.mcpSummary.total))", "All (\(store.mcpSummary.total))", locale: store.locale)).tag("all")
+                    Text(L10n.t("已纳管 (\(store.mcpSummary.managed))", "Managed (\(store.mcpSummary.managed))", locale: store.locale)).tag("managed")
+                    Text(L10n.t("待采纳 (\(store.mcpSummary.observed))", "Observed (\(store.mcpSummary.observed))", locale: store.locale)).tag("observed")
+                    Text(L10n.t("异常与漂移 (\(attentionCount))", "Issues & Drift (\(attentionCount))", locale: store.locale)).tag("attention")
+                    Text(L10n.t("只读 (\(store.mcpSummary.readonly))", "Readonly (\(store.mcpSummary.readonly))", locale: store.locale)).tag("readonly")
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
@@ -413,7 +416,13 @@ struct DetailColumnView: View {
             ToolOperationSheet(store: store)
         }
         .sheet(item: $store.pendingPlan) { plan in
-            PlanReviewSheet(store: store, plan: plan)
+            if plan.isMCPPlan {
+                MCPPlanPreviewSheet(store: store, plan: plan) {
+                    store.pendingPlan = nil
+                }
+            } else {
+                PlanReviewSheet(store: store, plan: plan)
+            }
         }
         .task {
             await store.bootstrap()
@@ -806,7 +815,11 @@ struct DetailColumnView: View {
 
         for op in store.operations {
             let kind = (op.kind ?? "skill").lowercased()
+            let isMCPOp = kind.hasPrefix("mcp_") || (op.mcpServerId != nil && !(op.mcpServerId ?? "").isEmpty)
             let label: String = {
+                if isMCPOp {
+                    return L10n.mcpPlanKind(kind, locale: store.locale)
+                }
                 switch kind {
                 case "bind": return "启用绑定"
                 case "unbind": return "停用绑定"
@@ -818,8 +831,10 @@ struct DetailColumnView: View {
                 default: return kind
                 }
             }()
-            var target = op.skillId.map { "Skill (\($0.prefix(8)))" } ?? String(op.id.prefix(8))
-            if let sid = op.skillId {
+            var target = isMCPOp
+                ? (op.mcpServerId ?? String(op.id.prefix(8)))
+                : (op.skillId.map { "Skill (\($0.prefix(8)))" } ?? String(op.id.prefix(8)))
+            if !isMCPOp, let sid = op.skillId {
                 for g in store.skillGroups {
                     if let hit = g.skills.first(where: { $0.id == sid }) {
                         target = hit.name
@@ -835,8 +850,8 @@ struct DetailColumnView: View {
                 id: "op-\(op.id)",
                 action: label,
                 target: target,
-                typeLabel: "Skill",
-                typeColor: .accentColor,
+                typeLabel: isMCPOp ? "MCP" : "Skill",
+                typeColor: isMCPOp ? .teal : .accentColor,
                 time: formatted,
                 rawTime: rawTime,
                 statusLabel: ok ? "成功" : (failed ? "失败" : op.status),

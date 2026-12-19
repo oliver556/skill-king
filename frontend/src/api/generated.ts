@@ -890,11 +890,45 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Scan five AI tools for MCP servers with redacted env and broken-path diagnostics (REQ-012). */
+        /** Scan six AI tools for MCP servers fused with canonical registry, full-chain redaction, readonly guard, and drift diagnostics (REQ-012). */
         get: operations["listMCPServers"];
         put?: never;
-        /** Create or update an MCP server across selected harnesses with backup (REQ-012). */
+        /** Legacy direct create/update endpoint backed by Plan/Apply with mandatory backup (REQ-012). */
         post: operations["upsertMCPServer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/mcp/servers/scan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Explicitly rescan six AI tools and canonical MCP registry (REQ-012). */
+        post: operations["scanMCPServers"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/mcp/plans/upsert": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create a reviewable Plan with redacted file diffs to create or update a managed MCP server (REQ-012). */
+        post: operations["createMCPUpsertPlan"];
         delete?: never;
         options?: never;
         head?: never;
@@ -910,8 +944,110 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Apply suggested command fix for a broken MCP server path with backup (REQ-012). */
+        /** Legacy direct broken-path fix backed by Plan/Apply with mandatory backup (REQ-012). */
         post: operations["fixMCPServerIssue"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/mcp/servers/{id}/plans/adopt": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create a Plan to adopt an observed MCP server into canonical registry with optional cross-harness binding (REQ-012). */
+        post: operations["createMCPAdoptPlan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/mcp/servers/{id}/plans/bind": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create a Plan to project a managed MCP server onto one or more harnesses (REQ-012). */
+        post: operations["createMCPBindPlan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/mcp/servers/{id}/plans/unbind": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create a Plan to remove an MCP server projection from selected harnesses while preserving canonical store (REQ-012). */
+        post: operations["createMCPUnbindPlan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/mcp/servers/{id}/plans/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create a Plan to resolve cross-harness MCP drift via push_canonical or pull_harness (REQ-012). */
+        post: operations["createMCPSyncPlan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/mcp/servers/{id}/plans/fix": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create a reviewable Plan to fix broken MCP command paths with mandatory backup (REQ-012). */
+        post: operations["createMCPFixPlan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/mcp/servers/{id}/plans/delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create a reviewable Plan to delete an MCP server from harnesses and/or canonical store with mandatory backup (REQ-012). */
+        post: operations["createMCPDeletePlan"];
         delete?: never;
         options?: never;
         head?: never;
@@ -925,11 +1061,64 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** Retrieve full redacted detail and per-harness variant snapshots for a single MCP server (REQ-012). */
+        get: operations["getMCPServer"];
         put?: never;
         post?: never;
-        /** Delete an MCP server from configured harnesses with backup by default (REQ-012). */
+        /** Delete an MCP server from configured harnesses and canonical store with mandatory backup (REQ-012; backup=false/skipBackup=true rejected with 400). */
         delete: operations["deleteMCPServer"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/mcp/servers/{id}/probe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Execute real MCP JSON-RPC 2.0 initialize and tools/list protocol probe over stdio or http (REQ-012). */
+        post: operations["probeMCPServer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/mcp/secrets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List metadata and server references for secrets stored in the 0600 local vault without returning plaintext values (REQ-012). */
+        get: operations["listMCPSecrets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/mcp/secrets/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Create or update a secret in the 0600 local MCP secret vault (REQ-012). */
+        put: operations["putMCPSecret"];
+        post?: never;
+        /** Delete an unreferenced secret from the 0600 local MCP secret vault (REQ-012; returns 409 secret_in_use if referenced). */
+        delete: operations["deleteMCPSecret"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1405,7 +1594,7 @@ export interface components {
             expectedContentHash: string;
         };
         /** @enum {string} */
-        SkillPlanKind: "adopt" | "bind" | "copy" | "delete" | "edit" | "marketplace_install" | "unbind" | "update" | "plugin_enable" | "plugin_disable" | "plugin_update" | "plugin_uninstall" | "rollback";
+        SkillPlanKind: "adopt" | "bind" | "copy" | "delete" | "edit" | "marketplace_install" | "unbind" | "update" | "plugin_enable" | "plugin_disable" | "plugin_update" | "plugin_uninstall" | "rollback" | "mcp_adopt" | "mcp_upsert" | "mcp_bind" | "mcp_unbind" | "mcp_sync" | "mcp_fix" | "mcp_delete";
         /** @enum {string} */
         SkillPlanStatus: "draft" | "applied" | "failed" | "expired";
         SkillPlanConflict: {
@@ -1435,6 +1624,8 @@ export interface components {
             skillId?: string;
             /** @description Present for Plugin Plans; omitted for Skill Plans. */
             pluginId?: string;
+            /** @description Present for MCP Plans; omitted for Skill/Plugin Plans. */
+            mcpServerId?: string;
             /** @description Target operation ID when kind is rollback. */
             rollbackOperationId?: string;
             kind: components["schemas"]["SkillPlanKind"];
@@ -1448,6 +1639,7 @@ export interface components {
             /** @description Normalized REPO context persisted with a REPO Plan. Omitted for USER Plans. */
             projectContext?: components["schemas"]["ProjectContext"];
             marketplace?: components["schemas"]["MarketplaceIdentity"];
+            mcp?: components["schemas"]["MCPPlanContext"];
             bindingTargets?: components["schemas"]["SkillBindingTarget"][];
             sourcePath: components["schemas"]["AbsolutePath"];
             targetPath: components["schemas"]["AbsolutePath"];
@@ -1480,6 +1672,7 @@ export interface components {
             skill?: components["schemas"]["SkillDetail"];
             snapshot?: components["schemas"]["SkillScanResponse"];
             pluginSnapshot?: components["schemas"]["PluginSnapshot"];
+            mcpSnapshot?: components["schemas"]["MCPListResponse"];
         };
         /** @enum {string} */
         OperationStatus: "running" | "succeeded" | "failed";
@@ -1501,6 +1694,8 @@ export interface components {
             skillId?: string;
             /** @description Present for Plugin operations; omitted for Skill operations. */
             pluginId?: string;
+            /** @description Present for MCP operations; omitted for Skill/Plugin operations. */
+            mcpServerId?: string;
             kind: components["schemas"]["SkillPlanKind"];
             status: components["schemas"]["OperationStatus"];
             rolledBack: boolean;
@@ -1939,15 +2134,46 @@ export interface components {
             snapshot: components["schemas"]["HooksListResponse"];
         };
         /** @enum {string} */
+        MCPHarnessKind: "codex" | "antigravity" | "claude" | "cursor" | "opencode" | "gemini";
+        /** @enum {string} */
+        MCPManagementState: "observed" | "managed" | "drifted" | "disabled" | "external_readonly";
+        /** @enum {string} */
+        MCPOwnershipClass: "portable" | "plugin_component" | "builtin_runtime" | "external_ephemeral";
+        /** @enum {string} */
+        MCPHarnessBindingState: "synced" | "drifted" | "unmanaged" | "disabled" | "broken_path" | "readonly_external";
+        /** @enum {string} */
         MCPTransport: "stdio" | "http";
         /** @enum {string} */
-        MCPHealthStatus: "healthy" | "broken_path" | "drift";
+        MCPHealthStatus: "healthy" | "broken_path" | "drift" | "probe_failed";
         MCPIssue: {
             harness: string;
             configPath: string;
             reason: string;
             currentCommand?: string;
             suggestedCommand?: string;
+        };
+        MCPRedactionSummary: {
+            envCount: number;
+            argCount: number;
+            headerCount: number;
+            urlRedacted: boolean;
+        };
+        MCPVariantSnapshot: {
+            harness: components["schemas"]["MCPHarnessKind"];
+            configPath: string;
+            transport: components["schemas"]["MCPTransport"];
+            command?: string;
+            args?: string[];
+            url?: string;
+            maskedEnv?: {
+                [key: string]: string;
+            };
+            maskedHeaders?: {
+                [key: string]: string;
+            };
+            bindingState: components["schemas"]["MCPHarnessBindingState"];
+            fingerprint: string;
+            diffSummary?: string;
         };
         MCPServerItem: {
             id: string;
@@ -1956,30 +2182,71 @@ export interface components {
             command?: string;
             args?: string[];
             url?: string;
+            cwd?: string;
+            timeoutMs?: number;
             sourceType: string;
             sourceLabel: string;
             sourceDetail?: string;
+            managementState: components["schemas"]["MCPManagementState"];
+            ownershipClass: components["schemas"]["MCPOwnershipClass"];
+            readonlyReason?: string;
+            originPluginId?: string;
+            originHarness?: string;
+            contentHash?: string;
             configPaths?: {
                 [key: string]: string;
             };
             maskedEnv?: {
                 [key: string]: string;
             };
+            maskedHeaders?: {
+                [key: string]: string;
+            };
+            secretRefs?: string[];
+            redactionSummary?: components["schemas"]["MCPRedactionSummary"];
             bindings: {
                 [key: string]: boolean;
+            };
+            harnessStates: {
+                [key: string]: components["schemas"]["MCPHarnessBindingState"];
+            };
+            variants?: {
+                [key: string]: components["schemas"]["MCPVariantSnapshot"];
             };
             health: components["schemas"]["MCPHealthStatus"];
             healthNote: string;
             issues: components["schemas"]["MCPIssue"][];
+            lastProbe?: components["schemas"]["MCPProbeResult"];
         };
         MCPSummary: {
             total: number;
             healthy: number;
             issues: number;
+            managed: number;
+            observed: number;
+            drifted: number;
+            readonly: number;
         };
         MCPListResponse: {
             servers: components["schemas"]["MCPServerItem"][];
             summary: components["schemas"]["MCPSummary"];
+        };
+        MCPFileDiff: {
+            harness?: string;
+            path: string;
+            /** @enum {string} */
+            kind: "created" | "modified" | "deleted" | "unchanged";
+            unifiedDiff: string;
+        };
+        MCPPlanContext: {
+            serverId: string;
+            sourceHarness?: string;
+            direction?: string;
+            scope?: string;
+            alignOtherHarnesses?: boolean;
+            affectedHarnesses: string[];
+            bindTargets?: string[];
+            fileDiffs: components["schemas"]["MCPFileDiff"][];
         };
         UpsertMCPServerRequest: {
             name: string;
@@ -1987,15 +2254,90 @@ export interface components {
             command?: string;
             args?: string[];
             url?: string;
+            cwd?: string;
+            timeoutMs?: number;
             env?: {
+                [key: string]: string;
+            };
+            headers?: {
                 [key: string]: string;
             };
             targets?: {
                 [key: string]: boolean;
             };
         };
+        MCPAdoptPlanRequest: {
+            sourceHarness?: components["schemas"]["MCPHarnessKind"];
+            alignOtherHarnesses?: boolean;
+            bindTargets?: components["schemas"]["MCPHarnessKind"][];
+        };
+        MCPBindPlanRequest: {
+            harnesses: components["schemas"]["MCPHarnessKind"][];
+        };
+        MCPUnbindPlanRequest: {
+            harnesses: components["schemas"]["MCPHarnessKind"][];
+        };
+        MCPSyncPlanRequest: {
+            /** @enum {string} */
+            direction: "push_canonical" | "pull_harness";
+            sourceHarness?: components["schemas"]["MCPHarnessKind"];
+            targetHarnesses?: components["schemas"]["MCPHarnessKind"][];
+        };
+        MCPDeletePlanRequest: {
+            /** @enum {string} */
+            scope?: "bindings_only" | "all";
+            harnesses?: components["schemas"]["MCPHarnessKind"][];
+        };
         FixMCPServerRequest: {
             harness?: string;
+        };
+        MCPProbeRequest: {
+            harness?: components["schemas"]["MCPHarnessKind"];
+            timeoutMs?: number;
+        };
+        /** @enum {string} */
+        MCPProbeStatus: "ok" | "timeout" | "auth_error" | "spawn_error" | "protocol_error" | "config_error" | "unsupported";
+        MCPToolSummary: {
+            name: string;
+            description?: string;
+        };
+        MCPProbeResult: {
+            serverId: string;
+            harness?: string;
+            ok: boolean;
+            reachable: boolean;
+            status: components["schemas"]["MCPProbeStatus"];
+            latencyMs: number;
+            protocolVersion?: string;
+            serverName?: string;
+            serverVersion?: string;
+            toolCount: number;
+            tools: components["schemas"]["MCPToolSummary"][];
+            toolsTruncated?: boolean;
+            errorMessage?: string;
+            stderrSnippet?: string;
+            /** Format: date-time */
+            probedAt: string;
+        };
+        MCPSecretMeta: {
+            name: string;
+            description?: string;
+            referencedBy: string[];
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        MCPSecretListResponse: {
+            vaultPath: string;
+            permissionsOk: boolean;
+            secrets: components["schemas"]["MCPSecretMeta"][];
+        };
+        PutMCPSecretRequest: {
+            value: string;
+            description?: string;
+        };
+        DeleteMCPSecretResponse: {
+            deleted: boolean;
+            name: string;
         };
         CommandItem: {
             name: string;
@@ -4177,7 +4519,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Aggregated MCP servers and health summary. */
+            /** @description Aggregated MCP servers and health/governance summary. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -4237,6 +4579,104 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            /** @description Target MCP server is external readonly or has blocking conflict. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description MCP service unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    scanMCPServers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Freshly scanned MCP server inventory. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MCPListResponse"];
+                };
+            };
+            /** @description MCP scan failed. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description MCP service unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createMCPUpsertPlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpsertMCPServerRequest"];
+            };
+        };
+        responses: {
+            /** @description MCP upsert Plan created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillPlan"];
+                };
+            };
+            /** @description Invalid MCP upsert Plan request. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Target MCP server is external readonly. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             /** @description MCP service unavailable. */
             503: {
                 headers: {
@@ -4281,6 +4721,445 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            /** @description MCP server not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Target MCP server is external readonly or conflict detected. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description MCP service unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createMCPAdoptPlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["MCPAdoptPlanRequest"];
+            };
+        };
+        responses: {
+            /** @description MCP adopt Plan created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillPlan"];
+                };
+            };
+            /** @description Invalid adopt request. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description MCP server not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description External readonly server or multi-harness conflict requires explicit sourceHarness. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description MCP service unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createMCPBindPlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MCPBindPlanRequest"];
+            };
+        };
+        responses: {
+            /** @description MCP bind Plan created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillPlan"];
+                };
+            };
+            /** @description Invalid bind request. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description MCP server not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Server is external readonly or not yet adopted into canonical registry. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description MCP service unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createMCPUnbindPlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MCPUnbindPlanRequest"];
+            };
+        };
+        responses: {
+            /** @description MCP unbind Plan created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillPlan"];
+                };
+            };
+            /** @description Invalid unbind request. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description MCP server not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Server is external readonly. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description MCP service unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createMCPSyncPlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MCPSyncPlanRequest"];
+            };
+        };
+        responses: {
+            /** @description MCP sync Plan created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillPlan"];
+                };
+            };
+            /** @description Invalid sync request. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description MCP server not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Server is external readonly or not managed. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description MCP service unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createMCPFixPlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["FixMCPServerRequest"];
+            };
+        };
+        responses: {
+            /** @description MCP fix Plan created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillPlan"];
+                };
+            };
+            /** @description Invalid fix Plan request or no auto-fixable issue. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description MCP server not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Server is external readonly. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description MCP service unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createMCPDeletePlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["MCPDeletePlanRequest"];
+            };
+        };
+        responses: {
+            /** @description MCP delete Plan created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillPlan"];
+                };
+            };
+            /** @description Invalid delete Plan request. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description MCP server not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Server is external readonly. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description MCP service unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getMCPServer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Redacted MCP server detail. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MCPServerItem"];
+                };
+            };
+            /** @description MCP server not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description MCP lookup failed. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             /** @description MCP service unavailable. */
             503: {
                 headers: {
@@ -4315,8 +5194,246 @@ export interface operations {
                     "application/json": components["schemas"]["MCPListResponse"];
                 };
             };
-            /** @description Delete MCP server failed. */
+            /** @description Delete MCP server failed or backup skip attempted (backup_required). */
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description MCP server not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Target MCP server is external readonly. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description MCP service unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    probeMCPServer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["MCPProbeRequest"];
+            };
+        };
+        responses: {
+            /** @description Structured MCP protocol probe result with latency and tool summaries. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MCPProbeResult"];
+                };
+            };
+            /** @description Invalid probe request. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description MCP server not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Probe execution failed unexpectedly. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description MCP service unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listMCPSecrets: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Secret metadata list (zero plaintext values). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MCPSecretListResponse"];
+                };
+            };
+            /** @description Secret vault could not be read or has insecure permissions. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description MCP service unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    putMCPSecret: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PutMCPSecretRequest"];
+            };
+        };
+        responses: {
+            /** @description Saved secret metadata (value omitted). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MCPSecretMeta"];
+                };
+            };
+            /** @description Invalid secret name or empty value. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Secret vault write failed or permissions insecure. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description MCP service unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteMCPSecret: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Secret deleted from vault. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeleteMCPSecretResponse"];
+                };
+            };
+            /** @description Invalid secret name. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Secret not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Secret is still referenced by one or more managed MCP servers (secret_in_use). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Secret vault write failed or permissions insecure. */
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };

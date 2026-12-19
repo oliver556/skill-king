@@ -65,6 +65,7 @@ export function useApplyRollbackPlanMutation() {
         queryClient.invalidateQueries({ queryKey: queryKeys.skills.all }),
         queryClient.invalidateQueries({ queryKey: queryKeys.overview.all }),
         queryClient.invalidateQueries({ queryKey: queryKeys.plugins.all }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.mcp.all }),
         queryClient.invalidateQueries({ queryKey: queryKeys.plans.all }),
       ]);
     },

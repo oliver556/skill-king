@@ -206,10 +206,50 @@ EOF
   "mcpServers": {
     "smoke-fixture-mcp": {
       "command": "echo",
-      "args": ["smoke-ok"]
+      "args": ["smoke-ok", "--server-token", "smoke_raw_secret_token_999"]
     }
   }
 }
+EOF
+
+  mkdir -p "$sandbox_home/.gemini"
+  cat >"$sandbox_home/.gemini/settings.json" <<'EOF'
+{
+  "theme": "GitHub"
+}
+EOF
+
+  cat >"$SANDBOX_ROOT/fake-mcp.py" <<'EOF'
+import json, sys
+for line in sys.stdin:
+    line = line.strip()
+    if not line:
+        continue
+    msg = json.loads(line)
+    method = msg.get("method")
+    req_id = msg.get("id")
+    if method == "initialize":
+        print(json.dumps({
+            "jsonrpc": "2.0",
+            "id": req_id,
+            "result": {
+                "protocolVersion": "2025-03-26",
+                "serverInfo": {"name": "smoke-fake-mcp", "version": "1.0.0"},
+                "capabilities": {"tools": {}}
+            }
+        }), flush=True)
+    elif method == "tools/list":
+        print(json.dumps({
+            "jsonrpc": "2.0",
+            "id": req_id,
+            "result": {
+                "tools": [
+                    {"name": "smoke_echo", "description": "Smoke test echo tool"},
+                    {"name": "smoke_ping", "description": "Smoke test ping tool"}
+                ]
+            }
+        }), flush=True)
+        break
 EOF
 
   cat >"$sandbox_codex_home/prompts/smoke-fixture-cmd.md" <<'EOF'
@@ -487,6 +527,121 @@ EOF
     record_step "Security: POST /api/hooks/clean malformed JSON -> 400" "PASS"
   else
     record_step "Security: POST /api/hooks/clean malformed JSON -> 400" "FAIL" "got HTTP $code body=$body"
+    return 1
+  fi
+
+  # 4h. MCP full-chain sandbox smoke (redaction, adopt+project to Gemini, forbid skipBackup, 0600 secrets, stdio probe, F-11 rollback)
+  # 4h-1. Verify --server-token is redacted in GET /api/mcp/servers/{id}
+  code="$(http_call GET "$base_url/api/mcp/servers/smoke-fixture-mcp" auth)"
+  body="$(cat "$SANDBOX_ROOT/resp.body")"
+  if [[ "$code" == "200" ]] && [[ "$body" != *"smoke_raw_secret_token_999"* ]] && json_query "assert data.get('id') == 'smoke-fixture-mcp' and (data.get('redactionSummary') or {}).get('argCount', 0) >= 1" "$body" >/dev/null 2>&1; then
+    record_step "MCP: GET detail redacts --server-token" "PASS"
+  else
+    record_step "MCP: GET detail redacts --server-token" "FAIL" "HTTP $code body=$body"
+    return 1
+  fi
+
+  # 4h-2. Legacy DELETE with skipBackup=true MUST be rejected with 400 backup_required
+  code="$(http_call DELETE "$base_url/api/mcp/servers/smoke-fixture-mcp?skipBackup=true" auth)"
+  body="$(cat "$SANDBOX_ROOT/resp.body")"
+  if [[ "$code" == "400" ]] && json_query "assert data.get('error', {}).get('code') == 'backup_required'" "$body" >/dev/null 2>&1; then
+    record_step "MCP: DELETE ?skipBackup=true rejected -> 400 backup_required" "PASS"
+  else
+    record_step "MCP: DELETE ?skipBackup=true rejected -> 400 backup_required" "FAIL" "HTTP $code body=$body"
+    return 1
+  fi
+
+  # 4h-3. Adopt smoke-fixture-mcp & project to Gemini CLI via Plan -> Apply
+  code="$(http_call POST "$base_url/api/mcp/servers/smoke-fixture-mcp/plans/adopt" auth '{"sourceHarness":"cursor","bindTargets":["gemini"]}')"
+  body="$(cat "$SANDBOX_ROOT/resp.body")"
+  local mcp_adopt_plan_id=""
+  if [[ "$code" != "201" ]] || [[ "$body" == *"smoke_raw_secret_token_999"* ]] || ! mcp_adopt_plan_id="$(json_query "pid = data.get('id', ''); assert pid and data.get('canApply') is True; print(pid)" "$body" 2>/dev/null)"; then
+    record_step "MCP: adopt + project to Gemini Plan/Apply" "FAIL" "adopt plan HTTP $code body=$body"
+    return 1
+  fi
+
+  code="$(http_call POST "$base_url/api/plans/$mcp_adopt_plan_id/apply" auth)"
+  body="$(cat "$SANDBOX_ROOT/resp.body")"
+  local mcp_adopt_op_id=""
+  if [[ "$code" != "200" ]] || ! mcp_adopt_op_id="$(json_query "oid = data.get('operationId', ''); assert oid and data.get('applied') is True; print(oid)" "$body" 2>/dev/null)"; then
+    record_step "MCP: adopt + project to Gemini Plan/Apply" "FAIL" "apply HTTP $code body=$body"
+    return 1
+  fi
+  if ! json_query "assert 'smoke-fixture-mcp' in data.get('mcpServers', {}) and data.get('theme') == 'GitHub'" "$(cat "$sandbox_home/.gemini/settings.json")" >/dev/null 2>&1; then
+    record_step "MCP: adopt + project to Gemini Plan/Apply" "FAIL" "gemini settings.json missing server or lost theme"
+    return 1
+  fi
+  record_step "MCP: adopt + project to Gemini Plan/Apply" "PASS" "op=$mcp_adopt_op_id"
+
+  # 4h-4. 0600 Secret Vault PUT -> GET (zero plaintext) -> DELETE
+  local smoke_vault_secret="sk_smoke_vault_plaintext_777888"
+  code="$(http_call PUT "$base_url/api/mcp/secrets/SMOKE_API_KEY" auth "{\"value\":\"$smoke_vault_secret\",\"description\":\"Sandbox smoke secret\"}")"
+  body="$(cat "$SANDBOX_ROOT/resp.body")"
+  if [[ "$code" != "200" ]] || [[ "$body" == *"$smoke_vault_secret"* ]]; then
+    record_step "MCP: 0600 Secret Vault PUT -> GET -> DELETE" "FAIL" "PUT HTTP $code body=$body"
+    return 1
+  fi
+  code="$(http_call GET "$base_url/api/mcp/secrets" auth)"
+  body="$(cat "$SANDBOX_ROOT/resp.body")"
+  if [[ "$code" != "200" ]] || [[ "$body" == *"$smoke_vault_secret"* ]] || ! json_query "assert data.get('permissionsOk') is True and any(s.get('name') == 'SMOKE_API_KEY' for s in data.get('secrets', []))" "$body" >/dev/null 2>&1; then
+    record_step "MCP: 0600 Secret Vault PUT -> GET -> DELETE" "FAIL" "GET HTTP $code body=$body"
+    return 1
+  fi
+  code="$(http_call DELETE "$base_url/api/mcp/secrets/SMOKE_API_KEY" auth)"
+  body="$(cat "$SANDBOX_ROOT/resp.body")"
+  if [[ "$code" != "200" ]] || ! json_query "assert data.get('deleted') is True" "$body" >/dev/null 2>&1; then
+    record_step "MCP: 0600 Secret Vault PUT -> GET -> DELETE" "FAIL" "DELETE HTTP $code body=$body"
+    return 1
+  fi
+  record_step "MCP: 0600 Secret Vault PUT -> GET -> DELETE" "PASS"
+
+  # 4h-5. Real stdio MCP protocol probe (initialize + tools/list)
+  local py_bin
+  py_bin="$(command -v python3)"
+  code="$(http_call POST "$base_url/api/mcp/plans/upsert" auth "{\"name\":\"smoke-probe-mcp\",\"transport\":\"stdio\",\"command\":\"$py_bin\",\"args\":[\"$SANDBOX_ROOT/fake-mcp.py\"],\"targets\":{\"cursor\":true}}")"
+  body="$(cat "$SANDBOX_ROOT/resp.body")"
+  local probe_upsert_plan_id=""
+  if [[ "$code" != "201" ]] || ! probe_upsert_plan_id="$(json_query "pid = data.get('id', ''); assert pid; print(pid)" "$body" 2>/dev/null)"; then
+    record_step "MCP: stdio JSON-RPC probe -> ok:true & tools" "FAIL" "upsert plan HTTP $code body=$body"
+    return 1
+  fi
+  code="$(http_call POST "$base_url/api/plans/$probe_upsert_plan_id/apply" auth)"
+  body="$(cat "$SANDBOX_ROOT/resp.body")"
+  if [[ "$code" != "200" ]]; then
+    record_step "MCP: stdio JSON-RPC probe -> ok:true & tools" "FAIL" "apply HTTP $code body=$body"
+    return 1
+  fi
+  code="$(http_call POST "$base_url/api/mcp/servers/smoke-probe-mcp/probe" auth '{"timeoutMs":5000}')"
+  body="$(cat "$SANDBOX_ROOT/resp.body")"
+  if [[ "$code" == "200" ]] && json_query "assert data.get('ok') is True and data.get('toolCount') == 2 and data.get('serverName') == 'smoke-fake-mcp'" "$body" >/dev/null 2>&1; then
+    record_step "MCP: stdio JSON-RPC probe -> ok:true & tools" "PASS" "2 tools"
+  else
+    record_step "MCP: stdio JSON-RPC probe -> ok:true & tools" "FAIL" "probe HTTP $code body=$body"
+    return 1
+  fi
+
+  # 4h-6. F-11 Manual Rollback for MCP adopt+project operation
+  # Roll back the most recent MCP operation (probe upsert) first, or test rollback on adopt op cleanly:
+  local probe_op_id=""
+  code="$(http_call GET "$base_url/api/operations" auth)"
+  body="$(cat "$SANDBOX_ROOT/resp.body")"
+  if [[ "$code" != "200" ]] || ! probe_op_id="$(json_query "ops = [o for o in data.get('operations', []) if o.get('mcpServerId') == 'smoke-probe-mcp' and o.get('canRollback') is True]; assert ops; print(ops[0]['id'])" "$body" 2>/dev/null)"; then
+    record_step "MCP: F-11 manual rollback Plan/Apply" "FAIL" "operation lookup HTTP $code body=$body"
+    return 1
+  fi
+  code="$(http_call POST "$base_url/api/operations/$probe_op_id/plans/rollback" auth)"
+  body="$(cat "$SANDBOX_ROOT/resp.body")"
+  local rb_plan_id=""
+  if [[ "$code" != "201" ]] || ! rb_plan_id="$(json_query "pid = data.get('id', ''); assert pid and data.get('canApply') is True; print(pid)" "$body" 2>/dev/null)"; then
+    record_step "MCP: F-11 manual rollback Plan/Apply" "FAIL" "rollback plan HTTP $code body=$body"
+    return 1
+  fi
+  code="$(http_call POST "$base_url/api/plans/$rb_plan_id/apply" auth)"
+  body="$(cat "$SANDBOX_ROOT/resp.body")"
+  if [[ "$code" == "200" ]] && json_query "assert data.get('applied') is True" "$body" >/dev/null 2>&1 && json_query "assert 'smoke-probe-mcp' not in data.get('mcpServers', {})" "$(cat "$sandbox_home/.cursor/mcp.json")" >/dev/null 2>&1; then
+    record_step "MCP: F-11 manual rollback Plan/Apply" "PASS" "rolled back op=$probe_op_id"
+  else
+    record_step "MCP: F-11 manual rollback Plan/Apply" "FAIL" "rollback apply HTTP $code body=$body"
     return 1
   fi
 

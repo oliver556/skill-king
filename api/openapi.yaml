@@ -1507,10 +1507,10 @@ paths:
   /mcp/servers:
     get:
       operationId: listMCPServers
-      summary: Scan five AI tools for MCP servers with redacted env and broken-path diagnostics (REQ-012).
+      summary: Scan six AI tools for MCP servers fused with canonical registry, full-chain redaction, readonly guard, and drift diagnostics (REQ-012).
       responses:
         "200":
-          description: Aggregated MCP servers and health summary.
+          description: Aggregated MCP servers and health/governance summary.
           content:
             application/json:
               schema:
@@ -1529,7 +1529,7 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
     post:
       operationId: upsertMCPServer
-      summary: Create or update an MCP server across selected harnesses with backup (REQ-012).
+      summary: Legacy direct create/update endpoint backed by Plan/Apply with mandatory backup (REQ-012).
       requestBody:
         required: true
         content:
@@ -1549,6 +1549,70 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Target MCP server is external readonly or has blocking conflict.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: MCP service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /mcp/servers/scan:
+    post:
+      operationId: scanMCPServers
+      summary: Explicitly rescan six AI tools and canonical MCP registry (REQ-012).
+      responses:
+        "200":
+          description: Freshly scanned MCP server inventory.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MCPListResponse"
+        "500":
+          description: MCP scan failed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: MCP service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /mcp/plans/upsert:
+    post:
+      operationId: createMCPUpsertPlan
+      summary: Create a reviewable Plan with redacted file diffs to create or update a managed MCP server (REQ-012).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpsertMCPServerRequest"
+      responses:
+        "201":
+          description: MCP upsert Plan created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SkillPlan"
+        "400":
+          description: Invalid MCP upsert Plan request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Target MCP server is external readonly.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "503":
           description: MCP service unavailable.
           content:
@@ -1558,7 +1622,7 @@ paths:
   /mcp/servers/{id}/fix:
     post:
       operationId: fixMCPServerIssue
-      summary: Apply suggested command fix for a broken MCP server path with backup (REQ-012).
+      summary: Legacy direct broken-path fix backed by Plan/Apply with mandatory backup (REQ-012).
       parameters:
         - name: id
           in: path
@@ -1583,6 +1647,294 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: MCP server not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Target MCP server is external readonly or conflict detected.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: MCP service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /mcp/servers/{id}/plans/adopt:
+    post:
+      operationId: createMCPAdoptPlan
+      summary: Create a Plan to adopt an observed MCP server into canonical registry with optional cross-harness binding (REQ-012).
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MCPAdoptPlanRequest"
+      responses:
+        "201":
+          description: MCP adopt Plan created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SkillPlan"
+        "400":
+          description: Invalid adopt request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: MCP server not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: External readonly server or multi-harness conflict requires explicit sourceHarness.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: MCP service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /mcp/servers/{id}/plans/bind:
+    post:
+      operationId: createMCPBindPlan
+      summary: Create a Plan to project a managed MCP server onto one or more harnesses (REQ-012).
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MCPBindPlanRequest"
+      responses:
+        "201":
+          description: MCP bind Plan created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SkillPlan"
+        "400":
+          description: Invalid bind request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: MCP server not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Server is external readonly or not yet adopted into canonical registry.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: MCP service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /mcp/servers/{id}/plans/unbind:
+    post:
+      operationId: createMCPUnbindPlan
+      summary: Create a Plan to remove an MCP server projection from selected harnesses while preserving canonical store (REQ-012).
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MCPUnbindPlanRequest"
+      responses:
+        "201":
+          description: MCP unbind Plan created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SkillPlan"
+        "400":
+          description: Invalid unbind request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: MCP server not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Server is external readonly.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: MCP service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /mcp/servers/{id}/plans/sync:
+    post:
+      operationId: createMCPSyncPlan
+      summary: Create a Plan to resolve cross-harness MCP drift via push_canonical or pull_harness (REQ-012).
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MCPSyncPlanRequest"
+      responses:
+        "201":
+          description: MCP sync Plan created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SkillPlan"
+        "400":
+          description: Invalid sync request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: MCP server not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Server is external readonly or not managed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: MCP service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /mcp/servers/{id}/plans/fix:
+    post:
+      operationId: createMCPFixPlan
+      summary: Create a reviewable Plan to fix broken MCP command paths with mandatory backup (REQ-012).
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FixMCPServerRequest"
+      responses:
+        "201":
+          description: MCP fix Plan created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SkillPlan"
+        "400":
+          description: Invalid fix Plan request or no auto-fixable issue.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: MCP server not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Server is external readonly.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: MCP service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /mcp/servers/{id}/plans/delete:
+    post:
+      operationId: createMCPDeletePlan
+      summary: Create a reviewable Plan to delete an MCP server from harnesses and/or canonical store with mandatory backup (REQ-012).
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MCPDeletePlanRequest"
+      responses:
+        "201":
+          description: MCP delete Plan created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SkillPlan"
+        "400":
+          description: Invalid delete Plan request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: MCP server not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Server is external readonly.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "503":
           description: MCP service unavailable.
           content:
@@ -1590,9 +1942,42 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
   /mcp/servers/{id}:
+    get:
+      operationId: getMCPServer
+      summary: Retrieve full redacted detail and per-harness variant snapshots for a single MCP server (REQ-012).
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Redacted MCP server detail.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MCPServerItem"
+        "404":
+          description: MCP server not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: MCP lookup failed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: MCP service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
     delete:
       operationId: deleteMCPServer
-      summary: Delete an MCP server from configured harnesses with backup by default (REQ-012).
+      summary: Delete an MCP server from configured harnesses and canonical store with mandatory backup (REQ-012; backup=false/skipBackup=true rejected with 400).
       parameters:
         - name: id
           in: path
@@ -1614,7 +1999,173 @@ paths:
               schema:
                 $ref: "#/components/schemas/MCPListResponse"
         "400":
-          description: Delete MCP server failed.
+          description: Delete MCP server failed or backup skip attempted (backup_required).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: MCP server not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Target MCP server is external readonly.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: MCP service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /mcp/servers/{id}/probe:
+    post:
+      operationId: probeMCPServer
+      summary: Execute real MCP JSON-RPC 2.0 initialize and tools/list protocol probe over stdio or http (REQ-012).
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MCPProbeRequest"
+      responses:
+        "200":
+          description: Structured MCP protocol probe result with latency and tool summaries.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MCPProbeResult"
+        "400":
+          description: Invalid probe request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: MCP server not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Probe execution failed unexpectedly.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: MCP service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /mcp/secrets:
+    get:
+      operationId: listMCPSecrets
+      summary: List metadata and server references for secrets stored in the 0600 local vault without returning plaintext values (REQ-012).
+      responses:
+        "200":
+          description: Secret metadata list (zero plaintext values).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MCPSecretListResponse"
+        "500":
+          description: Secret vault could not be read or has insecure permissions.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: MCP service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /mcp/secrets/{name}:
+    put:
+      operationId: putMCPSecret
+      summary: Create or update a secret in the 0600 local MCP secret vault (REQ-012).
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PutMCPSecretRequest"
+      responses:
+        "200":
+          description: Saved secret metadata (value omitted).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MCPSecretMeta"
+        "400":
+          description: Invalid secret name or empty value.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Secret vault write failed or permissions insecure.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: MCP service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      operationId: deleteMCPSecret
+      summary: Delete an unreferenced secret from the 0600 local MCP secret vault (REQ-012; returns 409 secret_in_use if referenced).
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Secret deleted from vault.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeleteMCPSecretResponse"
+        "400":
+          description: Invalid secret name.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Secret not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Secret is still referenced by one or more managed MCP servers (secret_in_use).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Secret vault write failed or permissions insecure.
           content:
             application/json:
               schema:
@@ -2502,7 +3053,7 @@ components:
           minLength: 1
     SkillPlanKind:
       type: string
-      enum: [adopt, bind, copy, delete, edit, marketplace_install, unbind, update, plugin_enable, plugin_disable, plugin_update, plugin_uninstall, rollback]
+      enum: [adopt, bind, copy, delete, edit, marketplace_install, unbind, update, plugin_enable, plugin_disable, plugin_update, plugin_uninstall, rollback, mcp_adopt, mcp_upsert, mcp_bind, mcp_unbind, mcp_sync, mcp_fix, mcp_delete]
     SkillPlanStatus:
       type: string
       enum: [draft, applied, failed, expired]
@@ -2589,6 +3140,10 @@ components:
           type: string
           minLength: 1
           description: Present for Plugin Plans; omitted for Skill Plans.
+        mcpServerId:
+          type: string
+          minLength: 1
+          description: Present for MCP Plans; omitted for Skill/Plugin Plans.
         rollbackOperationId:
           type: string
           minLength: 1
@@ -2614,6 +3169,8 @@ components:
           description: Normalized REPO context persisted with a REPO Plan. Omitted for USER Plans.
         marketplace:
           $ref: "#/components/schemas/MarketplaceIdentity"
+        mcp:
+          $ref: "#/components/schemas/MCPPlanContext"
         bindingTargets:
           type: array
           items: { $ref: "#/components/schemas/SkillBindingTarget" }
@@ -2696,6 +3253,8 @@ components:
           $ref: "#/components/schemas/SkillScanResponse"
         pluginSnapshot:
           $ref: "#/components/schemas/PluginSnapshot"
+        mcpSnapshot:
+          $ref: "#/components/schemas/MCPListResponse"
     OperationStatus:
       type: string
       enum: [running, succeeded, failed]
@@ -2748,6 +3307,10 @@ components:
           type: string
           minLength: 1
           description: Present for Plugin operations; omitted for Skill operations.
+        mcpServerId:
+          type: string
+          minLength: 1
+          description: Present for MCP operations; omitted for Skill/Plugin operations.
         kind:
           $ref: "#/components/schemas/SkillPlanKind"
         status:
@@ -3382,12 +3945,28 @@ components:
           items: { type: string }
         backupDir: { type: string }
         snapshot: { $ref: "#/components/schemas/HooksListResponse" }
+    MCPHarnessKind:
+      type: string
+      enum: [codex, antigravity, claude, cursor, opencode, gemini]
+      x-enum-varnames: [MCPHarnessCodex, MCPHarnessAntigravity, MCPHarnessClaude, MCPHarnessCursor, MCPHarnessOpenCode, MCPHarnessGemini]
+    MCPManagementState:
+      type: string
+      enum: [observed, managed, drifted, disabled, external_readonly]
+      x-enum-varnames: [MCPManagementObserved, MCPManagementManaged, MCPManagementDrifted, MCPManagementDisabled, MCPManagementExternalReadonly]
+    MCPOwnershipClass:
+      type: string
+      enum: [portable, plugin_component, builtin_runtime, external_ephemeral]
+      x-enum-varnames: [MCPOwnershipPortable, MCPOwnershipPluginComponent, MCPOwnershipBuiltinRuntime, MCPOwnershipExternalEphemeral]
+    MCPHarnessBindingState:
+      type: string
+      enum: [synced, drifted, unmanaged, disabled, broken_path, readonly_external]
+      x-enum-varnames: [MCPBindingSynced, MCPBindingDrifted, MCPBindingUnmanaged, MCPBindingDisabled, MCPBindingBrokenPath, MCPBindingReadonlyExternal]
     MCPTransport:
       type: string
       enum: [stdio, http]
     MCPHealthStatus:
       type: string
-      enum: [healthy, broken_path, drift]
+      enum: [healthy, broken_path, drift, probe_failed]
     MCPIssue:
       type: object
       required: [harness, configPath, reason]
@@ -3397,9 +3976,38 @@ components:
         reason: { type: string }
         currentCommand: { type: string }
         suggestedCommand: { type: string }
+    MCPRedactionSummary:
+      type: object
+      required: [envCount, argCount, headerCount, urlRedacted]
+      properties:
+        envCount: { type: integer, minimum: 0 }
+        argCount: { type: integer, minimum: 0 }
+        headerCount: { type: integer, minimum: 0 }
+        urlRedacted: { type: boolean }
+    MCPVariantSnapshot:
+      type: object
+      required: [harness, configPath, transport, bindingState, fingerprint]
+      properties:
+        harness: { $ref: "#/components/schemas/MCPHarnessKind" }
+        configPath: { type: string }
+        transport: { $ref: "#/components/schemas/MCPTransport" }
+        command: { type: string }
+        args:
+          type: array
+          items: { type: string }
+        url: { type: string }
+        maskedEnv:
+          type: object
+          additionalProperties: { type: string }
+        maskedHeaders:
+          type: object
+          additionalProperties: { type: string }
+        bindingState: { $ref: "#/components/schemas/MCPHarnessBindingState" }
+        fingerprint: { type: string }
+        diffSummary: { type: string }
     MCPServerItem:
       type: object
-      required: [id, name, transport, sourceType, sourceLabel, bindings, health, healthNote, issues]
+      required: [id, name, transport, sourceType, sourceLabel, managementState, ownershipClass, bindings, harnessStates, health, healthNote, issues]
       properties:
         id: { type: string }
         name: { type: string }
@@ -3409,30 +4017,58 @@ components:
           type: array
           items: { type: string }
         url: { type: string }
+        cwd: { type: string }
+        timeoutMs: { type: integer }
         sourceType: { type: string }
         sourceLabel: { type: string }
         sourceDetail: { type: string }
+        managementState: { $ref: "#/components/schemas/MCPManagementState" }
+        ownershipClass: { $ref: "#/components/schemas/MCPOwnershipClass" }
+        readonlyReason: { type: string }
+        originPluginId: { type: string }
+        originHarness: { type: string }
+        contentHash: { type: string }
         configPaths:
           type: object
           additionalProperties: { type: string }
         maskedEnv:
           type: object
           additionalProperties: { type: string }
+        maskedHeaders:
+          type: object
+          additionalProperties: { type: string }
+        secretRefs:
+          type: array
+          items: { type: string }
+        redactionSummary: { $ref: "#/components/schemas/MCPRedactionSummary" }
         bindings:
           type: object
           additionalProperties: { type: boolean }
+        harnessStates:
+          type: object
+          additionalProperties:
+            $ref: "#/components/schemas/MCPHarnessBindingState"
+        variants:
+          type: object
+          additionalProperties:
+            $ref: "#/components/schemas/MCPVariantSnapshot"
         health: { $ref: "#/components/schemas/MCPHealthStatus" }
         healthNote: { type: string }
         issues:
           type: array
           items: { $ref: "#/components/schemas/MCPIssue" }
+        lastProbe: { $ref: "#/components/schemas/MCPProbeResult" }
     MCPSummary:
       type: object
-      required: [total, healthy, issues]
+      required: [total, healthy, issues, managed, observed, drifted, readonly]
       properties:
         total: { type: integer }
         healthy: { type: integer }
         issues: { type: integer }
+        managed: { type: integer }
+        observed: { type: integer }
+        drifted: { type: integer }
+        readonly: { type: integer }
     MCPListResponse:
       type: object
       required: [servers, summary]
@@ -3441,6 +4077,34 @@ components:
           type: array
           items: { $ref: "#/components/schemas/MCPServerItem" }
         summary: { $ref: "#/components/schemas/MCPSummary" }
+    MCPFileDiff:
+      type: object
+      required: [path, kind, unifiedDiff]
+      properties:
+        harness: { type: string }
+        path: { type: string }
+        kind:
+          type: string
+          enum: [created, modified, deleted, unchanged]
+        unifiedDiff: { type: string }
+    MCPPlanContext:
+      type: object
+      required: [serverId, affectedHarnesses, fileDiffs]
+      properties:
+        serverId: { type: string }
+        sourceHarness: { type: string }
+        direction: { type: string }
+        scope: { type: string }
+        alignOtherHarnesses: { type: boolean }
+        affectedHarnesses:
+          type: array
+          items: { type: string }
+        bindTargets:
+          type: array
+          items: { type: string }
+        fileDiffs:
+          type: array
+          items: { $ref: "#/components/schemas/MCPFileDiff" }
     UpsertMCPServerRequest:
       type: object
       required: [name, transport]
@@ -3452,16 +4116,132 @@ components:
           type: array
           items: { type: string }
         url: { type: string }
+        cwd: { type: string }
+        timeoutMs: { type: integer, minimum: 1000, maximum: 600000 }
         env:
+          type: object
+          additionalProperties: { type: string }
+        headers:
           type: object
           additionalProperties: { type: string }
         targets:
           type: object
           additionalProperties: { type: boolean }
+    MCPAdoptPlanRequest:
+      type: object
+      properties:
+        sourceHarness: { $ref: "#/components/schemas/MCPHarnessKind" }
+        alignOtherHarnesses: { type: boolean }
+        bindTargets:
+          type: array
+          items: { $ref: "#/components/schemas/MCPHarnessKind" }
+    MCPBindPlanRequest:
+      type: object
+      required: [harnesses]
+      properties:
+        harnesses:
+          type: array
+          minItems: 1
+          items: { $ref: "#/components/schemas/MCPHarnessKind" }
+    MCPUnbindPlanRequest:
+      type: object
+      required: [harnesses]
+      properties:
+        harnesses:
+          type: array
+          minItems: 1
+          items: { $ref: "#/components/schemas/MCPHarnessKind" }
+    MCPSyncPlanRequest:
+      type: object
+      required: [direction]
+      properties:
+        direction:
+          type: string
+          enum: [push_canonical, pull_harness]
+        sourceHarness: { $ref: "#/components/schemas/MCPHarnessKind" }
+        targetHarnesses:
+          type: array
+          items: { $ref: "#/components/schemas/MCPHarnessKind" }
+    MCPDeletePlanRequest:
+      type: object
+      properties:
+        scope:
+          type: string
+          enum: [bindings_only, all]
+        harnesses:
+          type: array
+          items: { $ref: "#/components/schemas/MCPHarnessKind" }
     FixMCPServerRequest:
       type: object
       properties:
         harness: { type: string }
+    MCPProbeRequest:
+      type: object
+      properties:
+        harness: { $ref: "#/components/schemas/MCPHarnessKind" }
+        timeoutMs: { type: integer, minimum: 1000, maximum: 15000 }
+    MCPProbeStatus:
+      type: string
+      enum: [ok, timeout, auth_error, spawn_error, protocol_error, config_error, unsupported]
+      x-enum-varnames: [MCPProbeStatusOK, MCPProbeStatusTimeout, MCPProbeStatusAuthError, MCPProbeStatusSpawnError, MCPProbeStatusProtocolError, MCPProbeStatusConfigError, MCPProbeStatusUnsupported]
+    MCPToolSummary:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string }
+        description: { type: string }
+    MCPProbeResult:
+      type: object
+      required: [serverId, ok, reachable, status, latencyMs, toolCount, tools, probedAt]
+      properties:
+        serverId: { type: string }
+        harness: { type: string }
+        ok: { type: boolean }
+        reachable: { type: boolean }
+        status: { $ref: "#/components/schemas/MCPProbeStatus" }
+        latencyMs: { type: integer }
+        protocolVersion: { type: string }
+        serverName: { type: string }
+        serverVersion: { type: string }
+        toolCount: { type: integer }
+        tools:
+          type: array
+          items: { $ref: "#/components/schemas/MCPToolSummary" }
+        toolsTruncated: { type: boolean }
+        errorMessage: { type: string }
+        stderrSnippet: { type: string }
+        probedAt: { type: string, format: date-time }
+    MCPSecretMeta:
+      type: object
+      required: [name, referencedBy, updatedAt]
+      properties:
+        name: { type: string }
+        description: { type: string }
+        referencedBy:
+          type: array
+          items: { type: string }
+        updatedAt: { type: string, format: date-time }
+    MCPSecretListResponse:
+      type: object
+      required: [vaultPath, permissionsOk, secrets]
+      properties:
+        vaultPath: { type: string }
+        permissionsOk: { type: boolean }
+        secrets:
+          type: array
+          items: { $ref: "#/components/schemas/MCPSecretMeta" }
+    PutMCPSecretRequest:
+      type: object
+      required: [value]
+      properties:
+        value: { type: string, minLength: 1 }
+        description: { type: string }
+    DeleteMCPSecretResponse:
+      type: object
+      required: [deleted, name]
+      properties:
+        deleted: { type: boolean }
+        name: { type: string }
     CommandItem:
       type: object
       required: [name, slash, description, body, targets, paths, inSync]

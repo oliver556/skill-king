@@ -1,10 +1,11 @@
 # Skill King · 产品需求文档（01-prd）
 
-> 版本：v1.0 ｜ 状态：基线对齐（待小李总签核） ｜ 负责人：小李总
+> 版本：v1.1 ｜ 状态：基线对齐（含 CR-002 待确认 MCP 统一管理设计） ｜ 负责人：小李总
 
 | 版本 | 日期 | 变更内容 | 关联 CR |
 |---|---|---|---|
 | v1.0 | 2026-12-17 | 从根目录 `PRD.md` 迁移重构至大厂规范格式；编号化 `REQ-001`~`REQ-026`；同步主干最新已合入能力（手动回滚 `f0012b3`、全屏设置与 Doctor `22e0e29`、首页真实聚合 `37a2315`）；将 V2 项收敛至 Out of Scope | - |
+| v1.1 | 2026-12-19 | 升级 `REQ-012`（原 F-08 MCP 管理）至一期+二期统一管理验收标准（6 端投影含 Gemini CLI、Canonical 主库存、点胶囊启停、Args/URL/Header 全链路脱敏、动态外部宿主只读锁、Plan/Apply/F-11 手动回滚、协议级真探测与 `0600` Secret 保险库），同步 §4 非功能需求与 §6 已拍板问题 Q-04/Q-05 | CR-002 |
 
 > **关联专题细则与权威事实库**（引用不复制，避免多源漂移）：
 > - Skill 商城安全与安装细则：[skill-marketplace.md](requirements/skill-marketplace.md)
@@ -58,7 +59,7 @@
 | REQ-009 | 受管独立 Skill 删除边界与清理验证（F-06） | P0 | 1. Given 已纳管独立 Skill，When 发起删除 Plan 并 Apply，Then 先备份受管副本与关联受管软链，再移除副本、受管绑定与 Manifest 记录，并复扫验证清理完成。2. Given Skill 为未纳管项或 Plugin 组件，When 发起删除请求，Then 明确拒绝，不误删宿主或 Plugin 文件。 | 有效 |
 | REQ-010 | Plan / Apply 安全写入管线、并发锁、过期失效与失败自动回滚（F-10） | P0 | 1. Given 任一 Skill/Plugin/Rollback 写入 Plan 已生成，When 目标路径在 Apply 前被外部修改或超出 15 分钟 TTL，Then `POST /api/plans/{planId}/apply` 返回 `409`/`422` 阻止写入。2. Given 并发发起两个 Apply，When 前者持有 `apply.lock`，Then 后者返回 `423`；执行前强制备份、原子替换、复扫验证，中途失败自动从备份恢复并记录 `rollback_*` 审计事件。 | 有效 |
 | REQ-011 | Slash Command 跨五端扫描、漂移检测与带备份同步/删除（F-07） | P0 | 1. Given 五端命令目录存在 `.md` 命令，When 调用 `GET /api/commands`，Then 聚合全部命令并准确标出 `inSync` 与漂移计数。2. Given 新增/更新或删除命令（`POST /api/commands`、`DELETE /api/commands/{name}`），When 命令名含非法字符或路径穿越，Then 返回 `400`；合法操作写入/删除前默认备份至 `<SK_DATA>/backups/commands-*`。 | 有效 |
-| REQ-012 | MCP Server 五端扫描、来源推断、Secret 脱敏与断链一键修复（F-08） | P0 | 1. Given 五端 MCP 配置文件含 `stdio`/`http` 服务与敏感环境变量，When 调用 `GET /api/mcp/servers`，Then `maskedEnv` 仅返回脱敏掩码，严禁明文回显；失效绝对路径标为 `broken_path` 并给 `suggestedCommand`。2. Given 执行新增/更新/删除或 `POST /api/mcp/servers/{id}/fix`，When 写入配置，Then 默认备份至 `mcp-*` 且保留同文件内其他无关配置项。 | 有效 |
+| REQ-012 | MCP Server 6 端统一纳管、全链路脱敏、点胶囊投影、Plan/Apply/回滚、协议探测与 `0600` Secret 保险库（F-08） | P0 | **一期（统一管控底座）**：1. Given 6 端（Codex CLI `~/.codex/config.toml`、Antigravity `~/.gemini/config/mcp_config.json`、Claude Code `~/.claude.json`、Cursor `~/.cursor/mcp.json`、OpenCode `~/.config/opencode/opencode.json`、Gemini CLI `~/.gemini/settings.json`）存在 MCP 配置，When 扫描聚合，Then 维护 Canonical 主库存（`mcp_registry.json`）与 5 态正交状态机（`observed`/`managed`/`drifted`/`disabled`/`external_readonly`），多端漂移显式对比选主源不静默覆盖；2. Given 配置含敏感 `Env`/`Args`（如 `--server-token`、`--api-key=`、`Bearer`）/`URL`/`Headers`，When 返回列表、详情、Plan Diff 或日志，Then 严禁明文回显；命中动态外部宿主（含 `--parent-pid`/临时 Token 如 Dimo.app）或内置运行时/插件所有权的项强制锁定 `external_readonly` 并返回 `409` 拒绝跨端同步或删除；3. Given 用户点击 Web/macOS 客户端胶囊启停、采纳、编辑、修复 `broken_path` 或删除，When 触发变更，Then 全部走 `Plan → Diff 预览 → ApplyLock → 强制 BackupStore 备份（废除不备份路径）→ 无损局部写入（Codex TOML 保注释、JSON 保无关字段）→ SQLite Audit → F-11 手动回滚`。<br>**二期（深度治理）**：4. Given 调用 `POST /api/mcp/servers/{id}/probe`，When 执行 `stdio`/`http` 真实 `initialize` + `tools/list` 探测，Then 返回连通性、延迟 ms、协议版本与工具清单，且超时强杀独立进程组保证 0 孤儿进程；5. Given 本机启用 `0600` 权限独立 Secret 保险库（`<SK_DATA>/secrets/mcp_secrets.json`），When 在 Canonical 定义使用 `${secret:KEY_NAME}`，Then 主库存/Plan/API/日志零明文，Apply 时渲染注入且权限异常由 Doctor 阻断告警。详见 [MCP 统一管理设计规范](superpowers/specs/2026-12-19-mcp-unified-management-design.md)。 | 有效 |
 | REQ-013 | Skill 商城热门浏览、搜索与 GitHub 不可变来源校验（F-09） | P1 | 1. Given 打开商城或输入 ≥ 2 字符搜索，When 调用 `GET /api/marketplace/skills` 与详情接口，Then 返回 `skills.sh` 列表并仅放行公开 GitHub 仓库来源。2. Given 解析仓库目标目录，When 存在路径逃逸、越界软链或非法结构，Then 拒绝准入并锁定不可变 `revision`、`sourcePath` 与 `contentHash`（详见商城细则）。 | 有效 |
 | REQ-014 | Skill 商城单次获取 InstallIntent 事务安装（F-09） | P1 | 1. Given 用户在商城详情确认安装，When 调用安装 Plan 与 Apply，Then 通过短期不可伪造 `InstallIntent` 复用同一已校验暂存产物经 Plan/Apply 写入共享库存，无需二次拉取远端。2. Given 安装完成，Then Skill 默认入库但不自动建立 Harness Binding，由用户按需启用；失败或过期时自动清理暂存目录。 | 有效 |
 | REQ-015 | 统一日志中心：应用日志流式查看与三类操作聚合筛选（F-11） | P0 | 1. Given 本地服务持续产生应用日志且 SQLite 存有 Skill/Plugin/AI Tool 操作记录，When 调用 `/api/logs/application`、`/api/logs/application/stream` 与 `/api/operations`、`/api/tool-operations`，Then 支持实时 SSE 追加与按类型/状态筛选。2. Given AI Tool 执行产生实时 stdout/stderr 流，When 关闭执行窗口，Then 原始输出立即销毁，不持久化至 SQLite 或日志文件。 | 有效 |
@@ -82,7 +83,7 @@
 |---|---|
 | 性能 | 1. CLI / Sidecar 冷启动至 `/api/health` 返回 `200` 耗时 **≤ 2.0s**；2. `GET /api/overview` 与本地扫描（≤ 200 个 Skill）响应 P95 **≤ 1.0s**；3. 单次 Plan 生成 **≤ 300ms**，单次本地 Apply（含备份与校验）**≤ 1.5s**。 |
 | 安全与权限 | 1. 本地服务默认仅监听 `127.0.0.1`，禁止默认暴露 `0.0.0.0`；2. Sidecar 强制 32 字节临时 Bearer Token 常量时间比对（`subtle.ConstantTimeCompare`）且 stdin EOF 自动退出；3. 所有文件写操作强制路径白名单校验、拒绝 `..` 路径逃逸/绝对路径成员/越界软链/FIFO/device、跨进程 `apply.lock` 锁与写入前强制备份（不可关闭）；4. 禁止整文件软链宿主主配置文件。 |
-| 隐私与合规 | 1. 默认 **零产品遥测**，除用户显式触发商城/工具更新检查外零外部网络上报；2. MCP `maskedEnv`、日志输出、Doctor `sanitizedReport`（`$HOME` → `~`）严禁回显或落盘明文 Secret/Token；3. AI Tool 实时 stdout/stderr 仅内存流式展示，窗口关闭即销毁；4. 项目采用 `AGPL-3.0` 开源协议（见根目录 `LICENSE`）。 |
+| 隐私与合规 | 1. 默认 **零产品遥测**，除用户显式触发商城/工具更新检查外零外部网络上报；2. MCP `Env`/`Args`/`URL`/`Headers` 与 Plan Diff、日志输出、Doctor `sanitizedReport`（`$HOME` → `~`）严禁回显或落盘明文 Secret/Token；二期 MCP Secret 保险库严格采用 `0700` 目录 / `0600` 本地文件权限且无明文读取 API；3. MCP `stdio` 协议探测采用独立进程组超时强回收，确保 0 孤儿进程；AI Tool 实时 stdout/stderr 仅内存流式展示，窗口关闭即销毁；4. 项目采用 `AGPL-3.0` 开源协议（见根目录 `LICENSE`）。 |
 | 兼容性 | 1. Go 核心支持 macOS (`arm64`/`amd64`) 与 Linux (`amd64`/`arm64`)；2. Vue Web UI 兼容最新两版 Chrome / Safari / Firefox，桌面端最小宽 1024px，移动端 390px 辅助可用（通过 Playwright Axe 无障碍检查）；3. macOS 原生客户端要求 **macOS 26.0+**（SwiftUI Liquid Glass）。 |
 | 可用性与容错 | 1. 纯本地离线可用（除远程商城与工具在线升级外所有扫描、编辑、Plan/Apply、回滚、Rules/Hooks/MCP/Commands 均可离线运行）；2. Apply 中途任意一步失败必须触发自动回滚，进程崩溃重启时自动将残留活跃 `tool_operations` 标记为 `operation_interrupted`；3. 首页单模块异常降级不阻塞其余模块渲染。 |
 | 本地可观测性与度量 | 零外部埋点；采用本地结构化审计与日志支撑 `08-retro` 指标核算：① SQLite `operations`（`id`/`kind`/`status`/`rolled_back`/`started_at`/`completed_at`/`failure_code`）与 `operation_events`；② SQLite `tool_operations`；③ 滚动应用日志 `<SK_DATA>/runtime/server.log`；④ `skill-king doctor` 脱敏诊断报告。 |
@@ -109,6 +110,8 @@
 | Q-01 | 四个治理模块（Rules/Hooks/MCP/Commands）的 OpenAPI 契约补齐时机 | 本轮通过 `CR-001` 补齐 vs 留待 V2 | 小李总 | 2026-12-17 | **已关闭**：作为 `CR-001` 立即补齐并生成 Go/TS 类型 |
 | Q-02 | 首版正式发布版本号与渠道范围 | `v0.1.0`（GitHub Release + 本地构建）vs `v1.0.0` 全渠道公证 | 小李总 | 2026-12-17 | **已关闭**：定为 `v0.1.0`，仅 GitHub Release + 本地构建 |
 | Q-03 | 自用成功指标口径 | 外部 Star/下载量 vs 本地可验证体验与稳定性 | 小李总 | 2026-12-17 | **已关闭**：自用为主，纯本地可验证，零遥测 |
+| Q-04 | MCP 统一管理分端配置投影覆盖范围 | 维持现有 5 端 vs 新增 Gemini CLI（`~/.gemini/settings.json`）至 6 端 | 小李总 | 2026-12-19 | **已关闭（CR-002）**：拍板覆盖 **6 端**（Codex / Antigravity / Claude Code / Cursor / OpenCode + Gemini CLI） |
+| Q-05 | 二期 MCP 敏感 Secret 本机保管方案 | macOS Keychain 系统钥匙串 vs `0600` 权限本地独立保险库文件 | 小李总 | 2026-12-19 | **已关闭（CR-002）**：拍板统一使用 **`0600` 权限本地独立保险库文件**（跨 macOS/Linux 一致、沙盒测试无弹窗） |
 
 - **第 1 阶段出口门禁**：
   - [x] 全部 26 条需求均有唯一 `REQ-xxx` 编号、P0/P1 优先级、Given/When/Then 可测验收标准及规范状态

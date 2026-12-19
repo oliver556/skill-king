@@ -401,7 +401,7 @@ func (s *Service) checkStorage() []StorageDiagnostic {
 		{"log_file", "Server Log", StorageKindFile, s.paths.LogFile},
 	}
 
-	out := make([]StorageDiagnostic, 0, len(specs))
+	out := make([]StorageDiagnostic, 0, len(specs)+1)
 	for _, spec := range specs {
 		if spec.kind == StorageKindDirectory {
 			out = append(out, diagnoseStorageDir(spec.id, spec.label, spec.path))
@@ -409,7 +409,33 @@ func (s *Service) checkStorage() []StorageDiagnostic {
 			out = append(out, diagnoseStorageFile(spec.id, spec.label, spec.path))
 		}
 	}
+	if s.paths.MCPSecretsFile != "" {
+		if _, err := os.Lstat(s.paths.MCPSecretsFile); err == nil {
+			out = append(out, diagnoseSecretVaultFile(s.paths.MCPSecretsFile))
+		}
+	}
 	return out
+}
+
+func diagnoseSecretVaultFile(path string) StorageDiagnostic {
+	diag := diagnoseStorageFile("mcp_secret_vault", "MCP Secret Vault", path)
+	info, err := os.Lstat(path)
+	if err != nil {
+		return diag
+	}
+	if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
+		diag.Status = StatusError
+		diag.Message = fmt.Sprintf("MCP Secret Vault at %s must be a regular 0600 file, not a symlink", path)
+		diag.Remediation = fmt.Sprintf("Replace symlink with a regular 0600 file at %q.", path)
+		return diag
+	}
+	if runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0 {
+		diag.Status = StatusError
+		diag.Message = fmt.Sprintf("MCP Secret Vault has insecure permissions %04o (must be 0600)", info.Mode().Perm())
+		diag.Remediation = fmt.Sprintf("Restrict permissions with: chmod 600 %q", path)
+		return diag
+	}
+	return diag
 }
 
 func diagnoseStorageDir(id, label, path string) StorageDiagnostic {
